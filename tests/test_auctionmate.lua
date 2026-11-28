@@ -304,3 +304,67 @@ check(not shop:IsShown(), "closing the auction house closes the lists")
 SlashCmdList.AUCTIONMATE("lists")
 check(shop:IsShown(), "/auctionmate lists opens them anywhere")
 
+-- 0.4.0: your auctions and the undercut check.
+Enum.AuctionStatus = { Active = 0, Sold = 1 }
+local OWNED = {
+    { auctionID = 11, itemKey = { itemID = 2589 }, itemLink = "|Hitem:2589::|h[Linen Cloth]|h", quantity = 20, buyoutAmount = 100, status = 0 },
+    { auctionID = 12, itemKey = { itemID = 2320 }, itemLink = "|Hitem:2320::|h[Coarse Thread]|h", quantity = 5, buyoutAmount = 30, status = 0 },
+    { auctionID = 13, itemKey = { itemID = 4306 }, itemLink = "|Hitem:4306::|h[Silk Cloth]|h", quantity = 1, buyoutAmount = 500, status = 0 },
+    { auctionID = 14, itemKey = { itemID = 2996 }, itemLink = "|Hitem:2996::|h[Bolt of Linen]|h", quantity = 1, buyoutAmount = 900, status = 1 },
+}
+local SEARCHED, CANCELLED, READY = {}, {}, true
+C_AuctionHouse.QueryOwnedAuctions = function() end
+C_AuctionHouse.GetNumOwnedAuctions = function() return #OWNED end
+C_AuctionHouse.GetOwnedAuctionInfo = function(i) return OWNED[i] end
+C_AuctionHouse.SendSearchQuery = function(itemKey) SEARCHED[#SEARCHED + 1] = itemKey.itemID end
+C_AuctionHouse.IsThrottledMessageSystemReady = function() return READY end
+C_AuctionHouse.GetCancelCost = function() return 40 end
+C_AuctionHouse.CancelAuction = function(id) CANCELLED[#CANCELLED + 1] = id end
+LISTINGS[2589] = { { unitPrice = 90, quantity = 10 }, { unitPrice = 100, quantity = 20, containsOwnerItem = true } }
+LISTINGS[2320] = { { unitPrice = 30, quantity = 5, containsOwnerItem = true }, { unitPrice = 45, quantity = 3 } }
+LISTINGS[4306] = { { unitPrice = 500, quantity = 1, containsOwnerItem = true } }
+
+AuctionHouseFrame:Show()
+Fire("AUCTION_HOUSE_SHOW")
+local mine = ns.MinePanel()
+check(mine and mine:IsShown(), "Your auctions opens with the auction house")
+check(ns.CheckAuctions(), "Check starts looking")
+check(#SEARCHED == 1 and SEARCHED[1] == 2589, "one search at a time, and none for what has sold")
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+check(#SEARCHED == 2 and SEARCHED[2] == 2320, "the next search goes once the first is answered")
+READY = false
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2320)
+check(#SEARCHED == 2, "and waits while the game isn't ready for another")
+READY = true
+mine.__scripts.OnUpdate(mine, 1)
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 4306)
+local function Find(id) for _, a in ipairs(ns.ReadOwned()) do if a.itemID == id then return a end end end
+local state, by = ns.AuctionState(Find(2589))
+check(state == "undercut" and by == 10, "an auction with a cheaper one not yours is undercut, and by how much")
+check(ns.AuctionState(Find(2320)) == "lowest", "yours the cheapest: still the lowest")
+check(ns.AuctionState(Find(4306)) == "alone", "only yours up: says so")
+check(ns.AuctionState(Find(2996)) == "sold", "a sold one says sold")
+local function MineText()
+    local parts = {}
+    for _, f in ipairs(Frames()) do
+        if rawget(f, "__text") and f.__shown and f.__text ~= "" then parts[#parts + 1] = f.__text end
+    end
+    return table.concat(parts, " | ")
+end
+check(MineText():find("1 undercut.", 1, true) and MineText():find("under by", 1, true), "the panel says how many are undercut")
+
+-- Cancelling: twice.
+local linen = Find(2589)
+check(not ns.PressCancel(linen) and #CANCELLED == 0, "Cancel asks first")
+check(MineText():find("Sure? Costs", 1, true), "saying what the lost deposit costs")
+check(ns.PressCancel(linen) and CANCELLED[1] == 11, "and cancels on the second press")
+
+-- A look-up the game never answers doesn't hang the check.
+LISTINGS[2589] = {}
+ns.CheckAuctions()
+clock = clock + 10
+mine.__scripts.OnUpdate(mine, 1)
+check(ns.AuctionState(Find(2589)) == "unknown" and SEARCHED[#SEARCHED] == 2320, "an unanswered look-up is given up and the next one goes")
+Fire("AUCTION_HOUSE_CLOSED")
+check(not mine:IsShown(), "closing the auction house closes it")
+

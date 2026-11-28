@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 0.4.0
+
+- **New: the undercut check.** At the auction house, the **Your auctions** panel lists what you have up. **Check** looks up each item's current listings (one search at a time, as the game allows) and marks each auction as still the lowest, the only one up, sold, or **undercut**, by how much.
+- **Cancel** on an auction takes it down: press it twice, and the second press says what deposit you lose. It comes back to you, ready to post again lower.
+- Opens beside the auction house (left of it; the shopping lists sit on the right), anywhere with `/auctionmate check`, or from Esc > Options > AddOns > AuctionMate.
+
 ## 0.3.0
 
 - **New: shopping lists.** Keep named lists of things to buy, each with how many you want. The lists show how many you already have in your bags, what's still to buy and roughly what it will cost. At the auction house, **Search** on an item runs the game's own search for it, and **Search next** steps through what's still needed; you buy in the game's Buy tab as usual (AuctionMate never buys anything itself).

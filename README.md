@@ -9,6 +9,7 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 - **Warns before you post too low.** The line turns red when your price is under half the usual, or when a vendor would pay more than the auction would after the auction house's 5% cut.
 - **Shows what a craft costs and makes.** Beside the profession window, for the recipe you've picked: each reagent's auction price, the whole craft's cost, what the result sells for after the auction house's 5% cut, and the profit or loss. Reagents without a price yet are named rather than guessed.
 - **Shopping lists.** Named lists of things to buy, with how many you want. They show how many you already have in your bags, what's still to buy and roughly what it costs. At the auction house, **Search** runs the game's own search for an item and **Search next** steps through what's still needed; you buy in the game's Buy tab as usual. The crafting panel's "Add the reagents to a shopping list" fills a list from a recipe. Add items by typing a name or shift-clicking an item into the box.
+- **Says which of your auctions are undercut.** The Your auctions panel lists what you have up; **Check** looks up each item's listings and marks each as the lowest, the only one, sold, or undercut and by how much. **Cancel** (press twice; it says what deposit you lose) takes one down so you can post it again lower.
 - **Learns prices as you go.** Every search you make at the auction house is remembered. Without JunkMate, AuctionMate also reads the whole auction house when you open it (the game allows that once every 15 minutes); with JunkMate installed, JunkMate does that read and AuctionMate uses its prices.
 - **Never posts anything itself.** You still press Post.
 - **Stays out of Auctionator's way.** With Auctionator installed, AuctionMate does nothing at all (Auctionator has its own selling and crafting views), so the two never fight.
@@ -23,6 +24,7 @@ Esc > Options > AddOns > AuctionMate, or type:
 | `/auctionmate on`, `/auctionmate off` | Price what you sell, or leave the game's price |
 | `/auctionmate undercut` | 1 copper under, 5% under, or the same as the lowest listing |
 | `/auctionmate warn` | The warning about low prices on or off |
+| `/auctionmate check` | Your auctions, and which are undercut (at the auction house) |
 | `/auctionmate lists` | Your shopping lists (they also open with the auction house) |
 | `/auctionmate craft` | Cost and profit beside the profession window on or off |
 | `/auctionmate scan` | Read the open auction house's prices now (once every 15 minutes) |
