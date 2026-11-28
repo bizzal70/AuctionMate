@@ -54,7 +54,7 @@ Copy this folder into `World of Warcraft\_forever_\Interface\AddOns\` as `Auctio
 
 ## Releasing
 
-A tag starting with `v` makes GitHub package the addon and attach the zip to a GitHub release. CurseForge uploads need `## X-Curse-Project-ID` in `AuctionMate.toc` and the `CF_API_KEY` repository secret.
+A tag starting with `v` makes GitHub package the addon, attach the zip to a GitHub release and upload it to CurseForge (project 1838071, `CF_API_KEY` repository secret).
 
 ## Licence
 
