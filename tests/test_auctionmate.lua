@@ -241,3 +241,66 @@ GetTradeSkillReagentItemLink = function(_, i) return i == 1 and "|Hitem:2589::|h
 recipe = ns.SelectedRecipe()
 check(recipe and recipe.out == 2996 and recipe.reagents[1].id == 2589 and recipe.reagents[1].n == 2, "the older profession window is read too")
 
+-- 0.3.0: shopping lists.
+BAG = { [2589] = 3 }
+C_Item.GetItemCount = function(id) return BAG[id] or 0 end
+local id, name = ns.ParseItem("|cffffffff|Hitem:2320::::::::|h[Coarse Thread]|h|r")
+check(id == 2320 and name == "Coarse Thread", "a shift-clicked link gives the item and its name")
+check(select(2, ns.ParseItem("  Copper Ore ")) == "Copper Ore" and ns.ParseItem("   ") == nil, "a typed name works too; nothing typed adds nothing")
+
+-- From the crafting panel (the older profession window is still faked).
+local list = ns.AddRecipeToList(ns.SelectedRecipe())
+check(list and list.name == "Crafting" and #list.items == 2 and list.items[1].want == 2, "the crafting panel adds the reagents to a Crafting list")
+ns.AddRecipeToList(ns.SelectedRecipe())
+check(#list.items == 2 and list.items[1].want == 4 and list.items[2].want == 2, "pressing again adds another craft's worth")
+local need, cost = ns.StillNeeded(list.items[1])
+check(need == 1 and cost == 450, "bags count: 3 of 4 Linen Cloth means 1 still to buy, at its usual price")
+
+-- At the auction house: the panel opens, and Search uses the game's own search.
+local searched
+AuctionHouseFrame.SearchBar = { SearchBox = { SetText = function(_, text) searched = text end }, StartSearch = function() end }
+AuctionHouseFrame:Show()
+Fire("AUCTION_HOUSE_SHOW")
+local shop = ns.ShoppingPanel()
+check(shop and shop:IsShown(), "the shopping lists open with the auction house")
+shop.__scripts.OnShow(shop)
+local function ShopText()
+    local parts = {}
+    for _, f in ipairs(Frames()) do
+        if rawget(f, "__text") and f.__shown and f.__text ~= "" then parts[#parts + 1] = f.__text end
+    end
+    return table.concat(parts, " | ")
+end
+check(ShopText():find("Still to buy: 2 items", 1, true) and ShopText():find("3/4", 1, true), "it shows how many you have of how many wanted, and what's still to buy: " .. ShopText())
+local item = ns.SearchNext()
+check(item and item.name == "Linen Cloth" and searched == "Linen Cloth", "Search next searches for the first thing still needed")
+ns.SearchNext()
+check(searched == "Coarse Thread", "and then the next")
+BAG[2589], BAG[2320] = 9, 9
+check(ns.SearchNext() == nil and PRINTED[#PRINTED]:find("You have everything on Crafting", 1, true), "with everything in your bags, it says so")
+
+-- Typing a name in the box and pressing Enter.
+local box = AuctionMateShoppingAdd
+box.__text = "Copper Ore"
+box.__scripts.OnEnterPressed(box)
+check(#list.items == 3 and list.items[3].name == "Copper Ore" and not list.items[3].id, "a typed name goes on the list")
+ns.RemoveFromList(list, 3)
+check(#list.items == 2, "x takes it off")
+
+-- A second list, and deleting one takes two presses.
+AuctionMateShoppingNew.__text = "Herbs"
+AuctionMateShoppingNew.__scripts.OnEnterPressed(AuctionMateShoppingNew)
+check(ns.CurrentList().name == "Herbs" and #ns.db.lists == 2, "New list makes another and shows it")
+check(not ns.PressDeleteList() and #ns.db.lists == 2, "Delete list asks first")
+check(ns.PressDeleteList() and #ns.db.lists == 1 and ns.CurrentList().name == "Crafting", "and deletes on the second press")
+clock = clock + 60
+ns.PressDeleteList()
+clock = clock + 10
+RunAfters()
+check(not ns.PressDeleteList() and #ns.db.lists == 1, "a second press long after the first asks again")
+
+Fire("AUCTION_HOUSE_CLOSED")
+check(not shop:IsShown(), "closing the auction house closes the lists")
+SlashCmdList.AUCTIONMATE("lists")
+check(shop:IsShown(), "/auctionmate lists opens them anywhere")
+

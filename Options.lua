@@ -80,6 +80,15 @@ Row(panel, -230, function() return "Read the whole auction house when it opens (
     function() return ns.db.scan end,
     function() ns.db.scan = not ns.db.scan end)
 
+local openLists = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+openLists:SetSize(200, 24)
+openLists:SetPoint("TOPLEFT", 16, -266)
+openLists:SetText("Open shopping lists")
+openLists:SetScript("OnClick", function()
+    if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end
+    ns.ShowShopping(true)
+end)
+
 panel:SetScript("OnShow", function()
     if not ns.db then return end
     note:SetText(ns.AuctionatorLoaded() and "Auctionator is installed, so AuctionMate is staying out of its way: these settings take effect without it." or "")

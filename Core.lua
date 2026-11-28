@@ -181,6 +181,8 @@ SlashCmdList.AUCTIONMATE = function(message)
         if ns.RefreshCraft then pcall(ns.RefreshCraft) end
     elseif command == "scan" then
         ns.ScanAuctions(true)
+    elseif command == "lists" or command == "list" or command == "shop" then
+        ns.ShowShopping()
     elseif command == "debug" then
         local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "?"
         local items = 0
@@ -198,6 +200,7 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print("/auctionmate undercut - 1 copper under, 5% under, or the same as the lowest listing")
         ns.Print("/auctionmate warn - the warning about prices far below the usual, on or off")
         ns.Print("/auctionmate craft - cost and profit beside the profession window, on or off")
+        ns.Print("/auctionmate lists - your shopping lists (they also open with the auction house)")
         ns.Print("/auctionmate scan - read the open auction house's prices now (once every 15 minutes)")
         ns.Print("/auctionmate debug - version and key facts, for a bug report at " .. ns.ISSUES)
     end

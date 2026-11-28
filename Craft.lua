@@ -153,6 +153,37 @@ for i = 1, MAX_ROWS do panel.rows[i] = Line("GameFontHighlightSmall", -10 - i * 
 panel.cost = Line("GameFontHighlight", 0)
 panel.sells = Line("GameFontHighlight", 0)
 panel.profit = Line("GameFontHighlight", 0)
+-- Puts the recipe's reagents (one craft's worth a press) on a shopping list.
+panel.shop = CreateFrame("Button", nil, panel)
+panel.shop:SetSize(WIDTH - 20, 20)
+do
+    local bg = panel.shop:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(1, 1, 1, 0.08)
+    local hover = panel.shop:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1, 1, 1, 0.12)
+    panel.shop.label = panel.shop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.shop.label:SetPoint("CENTER")
+    panel.shop.label:SetText("Add the reagents to a shopping list")
+end
+panel.shop:SetScript("OnClick", function() ns.AddRecipeToList(ns.SelectedRecipe()) end)
+
+-- Adds one craft's reagents to the current shopping list (or a new
+-- "Crafting" list).
+function ns.AddRecipeToList(recipe)
+    if not (recipe and ns.AddToList) then return nil end
+    local list = ns.CurrentList() or ns.NewList("Crafting")
+    local names = {}
+    for _, reagent in ipairs(recipe.reagents) do
+        local item = ns.AddToList(list, reagent.id, ItemName(reagent.id), reagent.n)
+        names[#names + 1] = ("%s x%d"):format(item.name, reagent.n)
+    end
+    ns.Print(("Added %s to %s. Open it at the auction house, or with /auctionmate lists."):format(table.concat(names, ", "), list.name))
+    if ns.RefreshShopping then ns.RefreshShopping() end
+    return list
+end
+
 panel.note = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 panel.note:SetWidth(WIDTH - 20)
 panel.note:SetJustifyH("LEFT")
@@ -239,7 +270,10 @@ function ns.RefreshCraft()
     panel.note:SetPoint("TOPLEFT", 10, y - 20)
     panel.note:SetText(table.concat(notes, " "))
     panel.note:SetShown(#notes > 0)
-    panel:SetHeight(-y + 26 + (#notes > 0 and 40 or 0))
+    local bottom = y - 22 - (#notes > 0 and 40 or 0)
+    panel.shop:ClearAllPoints()
+    panel.shop:SetPoint("TOPLEFT", 10, bottom)
+    panel:SetHeight(-bottom + 28)
     Anchor(window)
     panel:Show()
     return figures

@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: AuctionMate
-## Notes: Prices what you sell at the auction house just under the lowest listing, warns before you post far below the usual price, and shows crafting cost and profit. Type /auctionmate.
+## Notes: Prices what you sell at the auction house just under the lowest listing, warns before you post far below the usual price, shows crafting cost and profit, and keeps shopping lists. Type /auctionmate.
 ## Author: bizzal70
-## Version: 0.2.0
+## Version: 0.3.0
 ## SavedVariables: AuctionMateDB
 ## X-Curse-Project-ID: 1838071
 ## IconTexture: Interface\Icons\INV_Misc_Coin_04
@@ -12,4 +12,5 @@ Core.lua
 Prices.lua
 Sell.lua
 Craft.lua
+Shopping.lua
 Options.lua
