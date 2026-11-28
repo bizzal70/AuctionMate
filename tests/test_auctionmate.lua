@@ -396,3 +396,19 @@ do
     Fire("AUCTION_HOUSE_CLOSED")
 end
 
+-- 0.5.1: the read's progress in the window's header.
+do
+    JUNKMATE_LOADED = true
+    JunkMateScan = { reading = true, done = 400, total = 1000 }
+    check(ns.ScanStatus() == "Reading prices... 40%", "with JunkMate, its read shows as it goes: " .. tostring(ns.ScanStatus()))
+    JunkMateScan = { reading = false, finished = clock - 120, items = 900 }
+    check(ns.ScanStatus() == "Prices read 2 min ago", "and when it finished: " .. tostring(ns.ScanStatus()))
+    SlashCmdList.AUCTIONMATE("lists")
+    ns.RefreshScanStatus()
+    check(ns.ShoppingPanel().header.status:GetText() == "Prices read 2 min ago", "in the header of the open tab")
+    JUNKMATE_LOADED = false
+    ns.scan.reading, ns.scan.done, ns.scan.total = true, 50, 200
+    check(ns.ScanStatus() == "Reading prices... 25%", "without JunkMate, AuctionMate's own read shows")
+    ns.scan.reading = false
+end
+

@@ -9,7 +9,7 @@ local addonName, ns = ...
 -- Saved account-wide: AuctionMateDB.lists = { { name =, items = { { id =
 -- (item ID or nil), name =, want = } } } } and AuctionMateDB.listIndex.
 
-local WIDTH, ROW_HEIGHT, ROWS = 330, 20, 10
+local WIDTH, ROW_HEIGHT, ROWS = 360, 20, 10
 local ARM_TIME = 4
 
 local panel, rows, nameLabel, addBox, totalLabel, deleteButton, searchNext, newBox

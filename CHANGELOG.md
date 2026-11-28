@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 0.5.1
+
+- **See when prices are read:** the window's header says how the auction house read is going ("Reading prices... 40%"), then "Prices read 2 min ago". With JunkMate installed it shows JunkMate's read (JunkMate 0.23.4 or later).
+- The window is a little wider, its columns line up with their headings, and Check sits at the bottom of Your auctions.
+
 ## 0.5.0
 
 - **One window beside the auction house, with two tabs:** Shopping lists and Your auctions now share one place to the right of the game's window (to its left when there's no room), instead of two panels opening at once, one of them over the auction house. It opens on the tab you used last and remembers where you drag it (by its header). Close it with its x and it stays closed at the auction house until you open it again (`/auctionmate lists`, `/auctionmate check`, or the buttons in Esc > Options > AddOns > AuctionMate).

@@ -8,7 +8,7 @@ local addonName, ns = ...
 -- deposit is lost. Cancelling happens in the click itself, as the game
 -- only allows it from a real button press.
 
-local WIDTH, ROW_HEIGHT, ROWS = 330, 20, 12
+local WIDTH, ROW_HEIGHT, ROWS = 360, 20, 12
 local WAIT = 4               -- seconds to wait for one look-up's answer
 local ARM_TIME = 4
 
@@ -251,11 +251,18 @@ local function CreatePanel()
     tinsert(UISpecialFrames, "AuctionMateMine")
 
     checkButton = Button(panel, "Check", 60, function() ns.CheckAuctions() end)
-    checkButton:SetPoint("TOPRIGHT", -10, -36)
+    checkButton:SetPoint("BOTTOMRIGHT", -10, 8)
 
+    -- Column headings, lined up with the rows' right-hand columns.
     local head = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    head:SetPoint("TOPLEFT", 10, -40)
-    head:SetText("Item                              Yours each      Lowest")
+    head:SetPoint("TOPLEFT", 12, -42)
+    head:SetText("Item")
+    local headPrice = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    headPrice:SetPoint("TOPRIGHT", -160, -42)
+    headPrice:SetText("Yours each")
+    local headState = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    headState:SetPoint("TOPRIGHT", -66, -42)
+    headState:SetText("Lowest")
 
     rows = {}
     for i = 1, ROWS do
@@ -279,7 +286,7 @@ local function CreatePanel()
     end
     status = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     status:SetPoint("BOTTOMLEFT", 10, 8)
-    status:SetWidth(WIDTH - 20)
+    status:SetWidth(WIDTH - 90)
     status:SetJustifyH("LEFT")
     status:SetWordWrap(true)
 

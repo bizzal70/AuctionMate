@@ -13,6 +13,7 @@ local addonName, ns = ...
 local SCAN_WAIT = 15 * 60
 local BUDGET_MS = 6        -- reading listings stops for the frame after this long
 local scanning, reading = false, false
+ns.scan = { reading = false, done = 0, total = nil, finished = nil, items = nil }
 
 local function Usable(value) return ns.Usable(value) end
 
@@ -58,8 +59,9 @@ end
 
 local function ReadReplicate()
     local total = C_AuctionHouse.GetNumReplicateItems()
-    if type(total) ~= "number" then scanning, reading = false, false; return end
+    if type(total) ~= "number" then scanning, reading = false, false; ns.scan.reading = false; return end
     local low, index = {}, 0
+    ns.scan.reading, ns.scan.done, ns.scan.total = true, 0, total
     local get = C_AuctionHouse.GetReplicateItemInfo
     local function Step()
         local started = Clock()
@@ -74,10 +76,12 @@ local function ReadReplicate()
             index = index + 1
             if index % 50 == 0 and Clock() - started > BUDGET_MS then break end
         end
+        ns.scan.done = index
         if index < total then
             C_Timer.After(0, Step)
         else
             scanning, reading = false, false
+            ns.scan.reading, ns.scan.finished = false, time()
             -- One latest price per item: the saved data stays small.
             local latest, count = ns.LatestStore(), 0
             for itemID, each in pairs(low) do
@@ -88,6 +92,37 @@ local function ReadReplicate()
         end
     end
     Step()
+end
+
+-- The line in the window's header: how the full read of the auction house
+-- is going (JunkMate's when it's installed, else AuctionMate's own), or
+-- how long ago prices were last read; nil when there's nothing to say.
+local function Ago(when)
+    local minutes = math.floor((time() - when) / 60)
+    if minutes < 1 then return "just now" end
+    if minutes < 60 then return minutes .. " min ago" end
+    local hours = math.floor(minutes / 60)
+    if hours < 24 then return hours .. " h ago" end
+    return math.floor(hours / 24) .. " days ago"
+end
+
+function ns.ScanStatus()
+    local scan = ns.scan
+    local lastStart = ns.db and ns.db.lastScan
+    if ns.JunkMateLoaded() then
+        scan = type(JunkMateScan) == "table" and JunkMateScan or {}
+        local store = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
+        lastStart = type(store) == "table" and store.lastScan or nil
+    end
+    if scan.reading then
+        if type(scan.total) == "number" and scan.total > 0 then
+            return ("Reading prices... %d%%"):format(math.floor((scan.done or 0) / scan.total * 100))
+        end
+        return "Reading prices..."
+    end
+    local when = scan.finished or lastStart
+    if type(when) == "number" then return "Prices read " .. Ago(when) end
+    return nil
 end
 
 -- Whether AuctionMate reads the whole auction house itself.
@@ -118,6 +153,7 @@ function ns.ScanAuctions(asked)
         return false
     end
     ns.db.lastScan, scanning = time(), true
+    ns.scan.reading, ns.scan.done, ns.scan.total = true, 0, nil
     ns.Print("Reading auction prices...")
     return true
 end
@@ -135,7 +171,7 @@ events:SetScript("OnEvent", function(_, event)
         -- The game can say this more than once for one read: read it once.
         if scanning and not reading then
             reading = true
-            if not pcall(ReadReplicate) then scanning, reading = false, false end
+            if not pcall(ReadReplicate) then scanning, reading = false, false; ns.scan.reading = false end
         end
     else
         pcall(ns.NoteBrowse)
