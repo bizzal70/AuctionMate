@@ -18,6 +18,11 @@ local DEFAULTS = {
     -- "percent" (5% under) or "match" (the same price).
     undercut = "copper",
     warn = true,
+    -- Cost and profit beside the profession window (Craft.lua).
+    craft = true,
+    -- Read the whole auction house when it opens, when JunkMate isn't
+    -- installed to do it (Prices.lua).
+    scan = true,
 }
 local KEEP_DAYS = 14
 ns.ISSUES = "github.com/bizzal70/AuctionMate/issues"
@@ -170,6 +175,12 @@ SlashCmdList.AUCTIONMATE = function(message)
     elseif command == "warn" then
         ns.db.warn = not ns.db.warn
         ns.Print(ns.db.warn and "Warns when a price is far below the usual." or "No more warnings about low prices.")
+    elseif command == "craft" then
+        ns.db.craft = not ns.db.craft
+        ns.Print(ns.db.craft and "Shows cost and profit beside the profession window." or "No cost and profit beside the profession window.")
+        if ns.RefreshCraft then pcall(ns.RefreshCraft) end
+    elseif command == "scan" then
+        ns.ScanAuctions(true)
     elseif command == "debug" then
         local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "?"
         local items = 0
@@ -178,11 +189,16 @@ SlashCmdList.AUCTIONMATE = function(message)
             tostring(version), ns.db.enabled and "on" or "off", tostring(ns.db.undercut), ns.db.warn and "on" or "off",
             ns.AuctionatorLoaded() and "installed" or "not installed", type(JunkMateDB) == "table" and "available" or "not available",
             items, ns.RealmKey(), (C_AuctionHouse and C_AuctionHouse.GetCommoditySearchResultInfo) and "found" or "missing"))
+        ns.Print(("craft panel %s; profession API %s; full read %s."):format(ns.db.craft and "on" or "off",
+            (C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic) and "modern" or (GetTradeSkillSelectionIndex and "classic" or "none"),
+            ns.JunkMateLoaded() and "left to JunkMate" or (ns.db.scan and "on" or "off")))
     else
         ns.Print("/auctionmate - settings")
         ns.Print("/auctionmate on, off - price what you sell, or not")
         ns.Print("/auctionmate undercut - 1 copper under, 5% under, or the same as the lowest listing")
         ns.Print("/auctionmate warn - the warning about prices far below the usual, on or off")
+        ns.Print("/auctionmate craft - cost and profit beside the profession window, on or off")
+        ns.Print("/auctionmate scan - read the open auction house's prices now (once every 15 minutes)")
         ns.Print("/auctionmate debug - version and key facts, for a bug report at " .. ns.ISSUES)
     end
 end

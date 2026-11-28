@@ -80,7 +80,8 @@ check(sell.PriceInput.amount == 150, "a price you type is left alone")
 sell.slot = nil
 for _, fn in ipairs({ Frames()[#Frames()] }) do end
 local watcher
-for _, f in ipairs(Frames()) do if f.__scripts.OnUpdate then watcher = f end end
+-- The sell window's timer: the first one made (Sell.lua loads before Craft.lua).
+for _, f in ipairs(Frames()) do if f.__scripts.OnUpdate and not watcher then watcher = f end end
 watcher.__scripts.OnUpdate(watcher, 1)
 Put(2589, { { unitPrice = 90, quantity = 5, containsOwnerItem = true }, { unitPrice = 100, quantity = 20 } })
 check(sell.PriceInput.amount == 90, "when the lowest listing is yours, it matches it rather than undercutting you")
@@ -125,7 +126,7 @@ Auctionator = nil
 
 -- Settings rows and commands.
 local rows = ns.OptionRows()
-check(#rows == 3, "the settings have three rows")
+check(#rows == 5, "the settings have five rows")
 rows[2].__scripts.OnClick(rows[2])
 check(ns.db.undercut == "percent", "the price row cycles the undercut")
 SlashCmdList.AUCTIONMATE("undercut")
@@ -139,3 +140,104 @@ check(PRINTED[before + 1]:find("version", 1, true), "/auctionmate debug starts w
 SlashCmdList.AUCTIONMATE("")
 SlashCmdList.AUCTIONMATE("help")
 Fire("AUCTION_HOUSE_CLOSED")
+
+-- 0.2.0: prices from searches and a full read; cost and profit beside the
+-- profession window.
+JunkMateDB = nil
+C_AddOns = { IsAddOnLoaded = function(name) return name == "JunkMate" and JUNKMATE_LOADED or false end,
+    GetAddOnMetadata = function() return "0.0.0-test" end }
+C_AuctionHouse.GetBrowseResults = function() return { { itemKey = { itemID = 2840 }, minPrice = 150 }, { itemKey = { itemID = 2840 }, minPrice = 120 } } end
+Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+check(ns.UsualPrice(2840) == 120, "a search at the auction house notes the lowest price of each result")
+
+-- The full read, only without JunkMate.
+local asked = 0
+local REPLICA = { { 1, 2000, 2842 }, { 5, 5000, 2842 }, { 1, 0, 2842 }, { 2, 900, 2589 } }
+C_AuctionHouse.ReplicateItems = function() asked = asked + 1 end
+C_AuctionHouse.GetNumReplicateItems = function() return #REPLICA end
+C_AuctionHouse.GetReplicateItemInfo = function(i)
+    local r = REPLICA[i + 1]
+    return "n", 1, r[1], 1, true, 1, "", 0, 0, r[2], 0, false, nil, nil, nil, 0, r[3], true
+end
+JUNKMATE_LOADED = true
+Fire("AUCTION_HOUSE_SHOW")
+RunAfters()
+check(asked == 0, "with JunkMate installed, AuctionMate leaves the full read to it")
+JUNKMATE_LOADED = false
+clock = clock + 86400
+Fire("AUCTION_HOUSE_SHOW")
+RunAfters()
+check(asked == 1 and PRINTED[#PRINTED]:find("Reading auction prices", 1, true), "without JunkMate, it reads the whole auction house when it opens")
+Fire("REPLICATE_ITEM_LIST_UPDATE")
+RunAfters()
+check(PRINTED[#PRINTED]:find("Auction prices read: 2 items", 1, true), "and notes the lowest price each: " .. PRINTED[#PRINTED])
+local days = ns.db.history["Forever-Alliance"][2842]
+check(days[#days][2] == 1000, "per item, not per stack")
+SlashCmdList.AUCTIONMATE("scan")
+check(asked == 1 and PRINTED[#PRINTED]:find("every 15 minutes", 1, true), "/auctionmate scan keeps to the game's 15 minutes")
+Fire("AUCTION_HOUSE_CLOSED")
+
+-- A recipe: 1 Copper Bar from 1 Copper Ore? Use a made-up one: 2 Linen
+-- Cloth (2589) and 1 Coarse Thread (2320) make 1 Bolt (2996).
+NAMES = { [2589] = "Linen Cloth", [2320] = "Coarse Thread", [2996] = "Bolt of Linen" }
+C_Item.GetItemNameByID = function(id) return NAMES[id] end
+Enum.CraftingReagentType = { Basic = 0, Modifying = 1 }
+C_TradeSkillUI = { GetRecipeSchematic = function(id)
+    if id ~= 77 then return nil end
+    return { name = "Bolt of Linen", outputItemID = 2996, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {
+        { required = true, reagentType = 0, quantityRequired = 2, reagents = { { itemID = 2589 } } },
+        { required = true, reagentType = 0, quantityRequired = 1, reagents = { { itemID = 2320 } } },
+        { required = false, reagentType = 1, quantityRequired = 1, reagents = { { itemID = 9999 } } },
+    } }
+end }
+ProfessionsFrame = CreateFrame("Frame")
+ProfessionsFrame.CraftingPage = { SchematicForm = { GetRecipeInfo = function() return { recipeID = 77 } end } }
+Fire("TRADE_SKILL_SHOW")
+local panel = ns.CraftPanel()
+local function PanelText()
+    local parts = {}
+    for _, f in ipairs(Frames()) do
+        if rawget(f, "__text") and f.__shown and f.__text ~= "" then parts[#parts + 1] = f.__text end
+    end
+    return table.concat(parts, " | ")
+end
+local recipe = ns.SelectedRecipe()
+check(recipe and recipe.out == 2996 and #recipe.reagents == 2, "the selected recipe is read, without optional reagents")
+local figures = ns.CraftNumbers(recipe)
+check(figures.missing[1] == "Coarse Thread" and not figures.profit, "a reagent without a price is named, and no profit is guessed")
+check(panel:IsShown() and PanelText():find("No auction price yet for Coarse Thread", 1, true), "the panel says which prices are missing")
+ns.NotePrice(2320, 10)
+ns.NotePrice(2996, 400)
+figures = ns.RefreshCraft()
+-- cost 2*450 (2589 is 450 each from the full read) + 10 = 910; sells 400*0.95 = 380
+check(figures.cost == 910 and figures.sells == 380 and figures.profit == -530, "cost, what it sells for after the cut, and the profit: "
+    .. tostring(figures.cost) .. " " .. tostring(figures.sells) .. " " .. tostring(figures.profit))
+check(PanelText():find("Loss", 1, true) and PanelText():find("Bolt of Linen", 1, true), "a loss says so: " .. PanelText())
+-- A day the result sold dearer than the lowest seen so far.
+ns.db.history["Forever-Alliance"][2996] = { { math.floor(clock / 86400), 2000 } }
+figures = ns.RefreshCraft()
+check(figures.profit > 0 and PanelText():find("Profit", 1, true), "and a profit says so")
+SlashCmdList.AUCTIONMATE("craft")
+ns.RefreshCraft()
+check(not panel:IsShown(), "/auctionmate craft turns it off")
+SlashCmdList.AUCTIONMATE("craft")
+Fire("TRADE_SKILL_CLOSE")
+check(not panel:IsShown(), "closing the profession window hides it")
+Auctionator = {}
+Fire("TRADE_SKILL_SHOW")
+check(not panel:IsShown(), "with Auctionator installed, the panel stays away too")
+Auctionator = nil
+Fire("TRADE_SKILL_CLOSE")
+
+-- The older profession window.
+C_TradeSkillUI, ProfessionsFrame = nil, nil
+GetTradeSkillSelectionIndex = function() return 3 end
+GetTradeSkillInfo = function() return "Bolt of Linen" end
+GetTradeSkillItemLink = function() return "|Hitem:2996::|h[Bolt of Linen]|h" end
+GetTradeSkillNumMade = function() return 1, 1 end
+GetTradeSkillNumReagents = function() return 2 end
+GetTradeSkillReagentInfo = function(_, i) return "x", nil, i == 1 and 2 or 1 end
+GetTradeSkillReagentItemLink = function(_, i) return i == 1 and "|Hitem:2589::|h[Linen Cloth]|h" or "|Hitem:2320::|h[Coarse Thread]|h" end
+recipe = ns.SelectedRecipe()
+check(recipe and recipe.out == 2996 and recipe.reagents[1].id == 2589 and recipe.reagents[1].n == 2, "the older profession window is read too")
+

@@ -1,0 +1,285 @@
+local addonName, ns = ...
+
+-- Cost and profit beside the profession window: for the recipe you have
+-- selected, what each reagent costs at the auction house, what the whole
+-- craft costs, what the result sells for there (after the auction house's
+-- 5% cut) and the profit. Prices are the usual prices AuctionMate knows
+-- (Core.lua, ns.UsualPrice): its own 14-day history, else JunkMate's.
+-- Reagents without a price are named, and the profit is left out rather
+-- than guessed.
+
+local AH_CUT = 0.05
+local MAX_ROWS = 8
+local WIDTH = 270
+
+local current            -- recipe ID picked in the modern profession window
+
+local function Usable(value) return ns.Usable(value) end
+local function Number(value) return Usable(value) and type(value) == "number" and value or nil end
+local function Text(value) return Usable(value) and type(value) == "string" and value ~= "" and value or nil end
+
+local function ItemName(itemID)
+    if C_Item and C_Item.GetItemNameByID then
+        local ok, name = pcall(C_Item.GetItemNameByID, itemID)
+        if ok and Text(name) then return name end
+    end
+    if C_Item and C_Item.GetItemInfo then
+        local ok, name = pcall(C_Item.GetItemInfo, itemID)
+        if ok and Text(name) then return name end
+    end
+    return "item " .. itemID
+end
+
+-- The recipe as AuctionMate needs it: { name, out (item ID or nil),
+-- made (average number made), reagents = { { id, n } } }.
+function ns.ModernRecipe(recipeID)
+    local api = C_TradeSkillUI
+    if not (api and api.GetRecipeSchematic and recipeID) then return nil end
+    local ok, schematic = pcall(api.GetRecipeSchematic, recipeID, false)
+    if not ok or type(schematic) ~= "table" then return nil end
+    local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
+    local recipe = { name = Text(schematic.name), out = Number(schematic.outputItemID), reagents = {} }
+    local low, high = Number(schematic.quantityMin) or 1, Number(schematic.quantityMax) or Number(schematic.quantityMin) or 1
+    recipe.made = (low + high) / 2
+    for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+        local first = type(slot.reagents) == "table" and slot.reagents[1]
+        local itemID = first and Number(first.itemID)
+        local count = Number(slot.quantityRequired)
+        local needed = slot.required ~= false and (basic == nil or slot.reagentType == nil or slot.reagentType == basic)
+        if itemID and count and count > 0 and needed then
+            recipe.reagents[#recipe.reagents + 1] = { id = itemID, n = count }
+        end
+    end
+    if #recipe.reagents == 0 then return nil end
+    return recipe
+end
+
+-- The older profession window, by the selected line.
+function ns.ClassicRecipe()
+    if not (GetTradeSkillSelectionIndex and GetTradeSkillNumReagents) then return nil end
+    local ok, index = pcall(GetTradeSkillSelectionIndex)
+    index = ok and Number(index)
+    if not index or index < 1 then return nil end
+    local recipe = { reagents = {} }
+    local okName, name = pcall(GetTradeSkillInfo, index)
+    recipe.name = okName and Text(name) or nil
+    local okLink, link = pcall(GetTradeSkillItemLink, index)
+    link = okLink and Text(link)
+    recipe.out = link and tonumber(link:match("item:(%d+)")) or nil
+    local okMade, low, high = pcall(GetTradeSkillNumMade, index)
+    low, high = okMade and Number(low) or 1, okMade and Number(high) or nil
+    recipe.made = (low + (high or low)) / 2
+    local okCount, count = pcall(GetTradeSkillNumReagents, index)
+    for i = 1, (okCount and Number(count) or 0) do
+        local okInfo, _, _, needed = pcall(GetTradeSkillReagentInfo, index, i)
+        local okReagent, reagentLink = pcall(GetTradeSkillReagentItemLink, index, i)
+        reagentLink = okReagent and Text(reagentLink)
+        local id = reagentLink and tonumber(reagentLink:match("item:(%d+)"))
+        if okInfo and id and Number(needed) then recipe.reagents[#recipe.reagents + 1] = { id = id, n = needed } end
+    end
+    if #recipe.reagents == 0 then return nil end
+    return recipe
+end
+
+-- The recipe picked right now, in whichever window the game shows.
+function ns.SelectedRecipe()
+    local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+    if form and form.GetRecipeInfo then
+        local ok, info = pcall(form.GetRecipeInfo, form)
+        if ok and type(info) == "table" and Number(info.recipeID) then current = info.recipeID end
+    end
+    if current then
+        local recipe = ns.ModernRecipe(current)
+        if recipe then return recipe end
+    end
+    return ns.ClassicRecipe()
+end
+
+-- The figures for a recipe: rows = { { name, n, each, total } }, cost (of
+-- the priced reagents), missing (names without a price), each (the
+-- result's price), sells (the result after the cut, for all made) and
+-- profit (only when everything has a price).
+function ns.CraftNumbers(recipe)
+    local result = { rows = {}, cost = 0, missing = {} }
+    for _, reagent in ipairs(recipe.reagents) do
+        local each = ns.UsualPrice(reagent.id)
+        local name = ItemName(reagent.id)
+        local row = { name = name, n = reagent.n, each = each, total = each and each * reagent.n or nil }
+        result.rows[#result.rows + 1] = row
+        if each then result.cost = result.cost + row.total else result.missing[#result.missing + 1] = name end
+    end
+    if recipe.out then
+        result.each = ns.UsualPrice(recipe.out)
+        if result.each then result.sells = result.each * (recipe.made or 1) * (1 - AH_CUT) end
+    end
+    if result.sells and #result.missing == 0 then result.profit = result.sells - result.cost end
+    return result
+end
+
+----------------------------------------------------------------------------
+-- The panel
+----------------------------------------------------------------------------
+
+local panel = CreateFrame("Frame", "AuctionMateCraftPanel", UIParent)
+panel:SetSize(WIDTH, 100)
+panel:SetFrameStrata("HIGH")
+panel:SetClampedToScreen(true)
+panel:Hide()
+do
+    local bg = panel:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.05, 0.05, 0.06, 0.92)
+end
+
+local function Line(font, y)
+    local left = panel:CreateFontString(nil, "OVERLAY", font)
+    left:SetPoint("TOPLEFT", 10, y)
+    left:SetPoint("RIGHT", -86, 0)
+    left:SetJustifyH("LEFT")
+    left:SetWordWrap(false)
+    local right = panel:CreateFontString(nil, "OVERLAY", font)
+    right:SetPoint("TOPRIGHT", -10, y)
+    right:SetJustifyH("RIGHT")
+    return { left = left, right = right }
+end
+
+panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+panel.title:SetPoint("TOPLEFT", 10, -8)
+panel.title:SetPoint("TOPRIGHT", -10, -8)
+panel.title:SetJustifyH("LEFT")
+panel.title:SetWordWrap(false)
+panel.rows = {}
+for i = 1, MAX_ROWS do panel.rows[i] = Line("GameFontHighlightSmall", -10 - i * 15) end
+panel.cost = Line("GameFontHighlight", 0)
+panel.sells = Line("GameFontHighlight", 0)
+panel.profit = Line("GameFontHighlight", 0)
+panel.note = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+panel.note:SetWidth(WIDTH - 20)
+panel.note:SetJustifyH("LEFT")
+panel.note:SetWordWrap(true)
+
+local function Money(copper) return copper and ns.MoneyText(copper) or "|cff808080no price|r" end
+
+local function Place(line, y)
+    line.left:ClearAllPoints()
+    line.left:SetPoint("TOPLEFT", 10, y)
+    line.left:SetPoint("RIGHT", -86, 0)
+    line.right:ClearAllPoints()
+    line.right:SetPoint("TOPRIGHT", -10, y)
+end
+
+-- The profession window the game is showing.
+local function ProfessionWindow()
+    for _, name in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
+        local frame = _G[name]
+        if frame and frame.IsShown and frame:IsShown() then return frame end
+    end
+end
+
+-- Beside the window: on its right, or its left when there's no room.
+local function Anchor(window)
+    panel:ClearAllPoints()
+    local right = window.GetRight and window:GetRight()
+    local screen = UIParent.GetRight and UIParent:GetRight()
+    if type(right) == "number" and type(screen) == "number" and right + 4 + WIDTH > screen then
+        panel:SetPoint("TOPRIGHT", window, "TOPLEFT", -4, 0)
+    else
+        panel:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, 0)
+    end
+end
+
+function ns.RefreshCraft()
+    local window = ProfessionWindow()
+    if not (window and ns.Active() and ns.db.craft) then panel:Hide(); return end
+    local recipe = ns.SelectedRecipe()
+    if not recipe then panel:Hide(); return end
+    local figures = ns.CraftNumbers(recipe)
+    panel.title:SetText("Cost and profit" .. (recipe.name and (": " .. recipe.name) or ""))
+    local shown = math.min(#figures.rows, MAX_ROWS)
+    for i = 1, MAX_ROWS do
+        local line, row = panel.rows[i], figures.rows[i]
+        if row and i <= shown then
+            line.left:SetText(("%s x%d"):format(row.name, row.n))
+            line.right:SetText(Money(row.total))
+            line.left:Show(); line.right:Show()
+        else
+            line.left:Hide(); line.right:Hide()
+        end
+    end
+    local y = -14 - (shown + 1) * 15
+    Place(panel.cost, y)
+    panel.cost.left:SetText(#figures.missing > 0 and "Cost (priced reagents)" or "Cost")
+    panel.cost.right:SetText(ns.MoneyText(figures.cost))
+    y = y - 18
+    Place(panel.sells, y)
+    if recipe.out then
+        local made = recipe.made or 1
+        panel.sells.left:SetText(made == 1 and "Sells for, after the cut" or ("Sells for (%s made), after the cut"):format(made % 1 == 0 and tostring(made) or ("about " .. math.floor(made + 0.5))))
+        panel.sells.right:SetText(Money(figures.sells))
+    else
+        panel.sells.left:SetText("Makes no item to sell")
+        panel.sells.right:SetText("")
+    end
+    y = y - 18
+    Place(panel.profit, y)
+    if figures.profit then
+        panel.profit.left:SetText(figures.profit >= 0 and "Profit" or "Loss")
+        panel.profit.right:SetText((figures.profit >= 0 and "|cff50d050" or "|cffff5050") .. ns.MoneyText(math.abs(figures.profit)) .. "|r")
+        panel.profit.left:Show(); panel.profit.right:Show()
+    else
+        panel.profit.left:Hide(); panel.profit.right:Hide()
+    end
+    local notes = {}
+    if #figures.missing > 0 then
+        notes[#notes + 1] = "No auction price yet for " .. table.concat(figures.missing, ", ") .. "."
+    end
+    if recipe.out and not figures.each then notes[#notes + 1] = "No auction price yet for what it makes." end
+    if #notes > 0 then notes[#notes + 1] = "Search for them at the auction house and AuctionMate remembers the prices." end
+    panel.note:ClearAllPoints()
+    panel.note:SetPoint("TOPLEFT", 10, y - 20)
+    panel.note:SetText(table.concat(notes, " "))
+    panel.note:SetShown(#notes > 0)
+    panel:SetHeight(-y + 26 + (#notes > 0 and 40 or 0))
+    Anchor(window)
+    panel:Show()
+    return figures
+end
+
+-- While a profession window is open, the panel follows the selected
+-- recipe and the prices, twice a second.
+local watcher = CreateFrame("Frame")
+local elapsedTotal = 0
+watcher:SetScript("OnUpdate", function(_, elapsed)
+    elapsedTotal = elapsedTotal + elapsed
+    if elapsedTotal < 0.5 then return end
+    elapsedTotal = 0
+    pcall(ns.RefreshCraft)
+end)
+watcher:Hide()
+
+local events = CreateFrame("Frame")
+for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE" }) do
+    pcall(events.RegisterEvent, events, event)
+end
+events:SetScript("OnEvent", function(_, event)
+    if event == "TRADE_SKILL_CLOSE" then
+        watcher:Hide()
+        panel:Hide()
+        current = nil
+    else
+        watcher:Show()
+        pcall(ns.RefreshCraft)
+    end
+end)
+
+-- The modern window says which recipe was picked.
+if EventRegistry and EventRegistry.RegisterCallback then
+    pcall(EventRegistry.RegisterCallback, EventRegistry, "ProfessionsRecipeListMixin.Event.OnRecipeSelected", function(_, info)
+        if type(info) == "table" and Number(info.recipeID) then
+            current = info.recipeID
+            pcall(ns.RefreshCraft)
+        end
+    end, panel)
+end
+
+function ns.CraftPanel() return panel end

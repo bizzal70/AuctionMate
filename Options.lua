@@ -59,7 +59,7 @@ local text = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
 text:SetWidth(520)
 text:SetJustifyH("LEFT")
-text:SetText("On the auction house's Sell tab, prices what you put up just under the lowest listing (never under your own), and warns before you post far below the usual price. It never posts anything itself.")
+text:SetText("On the auction house's Sell tab, prices what you put up just under the lowest listing (never under your own), and warns before you post far below the usual price. Beside the profession window, shows what a craft costs and what it makes. It never posts anything itself.")
 local note = panel:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 note:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -8)
 note:SetWidth(520)
@@ -73,6 +73,12 @@ Row(panel, -140, function() return "Price at: " .. ns.UndercutText() .. " listin
 Row(panel, -170, function() return "Warn when a price is far below the usual, or below what a vendor pays" end,
     function() return ns.db.warn end,
     function() ns.db.warn = not ns.db.warn end)
+Row(panel, -200, function() return "Show crafting cost and profit beside the profession window" end,
+    function() return ns.db.craft end,
+    function() ns.db.craft = not ns.db.craft end)
+Row(panel, -230, function() return "Read the whole auction house when it opens (JunkMate does it when installed)" end,
+    function() return ns.db.scan end,
+    function() ns.db.scan = not ns.db.scan end)
 
 panel:SetScript("OnShow", function()
     if not ns.db then return end
