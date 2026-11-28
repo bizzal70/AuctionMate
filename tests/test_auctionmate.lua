@@ -169,10 +169,13 @@ Fire("AUCTION_HOUSE_SHOW")
 RunAfters()
 check(asked == 1 and PRINTED[#PRINTED]:find("Reading auction prices", 1, true), "without JunkMate, it reads the whole auction house when it opens")
 Fire("REPLICATE_ITEM_LIST_UPDATE")
+Fire("REPLICATE_ITEM_LIST_UPDATE")   -- the game can say it twice: read once
 RunAfters()
-check(PRINTED[#PRINTED]:find("Auction prices read: 2 items", 1, true), "and notes the lowest price each: " .. PRINTED[#PRINTED])
-local days = ns.db.history["Forever-Alliance"][2842]
-check(days[#days][2] == 1000, "per item, not per stack")
+local reads = 0
+for _, line in ipairs(PRINTED) do if line:find("Auction prices read:", 1, true) then reads = reads + 1 end end
+check(reads == 1 and PRINTED[#PRINTED]:find("Auction prices read: 2 items", 1, true), "and notes the lowest price each, reading once: " .. PRINTED[#PRINTED])
+check(ns.db.latest["Forever-Alliance"][2842] == 1000 and not (ns.db.history["Forever-Alliance"] or {})[2842],
+    "per item, not per stack, as one latest price (no day-by-day history for every item)")
 SlashCmdList.AUCTIONMATE("scan")
 check(asked == 1 and PRINTED[#PRINTED]:find("every 15 minutes", 1, true), "/auctionmate scan keeps to the game's 15 minutes")
 Fire("AUCTION_HOUSE_CLOSED")
@@ -206,6 +209,7 @@ check(recipe and recipe.out == 2996 and #recipe.reagents == 2, "the selected rec
 local figures = ns.CraftNumbers(recipe)
 check(figures.missing[1] == "Coarse Thread" and not figures.profit, "a reagent without a price is named, and no profit is guessed")
 check(panel:IsShown() and PanelText():find("No auction price yet for Coarse Thread", 1, true), "the panel says which prices are missing")
+ns.db.history["Forever-Alliance"][2589] = { { math.floor(clock / 86400), 450 } }
 ns.NotePrice(2320, 10)
 ns.NotePrice(2996, 400)
 figures = ns.RefreshCraft()
@@ -324,10 +328,11 @@ LISTINGS[2589] = { { unitPrice = 90, quantity = 10 }, { unitPrice = 100, quantit
 LISTINGS[2320] = { { unitPrice = 30, quantity = 5, containsOwnerItem = true }, { unitPrice = 45, quantity = 3 } }
 LISTINGS[4306] = { { unitPrice = 500, quantity = 1, containsOwnerItem = true } }
 
+ns.db.amTab = "mine"   -- the tab last used
 AuctionHouseFrame:Show()
 Fire("AUCTION_HOUSE_SHOW")
 local mine = ns.MinePanel()
-check(mine and mine:IsShown(), "Your auctions opens with the auction house")
+check(mine and mine:IsShown(), "Your auctions opens with the auction house when it was the tab last used")
 check(ns.CheckAuctions(), "Check starts looking")
 check(#SEARCHED == 1 and SEARCHED[1] == 2589, "one search at a time, and none for what has sold")
 Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
@@ -367,4 +372,27 @@ mine.__scripts.OnUpdate(mine, 1)
 check(ns.AuctionState(Find(2589)) == "unknown" and SEARCHED[#SEARCHED] == 2320, "an unanswered look-up is given up and the next one goes")
 Fire("AUCTION_HOUSE_CLOSED")
 check(not mine:IsShown(), "closing the auction house closes it")
+
+-- 0.5.0: one docked window with two tabs.
+do
+    ns.db.amShown, ns.db.amTab, ns.db.dockPoint = nil, nil, nil
+    AuctionHouseFrame:Show()
+    Fire("AUCTION_HOUSE_SHOW")
+    local shop, mine = ns.ShoppingPanel(), ns.MinePanel()
+    check(shop:IsShown() and not (mine and mine:IsShown()), "the auction house opens the window on Shopping lists only")
+    shop.header.mineTab.__scripts.OnClick(shop.header.mineTab)
+    mine = ns.MinePanel()
+    check(mine:IsShown() and not shop:IsShown() and ns.db.amTab == "mine", "the Your auctions tab swaps to it in the same place")
+    Fire("AUCTION_HOUSE_CLOSED")
+    Fire("AUCTION_HOUSE_SHOW")
+    check(mine:IsShown() and not shop:IsShown(), "and it opens on the tab used last")
+    mine.header.close.__scripts.OnClick(mine.header.close)
+    check(not mine:IsShown() and ns.db.amShown == false, "the x closes it")
+    Fire("AUCTION_HOUSE_CLOSED")
+    Fire("AUCTION_HOUSE_SHOW")
+    check(not mine:IsShown() and not shop:IsShown(), "and it stays closed at the auction house until opened again")
+    SlashCmdList.AUCTIONMATE("lists")
+    check(shop:IsShown() and ns.db.amShown, "/auctionmate lists opens it again")
+    Fire("AUCTION_HOUSE_CLOSED")
+end
 

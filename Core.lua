@@ -91,6 +91,13 @@ end
 -- The usual price of one: the middle of the days AuctionMate has seen (the
 -- lower middle of an even number), or JunkMate's price. Copper and where
 -- it came from, or nil.
+function ns.LatestStore()
+    local key = ns.RealmKey()
+    ns.db.latest = type(ns.db.latest) == "table" and ns.db.latest or {}
+    ns.db.latest[key] = ns.db.latest[key] or {}
+    return ns.db.latest[key]
+end
+
 function ns.UsualPrice(itemID)
     local days = History()[itemID]
     if days and #days > 0 then
@@ -99,9 +106,90 @@ function ns.UsualPrice(itemID)
         table.sort(sorted)
         return sorted[math.floor((#sorted + 1) / 2)], "AuctionMate"
     end
+    local latest = ns.db.latest and ns.db.latest[ns.RealmKey()]
+    local flat = latest and latest[itemID]
+    if type(flat) == "number" and flat > 0 then return flat, "AuctionMate" end
     local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
     local price = type(junk) == "table" and type(junk.prices) == "table" and junk.prices[itemID]
     if type(price) == "number" and price > 0 then return price, "JunkMate" end
+end
+
+----------------------------------------------------------------------------
+-- The look shared with the author's other addons
+----------------------------------------------------------------------------
+
+local ACCENT_R, ACCENT_G, ACCENT_B = 0.85, 0.63, 0.40
+ns.HEADER = 28
+
+function ns.Fill(frame, r, g, b, a, layer)
+    local texture = frame:CreateTexture(nil, layer or "BACKGROUND")
+    texture:SetAllPoints()
+    texture:SetColorTexture(r, g, b, a)
+    return texture
+end
+
+function ns.Outline(frame, alpha)
+    local function Edge(point1, point2, isVertical)
+        local edge = frame:CreateTexture(nil, "BORDER")
+        edge:SetColorTexture(ACCENT_R, ACCENT_G, ACCENT_B, alpha)
+        edge:SetPoint(point1)
+        edge:SetPoint(point2)
+        if isVertical then edge:SetWidth(1) else edge:SetHeight(1) end
+    end
+    Edge("TOPLEFT", "TOPRIGHT", false)
+    Edge("BOTTOMLEFT", "BOTTOMRIGHT", false)
+    Edge("TOPLEFT", "BOTTOMLEFT", true)
+    Edge("TOPRIGHT", "BOTTOMRIGHT", true)
+end
+
+function ns.Button(parent, text, width, onClick)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetSize(width, 20)
+    ns.Fill(button, 0.16, 0.12, 0.08, 1)
+    ns.Outline(button, 0.45)
+    local hover = button:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1, 1, 1, 0.10)
+    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    button.label:SetPoint("CENTER")
+    button.label:SetText(text)
+    button:SetScript("OnClick", function() onClick(button) end)
+    return button
+end
+
+-- Dresses a window: body, outline, and the header band (dragging it moves
+-- the window, which calls onMoved). Returns the header.
+function ns.StyleWindow(frame, onClose, onMoved)
+    ns.Fill(frame, 0.05, 0.05, 0.06, 0.96)
+    ns.Outline(frame, 0.55)
+    local header = CreateFrame("Frame", nil, frame)
+    header:SetPoint("TOPLEFT", 1, -1)
+    header:SetPoint("TOPRIGHT", -1, -1)
+    header:SetHeight(ns.HEADER)
+    header:EnableMouse(true)
+    header:RegisterForDrag("LeftButton")
+    header:SetScript("OnDragStart", function() frame:StartMoving() end)
+    header:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        if onMoved then onMoved(frame) end
+    end)
+    ns.Fill(header, 0.16, 0.12, 0.08, 1)
+    header.title = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    header.title:SetPoint("LEFT", 10, 0)
+    header.title:SetText("AuctionMate")
+    header.title:SetTextColor(1, 0.9, 0.75)
+    local close = CreateFrame("Button", nil, header)
+    close:SetSize(ns.HEADER - 4, ns.HEADER - 4)
+    close:SetPoint("RIGHT", -2, 0)
+    local closeHover = close:CreateTexture(nil, "HIGHLIGHT")
+    closeHover:SetAllPoints()
+    closeHover:SetColorTexture(0.9, 0.2, 0.2, 0.45)
+    local closeLabel = close:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    closeLabel:SetPoint("CENTER")
+    closeLabel:SetText("x")
+    close:SetScript("OnClick", function() if onClose then onClose() else frame:Hide() end end)
+    header.close = close
+    return header
 end
 
 function ns.AuctionatorLoaded()

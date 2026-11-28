@@ -11,8 +11,8 @@ local addonName, ns = ...
 -- look-ups (Core.lua, ns.NotePrice).
 
 local SCAN_WAIT = 15 * 60
-local CHUNK = 500
-local scanning = false
+local BUDGET_MS = 6        -- reading listings stops for the frame after this long
+local scanning, reading = false, false
 
 local function Usable(value) return ns.Usable(value) end
 
@@ -52,27 +52,39 @@ end
 
 -- The full read: listing count is the 3rd value, the buyout the 10th, the
 -- item ID the 17th; the game counts listings from 0.
+local function Clock()
+    return debugprofilestop and debugprofilestop() or (GetTime and GetTime() * 1000) or 0
+end
+
 local function ReadReplicate()
     local total = C_AuctionHouse.GetNumReplicateItems()
-    if type(total) ~= "number" then scanning = false; return end
+    if type(total) ~= "number" then scanning, reading = false, false; return end
     local low, index = {}, 0
+    local get = C_AuctionHouse.GetReplicateItemInfo
     local function Step()
-        local last = math.min(total - 1, index + CHUNK - 1)
-        for i = index, last do
-            local ok, count, buyout, itemID = pcall(function()
-                local info = { C_AuctionHouse.GetReplicateItemInfo(i) }
-                return info[3], info[10], info[17]
-            end)
-            if ok and Usable(count) and Usable(buyout) and type(count) == "number" and count > 0 and type(buyout) == "number" then
-                Lower(low, itemID, buyout / count)
+        local started = Clock()
+        while index < total do
+            -- count is the 3rd value, the buyout the 10th, the item ID the 17th.
+            local ok, _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = pcall(get, index)
+            if ok and type(count) == "number" and count > 0 and type(buyout) == "number" and buyout > 0
+                    and type(itemID) == "number" and Usable(count) and Usable(buyout) then
+                local each = buyout / count
+                if not low[itemID] or each < low[itemID] then low[itemID] = each end
             end
+            index = index + 1
+            if index % 50 == 0 and Clock() - started > BUDGET_MS then break end
         end
-        index = last + 1
         if index < total then
             C_Timer.After(0, Step)
         else
-            scanning = false
-            ns.Print(("Auction prices read: %d items."):format(NoteAll(low)))
+            scanning, reading = false, false
+            -- One latest price per item: the saved data stays small.
+            local latest, count = ns.LatestStore(), 0
+            for itemID, each in pairs(low) do
+                latest[itemID] = math.floor(each + 0.5)
+                count = count + 1
+            end
+            ns.Print(("Auction prices read: %d items."):format(count))
         end
     end
     Step()
@@ -120,7 +132,11 @@ events:SetScript("OnEvent", function(_, event)
     if event == "AUCTION_HOUSE_SHOW" then
         if ns.ScansItself() then C_Timer.After(1, function() pcall(ns.ScanAuctions) end) end
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
-        if scanning and not pcall(ReadReplicate) then scanning = false end
+        -- The game can say this more than once for one read: read it once.
+        if scanning and not reading then
+            reading = true
+            if not pcall(ReadReplicate) then scanning, reading = false, false end
+        end
     else
         pcall(ns.NoteBrowse)
     end

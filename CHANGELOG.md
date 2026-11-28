@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 0.5.0
+
+- **One window beside the auction house, with two tabs:** Shopping lists and Your auctions now share one place to the right of the game's window (to its left when there's no room), instead of two panels opening at once, one of them over the auction house. It opens on the tab you used last and remembers where you drag it (by its header). Close it with its x and it stays closed at the auction house until you open it again (`/auctionmate lists`, `/auctionmate check`, or the buttons in Esc > Options > AddOns > AuctionMate).
+- **The same look as the author's other addons:** a header band with the title, a gold outline, and matching buttons; the crafting panel too.
+- **Less lag:** reading the whole auction house happens once per read, wastes nothing per listing, and stops each frame after a few milliseconds. Its prices are kept as one latest price per item, so the saved data stays small; the day-by-day history is only for what you sell or search for.
+
 ## 0.4.0
 
 - **New: the undercut check.** At the auction house, the **Your auctions** panel lists what you have up. **Check** looks up each item's current listings (one search at a time, as the game allows) and marks each auction as still the lowest, the only one up, sold, or **undercut**, by how much.

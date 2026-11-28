@@ -9,7 +9,7 @@ local addonName, ns = ...
 -- Saved account-wide: AuctionMateDB.lists = { { name =, items = { { id =
 -- (item ID or nil), name =, want = } } } } and AuctionMateDB.listIndex.
 
-local WIDTH, ROW_HEIGHT, ROWS = 300, 20, 10
+local WIDTH, ROW_HEIGHT, ROWS = 330, 20, 10
 local ARM_TIME = 4
 
 local panel, rows, nameLabel, addBox, totalLabel, deleteButton, searchNext, newBox
@@ -165,26 +165,7 @@ end
 -- The panel
 ----------------------------------------------------------------------------
 
-local function Fill(frame, r, g, b, a)
-    local texture = frame:CreateTexture(nil, "BACKGROUND")
-    texture:SetAllPoints()
-    texture:SetColorTexture(r, g, b, a)
-    return texture
-end
-
-local function Button(parent, text, width, onClick)
-    local button = CreateFrame("Button", nil, parent)
-    button:SetSize(width, 20)
-    Fill(button, 1, 1, 1, 0.08)
-    local hover = button:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(1, 1, 1, 0.12)
-    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    button.label:SetPoint("CENTER")
-    button.label:SetText(text)
-    button:SetScript("OnClick", function() onClick(button) end)
-    return button
-end
+local Button = function(...) return ns.Button(...) end
 
 local function ResetDelete()
     deleteArmedAt = nil
@@ -232,26 +213,8 @@ function ns.RefreshShopping()
     searchNext:SetAlpha(ns.AuctionOpen() and 1 or 0.4)
 end
 
-local function Place()
-    panel:ClearAllPoints()
-    local saved = ns.db.shoppingPoint
-    local house = AuctionHouseFrame
-    if type(saved) == "table" and saved[1] then
-        panel:SetPoint(saved[1], UIParent, saved[2], saved[3], saved[4])
-    elseif house and house.IsShown and house:IsShown() then
-        local right, screen = house.GetRight and house:GetRight(), UIParent.GetRight and UIParent:GetRight()
-        if type(right) == "number" and type(screen) == "number" and right + 4 + WIDTH > screen then
-            panel:SetPoint("TOPRIGHT", house, "TOPLEFT", -4, 0)
-        else
-            panel:SetPoint("TOPLEFT", house, "TOPRIGHT", 4, 0)
-        end
-    else
-        panel:SetPoint("CENTER")
-    end
-end
-
 local function CreatePanel()
-    local height = 64 + ROWS * ROW_HEIGHT + 86
+    local height = ns.DOCK_HEIGHT
     panel = CreateFrame("Frame", "AuctionMateShopping", UIParent)
     panel:SetSize(WIDTH, height)
     panel:SetFrameStrata("HIGH")
@@ -260,28 +223,16 @@ local function CreatePanel()
     panel:EnableMouse(true)
     panel:EnableMouseWheel(true)
     panel:Hide()
-    Fill(panel, 0.05, 0.05, 0.06, 0.95)
-    panel:RegisterForDrag("LeftButton")
-    panel:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    panel:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relativePoint, x, y = self:GetPoint()
-        if point then ns.db.shoppingPoint = { point, relativePoint, x, y } end
-    end)
+    panel.header = ns.StyleWindow(panel, function() ns.CloseAuctionWindow() end, ns.SaveDock)
+    ns.AddTabs(panel.header, "lists")
     panel:SetScript("OnMouseWheel", function(_, delta) offset = math.max(0, offset - delta); ns.RefreshShopping() end)
     tinsert(UISpecialFrames, "AuctionMateShopping")
-
-    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 10, -8)
-    title:SetText("Shopping lists")
-    local close = Button(panel, "x", 20, function() ns.ShowShopping(false) end)
-    close:SetPoint("TOPRIGHT", -6, -6)
 
     -- Which list: arrows step through them.
     local prev = Button(panel, "<", 20, function()
         ns.db.listIndex = math.max(1, (ns.db.listIndex or 1) - 1); offset = 0; nextIndex = 0; ResetDelete(); ns.RefreshShopping()
     end)
-    prev:SetPoint("TOPLEFT", 10, -30)
+    prev:SetPoint("TOPLEFT", 10, -36)
     local nextList = Button(panel, ">", 20, function()
         ns.db.listIndex = math.min(#Lists(), (ns.db.listIndex or 1) + 1); offset = 0; nextIndex = 0; ResetDelete(); ns.RefreshShopping()
     end)
@@ -292,13 +243,13 @@ local function CreatePanel()
     nameLabel:SetJustifyH("LEFT")
     nameLabel:SetWordWrap(false)
     deleteButton = Button(panel, "Delete list", 76, function() ns.PressDeleteList() end)
-    deleteButton:SetPoint("TOPRIGHT", -10, -30)
+    deleteButton:SetPoint("TOPRIGHT", -10, -36)
 
     rows = {}
     for i = 1, ROWS do
         local row = CreateFrame("Button", nil, panel)
         row:SetSize(WIDTH - 20, ROW_HEIGHT)
-        row:SetPoint("TOPLEFT", 10, -56 - (i - 1) * ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", 10, -62 - (i - 1) * ROW_HEIGHT)
         local hover = row:CreateTexture(nil, "HIGHLIGHT")
         hover:SetAllPoints()
         hover:SetColorTexture(1, 1, 1, 0.07)
@@ -327,7 +278,7 @@ local function CreatePanel()
     end
 
     totalLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    totalLabel:SetPoint("TOPLEFT", 10, -60 - ROWS * ROW_HEIGHT)
+    totalLabel:SetPoint("TOPLEFT", 10, -66 - ROWS * ROW_HEIGHT)
     totalLabel:SetWidth(WIDTH - 20)
     totalLabel:SetJustifyH("LEFT")
     totalLabel:SetWordWrap(true)
@@ -373,7 +324,7 @@ local function CreatePanel()
     searchNext = Button(panel, "Search next", 74, function() ns.SearchNext() end)
     searchNext:SetPoint("BOTTOMRIGHT", -10, 10)
 
-    panel:SetScript("OnShow", function() Place(); ns.RefreshShopping() end)
+    panel:SetScript("OnShow", function(self) ns.PlaceDocked(self); ns.RefreshShopping() end)
     ns.Fit(panel, WIDTH, height)
 end
 
@@ -407,14 +358,15 @@ function ns.PressDeleteList()
     return false
 end
 
-function ns.ShowShopping(show)
-    if not panel then CreatePanel() end
-    if show == nil then show = not panel:IsShown() end
-    if show then panel:Show() else panel:Hide() end
-    ns.db.shoppingShown = show
+function ns.ShoppingPanel(create)
+    if create and not panel then CreatePanel() end
+    return panel
 end
 
-function ns.ShoppingPanel() return panel end
+function ns.ShowShopping(show)
+    if show == nil then show = not (panel and panel:IsShown()) end
+    if show then ns.ShowAuctionTab("lists") else ns.CloseAuctionWindow() end
+end
 
 -- Shift-clicking an item while the add box has the cursor puts its link
 -- there, as it does in chat.
@@ -433,13 +385,8 @@ end
 events:SetScript("OnEvent", function(_, event)
     if event == "AUCTION_HOUSE_SHOW" then
         ns.auctionOpen = true
-        if ns.Active() and ns.db.shoppingShown ~= false then
-            ns.ShowShopping(true)
-            ns.db.shoppingShown = true
-        end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         ns.auctionOpen = false
-        if panel and panel:IsShown() then panel:Hide() end
     else
         ns.RefreshShopping()
     end

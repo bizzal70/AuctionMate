@@ -128,7 +128,8 @@ panel:Hide()
 do
     local bg = panel:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0.05, 0.05, 0.06, 0.92)
+    bg:SetColorTexture(0.05, 0.05, 0.06, 0.96)
+    ns.Outline(panel, 0.55)
 end
 
 local function Line(font, y)

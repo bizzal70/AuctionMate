@@ -185,24 +185,8 @@ end
 -- The panel
 ----------------------------------------------------------------------------
 
-local function Fill(frame, r, g, b, a)
-    local texture = frame:CreateTexture(nil, "BACKGROUND")
-    texture:SetAllPoints()
-    texture:SetColorTexture(r, g, b, a)
-end
-
-local function Button(parent, text, width, onClick)
-    local button = CreateFrame("Button", nil, parent)
-    button:SetSize(width, 20)
-    Fill(button, 1, 1, 1, 0.08)
-    local hover = button:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(1, 1, 1, 0.12)
-    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    button.label:SetPoint("CENTER")
-    button.label:SetText(text)
-    button:SetScript("OnClick", function() onClick(button) end)
-    return button
+local function Button(...)
+    return ns.Button(...)
 end
 
 function ns.RefreshMine()
@@ -252,7 +236,7 @@ function ns.RefreshMine()
 end
 
 local function CreatePanel()
-    local height = 58 + ROWS * ROW_HEIGHT + 30
+    local height = ns.DOCK_HEIGHT
     panel = CreateFrame("Frame", "AuctionMateMine", UIParent)
     panel:SetSize(WIDTH, height)
     panel:SetFrameStrata("HIGH")
@@ -261,34 +245,23 @@ local function CreatePanel()
     panel:EnableMouse(true)
     panel:EnableMouseWheel(true)
     panel:Hide()
-    Fill(panel, 0.05, 0.05, 0.06, 0.95)
-    panel:RegisterForDrag("LeftButton")
-    panel:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    panel:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relativePoint, x, y = self:GetPoint()
-        if point then ns.db.minePoint = { point, relativePoint, x, y } end
-    end)
+    panel.header = ns.StyleWindow(panel, function() ns.CloseAuctionWindow() end, ns.SaveDock)
+    ns.AddTabs(panel.header, "mine")
     panel:SetScript("OnMouseWheel", function(_, delta) offset = math.max(0, offset - delta); ns.RefreshMine() end)
     tinsert(UISpecialFrames, "AuctionMateMine")
 
-    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 10, -8)
-    title:SetText("Your auctions")
-    local close = Button(panel, "x", 20, function() ns.ShowMine(false) end)
-    close:SetPoint("TOPRIGHT", -6, -6)
     checkButton = Button(panel, "Check", 60, function() ns.CheckAuctions() end)
-    checkButton:SetPoint("TOPRIGHT", -32, -6)
+    checkButton:SetPoint("TOPRIGHT", -10, -36)
 
     local head = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    head:SetPoint("TOPLEFT", 10, -32)
+    head:SetPoint("TOPLEFT", 10, -40)
     head:SetText("Item                              Yours each      Lowest")
 
     rows = {}
     for i = 1, ROWS do
         local row = CreateFrame("Frame", nil, panel)
         row:SetSize(WIDTH - 20, ROW_HEIGHT)
-        row:SetPoint("TOPLEFT", 10, -48 - (i - 1) * ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", 10, -62 - (i - 1) * ROW_HEIGHT)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.name:SetPoint("LEFT", 2, 0)
         row.name:SetPoint("RIGHT", -210, 0)
@@ -311,15 +284,9 @@ local function CreatePanel()
     status:SetWordWrap(true)
 
     panel:SetScript("OnShow", function(self)
-        self:ClearAllPoints()
-        local saved, house = ns.db.minePoint, AuctionHouseFrame
-        if type(saved) == "table" and saved[1] then
-            self:SetPoint(saved[1], UIParent, saved[2], saved[3], saved[4])
-        elseif house and house.IsShown and house:IsShown() then
-            -- Under the game's window on its left, as the shopping lists sit on its right.
-            self:SetPoint("TOPRIGHT", house, "TOPLEFT", -4, 0)
-        else
-            self:SetPoint("CENTER")
+        ns.PlaceDocked(self)
+        if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions and ns.AuctionOpen() then
+            pcall(C_AuctionHouse.QueryOwnedAuctions, Sorts())
         end
         ns.ReadOwned()
         ns.RefreshMine()
@@ -336,14 +303,15 @@ local function CreatePanel()
     end)
 end
 
-function ns.ShowMine(show)
-    if not panel then CreatePanel() end
-    if show == nil then show = not panel:IsShown() end
-    if show then panel:Show() else panel:Hide() end
-    ns.db.mineShown = show
+function ns.MinePanel(create)
+    if create and not panel then CreatePanel() end
+    return panel
 end
 
-function ns.MinePanel() return panel end
+function ns.ShowMine(show)
+    if show == nil then show = not (panel and panel:IsShown()) end
+    if show then ns.ShowAuctionTab("mine") else ns.CloseAuctionWindow() end
+end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED",
@@ -352,13 +320,8 @@ for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AU
 end
 events:SetScript("OnEvent", function(_, event, arg)
     if event == "AUCTION_HOUSE_SHOW" then
-        if ns.Active() and ns.db.mineShown ~= false then
-            ns.ShowMine(true)
-            -- Ask the game for your auctions; Check looks up the competition.
-            if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, Sorts()) end
-        end
+        -- The docked window (Dock.lua) opens on the tab last used.
     elseif event == "AUCTION_HOUSE_CLOSED" then
-        if panel and panel:IsShown() then panel:Hide() end
         queue, waitingFor = {}, nil
     elseif event == "OWNED_AUCTIONS_UPDATED" or event == "AUCTION_CANCELED" then
         if panel and panel:IsShown() then ns.ReadOwned(); ns.RefreshMine() end
