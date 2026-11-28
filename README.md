@@ -1,0 +1,61 @@
+# AuctionMate
+
+Help at the auction house in World of Warcraft: Forever. Put something up for sale and AuctionMate prices it just under the lowest listing, says what the usual price is, and warns you before you post far too low.
+
+## What it does
+
+- **Prices what you sell.** On the auction house's Sell tab, put an item in the slot: once the game has looked up the current listings, AuctionMate sets the price 1 copper under the lowest one (or 5% under, or the same: your choice). If the lowest listing is your own, it matches it instead of undercutting you. It sets the price once per item, so a price you type yourself is left alone.
+- **Says what the item usually goes for.** A line above the Post button shows the lowest listing right now and the usual price: the middle of the lowest prices AuctionMate has seen on each of the last 14 days. For items it hasn't seen yet, JunkMate's auction prices stand in when JunkMate is installed.
+- **Warns before you post too low.** The line turns red when your price is under half the usual, or when a vendor would pay more than the auction would after the auction house's 5% cut.
+- **Never posts anything itself.** You still press Post.
+- **Stays out of Auctionator's way.** With Auctionator installed, AuctionMate does nothing at all, so the two never fight over the sell window.
+
+## Settings
+
+Esc > Options > AddOns > AuctionMate, or type:
+
+| Command | What it does |
+| --- | --- |
+| `/auctionmate` | Open the settings |
+| `/auctionmate on`, `/auctionmate off` | Price what you sell, or leave the game's price |
+| `/auctionmate undercut` | 1 copper under, 5% under, or the same as the lowest listing |
+| `/auctionmate warn` | The warning about low prices on or off |
+| `/auctionmate debug` | Version and key facts, to paste into a [bug report](https://github.com/bizzal70/AuctionMate/issues) |
+
+## Good to know
+
+- Prices are kept per realm and faction, since each faction has its own auction house.
+- **Nothing is sent anywhere.** Prices are saved on your own computer with the game's other saved settings.
+
+## More from this author
+
+Other small addons for World of Warcraft: Forever, all free:
+
+- **[JunkMate](https://www.curseforge.com/wow/addons/junkmate)** sells junk and repairs at vendors, makes room for loot when your bags are full, and shows vendor, auction and disenchant prices on tooltips.
+- **[GatherLog](https://www.curseforge.com/wow/addons/gatherlog)** remembers ore, herbs, fishing pools, skinning spots, chests and rares across all your characters, and guides you back to the best spots.
+- **[AltGlance](https://www.curseforge.com/wow/addons/altglance)** shows all your characters at a glance: level, gold, rested and where you left them.
+- **[SessionRecap](https://www.curseforge.com/wow/addons/sessionrecap)** keeps a running tally of your play session: gold, experience per hour, quests, gathering and loot.
+- **[SwiftQuest](https://www.curseforge.com/wow/addons/swiftquest)** accepts quests and hands them in as soon as you talk to the quest giver, without ever choosing a reward for you.
+- **[MouseTip](https://www.curseforge.com/wow/addons/mousetip)** shows tooltips at your mouse cursor.
+- **[RangeShade](https://www.curseforge.com/wow/addons/rangeshade)** shades action buttons red when your target is out of range.
+- **[MacroKit](https://www.curseforge.com/wow/addons/macrokit)** adds ready-made macros for your class and spec, for all nine classes, and never overwrites your own.
+- **[GamepadMacros](https://www.curseforge.com/wow/addons/gamepadmacros)** adds ready-made macros for controller players: heal yourself, use a quest item, save and wear gear, leave a group, emotes.
+- **[ZoomPad](https://www.curseforge.com/wow/addons/zoompad)** puts big + and - buttons on screen that zoom the camera, made for handheld touchscreens.
+- **[FDR - Flight Data Recorder](https://www.curseforge.com/wow/addons/fdr-flight-data-recorder)** times every flight-master flight and counts your next one down to landing.
+
+## Installing
+
+Copy this folder into `World of Warcraft\_forever_\Interface\AddOns\` as `AuctionMate`, restart the game, and enable AuctionMate on the character select screen.
+
+## Developing
+
+- `tools\Link-Addon.ps1` links this folder into the game's AddOns folder, so edits are live after `/reload`.
+- `python tests/run.py` runs the tests (`pip install lupa` once). They run the addon in real Lua 5.1 against a fake of the game's API.
+
+## Releasing
+
+A tag starting with `v` makes GitHub package the addon and attach the zip to a GitHub release. CurseForge uploads need `## X-Curse-Project-ID` in `AuctionMate.toc` and the `CF_API_KEY` repository secret.
+
+## Licence
+
+MIT. See `LICENSE`.

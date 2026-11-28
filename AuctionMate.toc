@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: AuctionMate
+## Notes: Prices what you sell at the auction house just under the lowest listing, and warns before you post far below the usual price. Type /auctionmate.
+## Author: bizzal70
+## Version: 0.1.0
+## SavedVariables: AuctionMateDB
+## IconTexture: Interface\Icons\INV_Misc_Coin_04
+## AddonCompartmentFunc: AuctionMate_OnAddonCompartmentClick
+
+Core.lua
+Sell.lua
+Options.lua

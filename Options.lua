@@ -1,0 +1,100 @@
+local addonName, ns = ...
+
+-- Settings, in the game's own Options > AddOns > AuctionMate: three rows,
+-- drawn from plain colours. Everything here can also be set with
+-- /auctionmate.
+
+local ACCENT_R, ACCENT_G, ACCENT_B = 1, 0.8, 0.4
+local rows = {}
+local category
+
+local function Fill(frame, r, g, b, a)
+    local texture = frame:CreateTexture(nil, "BACKGROUND")
+    texture:SetAllPoints()
+    texture:SetColorTexture(r, g, b, a)
+    return texture
+end
+
+-- A row: a tick box (isTicked given) or a button that cycles a choice.
+local function Row(parent, y, getText, isTicked, onClick)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetSize(420, 26)
+    row:SetPoint("TOPLEFT", 16, y)
+    local hover = row:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1, 1, 1, 0.07)
+    local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local mark
+    if isTicked then
+        local box = CreateFrame("Frame", nil, row)
+        box:SetSize(14, 14)
+        box:SetPoint("LEFT", 2, 0)
+        Fill(box, 0, 0, 0, 0.5)
+        mark = box:CreateTexture(nil, "ARTWORK")
+        mark:SetPoint("TOPLEFT", 3, -3)
+        mark:SetPoint("BOTTOMRIGHT", -3, 3)
+        mark:SetColorTexture(ACCENT_R, ACCENT_G, ACCENT_B, 1)
+        label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    else
+        Fill(row, 1, 1, 1, 0.06)
+        label:SetPoint("LEFT", 8, 0)
+    end
+    function row.Refresh()
+        label:SetText(getText())
+        if mark then mark:SetShown(isTicked() and true or false) end
+    end
+    row:SetScript("OnClick", function()
+        onClick()
+        for _, r in ipairs(rows) do r.Refresh() end
+    end)
+    rows[#rows + 1] = row
+    return row
+end
+
+local panel = CreateFrame("Frame")
+local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+title:SetPoint("TOPLEFT", 16, -16)
+title:SetText("AuctionMate")
+local text = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+text:SetWidth(520)
+text:SetJustifyH("LEFT")
+text:SetText("On the auction house's Sell tab, prices what you put up just under the lowest listing (never under your own), and warns before you post far below the usual price. It never posts anything itself.")
+local note = panel:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+note:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -8)
+note:SetWidth(520)
+note:SetJustifyH("LEFT")
+
+Row(panel, -110, function() return "Price what I put up for sale" end,
+    function() return ns.db.enabled end,
+    function() ns.db.enabled = not ns.db.enabled end)
+Row(panel, -140, function() return "Price at: " .. ns.UndercutText() .. " listing (click to change)" end, nil,
+    function() ns.NextUndercut() end)
+Row(panel, -170, function() return "Warn when a price is far below the usual, or below what a vendor pays" end,
+    function() return ns.db.warn end,
+    function() ns.db.warn = not ns.db.warn end)
+
+panel:SetScript("OnShow", function()
+    if not ns.db then return end
+    note:SetText(ns.AuctionatorLoaded() and "Auctionator is installed, so AuctionMate is staying out of its way: these settings take effect without it." or "")
+    for _, row in ipairs(rows) do row.Refresh() end
+end)
+
+function ns.OptionRows() return rows end
+
+function ns.OpenOptions()
+    if category and Settings and Settings.OpenToCategory then
+        local id = category.GetID and category:GetID() or category.ID
+        if pcall(Settings.OpenToCategory, id) then return end
+    end
+    -- No settings window to open: say the settings in chat instead.
+    ns.Print(("%s; prices at %s listing; warnings %s. Type /auctionmate help for the commands."):format(
+        ns.db.enabled and "On" or "Off", ns.UndercutText(), ns.db.warn and "on" or "off"))
+end
+
+if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+    pcall(function()
+        category = Settings.RegisterCanvasLayoutCategory(panel, "AuctionMate")
+        Settings.RegisterAddOnCategory(category)
+    end)
+end

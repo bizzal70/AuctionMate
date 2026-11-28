@@ -1,0 +1,192 @@
+local addonName, ns = ...
+
+-- AuctionMate: help at the auction house. This file holds the settings,
+-- the prices remembered from selling, and the slash command.
+--
+-- Prices: each time you put something up for sale, the game looks up the
+-- current listings; AuctionMate keeps the lowest one (not your own) once a
+-- day per item, for the last 14 days, per realm and faction. The usual
+-- price is the middle of those days. Where AuctionMate hasn't seen an item
+-- yet, JunkMate's auction prices (when JunkMate is installed) stand in.
+--
+-- With Auctionator installed AuctionMate does nothing at all: Auctionator
+-- covers selling, and two helpers on one sell window would fight.
+
+local DEFAULTS = {
+    enabled = true,
+    -- How far under the lowest listing to price: "copper" (1c under),
+    -- "percent" (5% under) or "match" (the same price).
+    undercut = "copper",
+    warn = true,
+}
+local KEEP_DAYS = 14
+ns.ISSUES = "github.com/bizzal70/AuctionMate/issues"
+
+function ns.Print(message)
+    print("|cffffcc66AuctionMate|r: " .. message)
+end
+
+local function Usable(value)
+    return value ~= nil and not (issecretvalue and issecretvalue(value))
+end
+ns.Usable = Usable
+
+-- 12345 copper -> "1g 23s 45c".
+function ns.Money(copper)
+    copper = math.floor(math.abs(copper or 0) + 0.5)
+    local gold, silver, rest = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    local parts = {}
+    if gold > 0 then parts[#parts + 1] = gold .. "g" end
+    if silver > 0 then parts[#parts + 1] = silver .. "s" end
+    if rest > 0 or #parts == 0 then parts[#parts + 1] = rest .. "c" end
+    return table.concat(parts, " ")
+end
+
+-- Money with the game's coin pictures where it offers them.
+function ns.MoneyText(copper)
+    local coins = C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString
+    if coins then
+        local ok, text = pcall(coins, math.floor(copper + 0.5))
+        if ok and Usable(text) and type(text) == "string" then return text end
+    end
+    return ns.Money(copper)
+end
+
+-- Each faction has its own auction house.
+function ns.RealmKey()
+    local realm = GetRealmName and GetRealmName() or nil
+    local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
+    return tostring(Usable(realm) and realm or "?") .. "-" .. tostring(Usable(faction) and faction or "?")
+end
+
+local function History()
+    local key = ns.RealmKey()
+    ns.db.history = type(ns.db.history) == "table" and ns.db.history or {}
+    ns.db.history[key] = ns.db.history[key] or {}
+    return ns.db.history[key]
+end
+
+local function Today() return math.floor(time() / 86400) end
+
+-- Notes the lowest listing seen for an item now (copper each).
+function ns.NotePrice(itemID, each)
+    if type(itemID) ~= "number" or type(each) ~= "number" or each <= 0 then return end
+    local history, today = History(), Today()
+    local days = history[itemID] or {}
+    history[itemID] = days
+    local last = days[#days]
+    if last and last[1] == today then
+        if each < last[2] then last[2] = each end
+    else
+        days[#days + 1] = { today, each }
+    end
+    while #days > 0 and days[1][1] <= today - KEEP_DAYS do table.remove(days, 1) end
+end
+
+-- The usual price of one: the middle of the days AuctionMate has seen (the
+-- lower middle of an even number), or JunkMate's price. Copper and where
+-- it came from, or nil.
+function ns.UsualPrice(itemID)
+    local days = History()[itemID]
+    if days and #days > 0 then
+        local sorted = {}
+        for i, day in ipairs(days) do sorted[i] = day[2] end
+        table.sort(sorted)
+        return sorted[math.floor((#sorted + 1) / 2)], "AuctionMate"
+    end
+    local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
+    local price = type(junk) == "table" and type(junk.prices) == "table" and junk.prices[itemID]
+    if type(price) == "number" and price > 0 then return price, "JunkMate" end
+end
+
+function ns.AuctionatorLoaded()
+    return type(Auctionator) == "table"
+end
+
+-- Whether AuctionMate should act now.
+function ns.Active()
+    return ns.db ~= nil and ns.db.enabled and not ns.AuctionatorLoaded()
+end
+
+local UNDERCUTS = { "copper", "percent", "match" }
+local UNDERCUT_TEXT = { copper = "1 copper under the lowest", percent = "5% under the lowest", match = "the same as the lowest" }
+function ns.UndercutText(mode) return UNDERCUT_TEXT[mode or ns.db.undercut] or UNDERCUT_TEXT.copper end
+function ns.NextUndercut()
+    local current = 1
+    for i, mode in ipairs(UNDERCUTS) do if mode == ns.db.undercut then current = i end end
+    ns.db.undercut = UNDERCUTS[current % #UNDERCUTS + 1]
+    return ns.db.undercut
+end
+
+-- The price to post at, given the lowest listing (copper each) and whether
+-- that listing is your own: never undercut yourself.
+function ns.PostPrice(lowest, ownLowest)
+    if type(lowest) ~= "number" or lowest <= 0 then return nil end
+    if ownLowest or ns.db.undercut == "match" then return lowest end
+    if ns.db.undercut == "percent" then
+        -- Whole silver above a gold, so the price doesn't look odd.
+        local price = lowest * 0.95
+        if price >= 10000 then price = math.floor(price / 100) * 100 end
+        return math.max(1, math.floor(price))
+    end
+    return math.max(1, lowest - 1)
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("PLAYER_LOGIN")
+events:SetScript("OnEvent", function(_, event, name)
+    if event == "ADDON_LOADED" and name == addonName then
+        local newInstall = AuctionMateDB == nil
+        AuctionMateDB = AuctionMateDB or {}
+        ns.db = AuctionMateDB
+        for key, value in pairs(DEFAULTS) do
+            if ns.db[key] == nil then ns.db[key] = value end
+        end
+        if ns.db.welcomed == nil then ns.db.welcomed = not newInstall end
+    elseif event == "PLAYER_LOGIN" then
+        if not ns.db.welcomed then
+            ns.db.welcomed = true
+            if ns.AuctionatorLoaded() then
+                ns.Print("Auctionator is installed, so AuctionMate stays out of its way. Type /auctionmate for settings.")
+            else
+                ns.Print("Prices what you sell at the auction house just under the lowest listing. Type /auctionmate for settings.")
+            end
+        end
+    end
+end)
+
+SLASH_AUCTIONMATE1 = "/auctionmate"
+SlashCmdList.AUCTIONMATE = function(message)
+    local command = (message or ""):lower():match("^%s*(%S*)")
+    if command == "" or command == "options" then
+        ns.OpenOptions()
+    elseif command == "on" or command == "off" then
+        ns.db.enabled = command == "on"
+        ns.Print(ns.db.enabled and "On: it prices what you sell." or "Off: the auction house is left as the game made it.")
+    elseif command == "undercut" then
+        ns.NextUndercut()
+        ns.Print("Prices what you sell at " .. ns.UndercutText() .. " listing.")
+    elseif command == "warn" then
+        ns.db.warn = not ns.db.warn
+        ns.Print(ns.db.warn and "Warns when a price is far below the usual." or "No more warnings about low prices.")
+    elseif command == "debug" then
+        local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "?"
+        local items = 0
+        for _ in pairs(History()) do items = items + 1 end
+        ns.Print(("version %s; %s; undercut %s; warn %s; Auctionator %s; JunkMate prices %s; %d items remembered on %s; sell window API %s."):format(
+            tostring(version), ns.db.enabled and "on" or "off", tostring(ns.db.undercut), ns.db.warn and "on" or "off",
+            ns.AuctionatorLoaded() and "installed" or "not installed", type(JunkMateDB) == "table" and "available" or "not available",
+            items, ns.RealmKey(), (C_AuctionHouse and C_AuctionHouse.GetCommoditySearchResultInfo) and "found" or "missing"))
+    else
+        ns.Print("/auctionmate - settings")
+        ns.Print("/auctionmate on, off - price what you sell, or not")
+        ns.Print("/auctionmate undercut - 1 copper under, 5% under, or the same as the lowest listing")
+        ns.Print("/auctionmate warn - the warning about prices far below the usual, on or off")
+        ns.Print("/auctionmate debug - version and key facts, for a bug report at " .. ns.ISSUES)
+    end
+end
+
+function AuctionMate_OnAddonCompartmentClick()
+    ns.OpenOptions()
+end
