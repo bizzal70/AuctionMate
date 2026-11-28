@@ -42,10 +42,20 @@ end
 -- The two tabs in a window's header; `current` is the one this window shows.
 function ns.AddTabs(header, current)
     header.title:SetText("")
-    header.status = header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    -- How the prices are: hover for the whole story, click to read now.
+    header.status = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     header.status:SetPoint("RIGHT", header.close, "LEFT", -6, 0)
+    header.status:SetPoint("LEFT", header, "LEFT", 204, 0)
     header.status:SetJustifyH("RIGHT")
-    header.status:SetText(ns.ScanStatus and ns.ScanStatus() or "")
+    header.status:SetWordWrap(false)
+    local hit = CreateFrame("Button", nil, header)
+    hit:SetPoint("TOPLEFT", header.status, "TOPLEFT", 0, 4)
+    hit:SetPoint("BOTTOMRIGHT", header.status, "BOTTOMRIGHT", 0, -4)
+    hit:SetScript("OnEnter", function(self) ns.ShowScanTooltip(self) end)
+    hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    hit:SetScript("OnClick", function(self) ns.ReadNow(); ns.RefreshScanStatus(); ns.ShowScanTooltip(self) end)
+    header.statusButton = hit
+    ns.SetStatusText(header)
     local x = 6
     for _, tab in ipairs(TABS) do
         local button = CreateFrame("Button", nil, header)
@@ -64,13 +74,34 @@ function ns.AddTabs(header, current)
     end
 end
 
--- Keeps the status in the headers current while the window is open.
+function ns.SetStatusText(header)
+    local text, r, g, b = ns.ScanStatus()
+    header.status:SetText(text or "")
+    header.status:SetTextColor(r or 0.75, g or 0.75, b or 0.75)
+    return text
+end
+
+function ns.ShowScanTooltip(owner)
+    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:SetText("Auction prices", 1, 0.82, 0)
+    for _, line in ipairs(ns.ScanTooltipLines()) do
+        GameTooltip:AddLine(line[1], line[2], line[3], line[4], true)
+    end
+    GameTooltip:Show()
+end
+
+-- Keeps the status in the headers current while the window is open (and
+-- its tooltip, while you hover it).
 local function RefreshStatus()
-    local text = ns.ScanStatus and ns.ScanStatus() or nil
+    local text
     for _, key in ipairs({ "lists", "mine" }) do
         local panel = key == "mine" and ns.MinePanel() or ns.ShoppingPanel()
         if panel and panel:IsShown() and panel.header and panel.header.status then
-            panel.header.status:SetText(text or "")
+            text = ns.SetStatusText(panel.header)
+            local hit = panel.header.statusButton
+            if hit and GameTooltip.GetOwner and GameTooltip:GetOwner() == hit and GameTooltip:IsShown() then
+                ns.ShowScanTooltip(hit)
+            end
         end
     end
     return text

@@ -12,7 +12,7 @@ local addonName, ns = ...
 
 local SCAN_WAIT = 15 * 60
 local BUDGET_MS = 6        -- reading listings stops for the frame after this long
-local scanning, reading = false, false
+local scanning, reading, quietRead = false, false, false
 ns.scan = { reading = false, done = 0, total = nil, finished = nil, items = nil }
 
 local function Usable(value) return ns.Usable(value) end
@@ -88,7 +88,9 @@ local function ReadReplicate()
                 latest[itemID] = math.floor(each + 0.5)
                 count = count + 1
             end
-            ns.Print(("Auction prices read: %d items."):format(count))
+            ns.scan.items = count
+            if not quietRead then ns.Print(("Auction prices read: %d items."):format(count)) end
+            quietRead = false
         end
     end
     Step()
@@ -106,23 +108,95 @@ local function Ago(when)
     return math.floor(hours / 24) .. " days ago"
 end
 
-function ns.ScanStatus()
-    local scan = ns.scan
-    local lastStart = ns.db and ns.db.lastScan
+-- Everything the status needs: who reads (JunkMate or AuctionMate), whether
+-- a read is going and how far, when the last one was, and how long until
+-- the game allows the next.
+function ns.PriceState()
+    local state = { source = "AuctionMate", auto = ns.db and ns.db.scan and true or false }
+    local scan, lastStart = ns.scan, ns.db and ns.db.lastScan
     if ns.JunkMateLoaded() then
+        state.source = "JunkMate"
         scan = type(JunkMateScan) == "table" and JunkMateScan or {}
         local store = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
         lastStart = type(store) == "table" and store.lastScan or nil
+        state.auto = not (type(JunkMateDB) == "table" and JunkMateDB.auctionScan == false)
     end
-    if scan.reading then
-        if type(scan.total) == "number" and scan.total > 0 then
-            return ("Reading prices... %d%%"):format(math.floor((scan.done or 0) / scan.total * 100))
+    state.canRead = C_AuctionHouse and C_AuctionHouse.ReplicateItems and true or false
+    state.reading = scan.reading and true or false
+    state.done, state.total, state.items = scan.done, scan.total, scan.items
+    state.finished = scan.finished or lastStart
+    local started = lastStart or scan.finished
+    state.nextIn = type(started) == "number" and math.max(0, started + SCAN_WAIT - time()) or 0
+    return state
+end
+
+-- The short line in the window's header, and its colour.
+function ns.ScanStatus()
+    local state = ns.PriceState()
+    if state.reading then
+        if type(state.total) == "number" and state.total > 0 then
+            return ("Reading prices %d%%"):format(math.floor((state.done or 0) / state.total * 100)), 1, 0.82, 0
         end
-        return "Reading prices..."
+        return "Reading prices...", 1, 0.82, 0
     end
-    local when = scan.finished or lastStart
-    if type(when) == "number" then return "Prices read " .. Ago(when) end
-    return nil
+    if not state.canRead then return "Prices from searches", 0.7, 0.7, 0.7 end
+    if type(state.finished) ~= "number" then return "No prices read yet", 0.7, 0.7, 0.7 end
+    if state.nextIn > 0 then return "Prices up to date", 0.4, 0.9, 0.4 end
+    return "Prices from " .. Ago(state.finished), 0.75, 0.75, 0.75
+end
+
+-- Whether a click on the status can start a read right now.
+function ns.CanReadNow()
+    local state = ns.PriceState()
+    return state.canRead and not state.reading and state.nextIn == 0 and ns.AuctionOpen and ns.AuctionOpen() or false
+end
+
+-- The whole story, for the status's tooltip: { text, r, g, b } lines.
+function ns.ScanTooltipLines()
+    local state, lines = ns.PriceState(), {}
+    local function Add(text, r, g, b) lines[#lines + 1] = { text, r or 0.85, g or 0.85, b or 0.85 } end
+    if state.reading then
+        if type(state.total) == "number" and state.total > 0 then
+            Add(("Reading every listing now: %d of %d (%d%%)."):format(state.done or 0, state.total,
+                math.floor((state.done or 0) / state.total * 100)), 1, 0.82, 0)
+        else
+            Add("Asking the auction house for every listing...", 1, 0.82, 0)
+        end
+        Add("It reads a little each frame, so keep browsing as usual.")
+    elseif type(state.finished) == "number" then
+        Add(("Last full read: %s%s."):format(Ago(state.finished),
+            type(state.items) == "number" and (", %d items"):format(state.items) or ""))
+    else
+        Add("No full read of the auction house yet.")
+    end
+    if not state.canRead then
+        Add("This auction house can't be read all at once, so prices come from what you search for.")
+    elseif not state.auto then
+        Add(state.source == "JunkMate" and "Automatic reads are off in JunkMate's options." or
+            "Automatic reads are off (Esc > Options > AddOns > AuctionMate).", 1, 0.5, 0.5)
+    elseif not state.reading then
+        if state.nextIn > 0 then
+            Add(("Next read: by itself in %d min if the auction house is open, or when you next open it (the game allows one every 15 minutes)."):format(math.ceil(state.nextIn / 60)))
+        elseif ns.AuctionOpen and ns.AuctionOpen() then
+            Add("Next read: starting in a moment.")
+        else
+            Add("Next read: as soon as you open the auction house.")
+        end
+    end
+    Add("Searching for something updates its price right away.")
+    if state.source == "JunkMate" then Add("JunkMate does the reading; AuctionMate uses its prices.", 0.6, 0.6, 0.6) end
+    if ns.CanReadNow() then Add("Click to read now.", 0.4, 0.9, 0.4) end
+    return lines
+end
+
+-- A click on the status: read now (JunkMate's read when it's installed).
+function ns.ReadNow()
+    if ns.JunkMateLoaded() then
+        if type(JunkMateScan) == "table" and type(JunkMateScan.Read) == "function" then return pcall(JunkMateScan.Read) end
+        ns.Print("Type /junkmate scan to read the auction house now (needs JunkMate 0.23.5 or later for this button).")
+        return false
+    end
+    return ns.ScanAuctions(true)
 end
 
 -- Whether AuctionMate reads the whole auction house itself.
@@ -130,7 +204,7 @@ function ns.ScansItself()
     return ns.Active() and ns.db.scan and not ns.JunkMateLoaded()
 end
 
-function ns.ScanAuctions(asked)
+function ns.ScanAuctions(asked, quiet)
     if ns.JunkMateLoaded() then
         if asked then ns.Print("JunkMate is installed and reads the auction house when it opens; AuctionMate uses its prices.") end
         return false
@@ -154,19 +228,38 @@ function ns.ScanAuctions(asked)
     end
     ns.db.lastScan, scanning = time(), true
     ns.scan.reading, ns.scan.done, ns.scan.total = true, 0, nil
-    ns.Print("Reading auction prices...")
+    quietRead = quiet and true or false
+    if not quiet then ns.Print("Reading auction prices...") end
     return true
 end
 
+-- While the auction house stays open, read it again as soon as the game
+-- allows, quietly: prices never go stale while you shop.
+local reread = CreateFrame("Frame")
+reread:Hide()
+ns.rereadFrame = reread
+do
+    local waited = 0
+    reread:SetScript("OnUpdate", function(_, elapsed)
+        waited = waited + elapsed
+        if waited < 5 then return end
+        waited = 0
+        if ns.ScansItself() and ns.AuctionOpen and ns.AuctionOpen() then pcall(ns.ScanAuctions, false, true) end
+    end)
+end
+
 local events = CreateFrame("Frame")
-for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "REPLICATE_ITEM_LIST_UPDATE",
+for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
         "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event)
     if not ns.Active() then return end
     if event == "AUCTION_HOUSE_SHOW" then
+        reread:Show()
         if ns.ScansItself() then C_Timer.After(1, function() pcall(ns.ScanAuctions) end) end
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        reread:Hide()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         -- The game can say this more than once for one read: read it once.
         if scanning and not reading then

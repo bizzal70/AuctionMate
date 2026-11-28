@@ -81,7 +81,7 @@ sell.slot = nil
 for _, fn in ipairs({ Frames()[#Frames()] }) do end
 local watcher
 -- The sell window's timer: the first one made (Sell.lua loads before Craft.lua).
-for _, f in ipairs(Frames()) do if f.__scripts.OnUpdate and not watcher then watcher = f end end
+for _, f in ipairs(Frames()) do if f.__scripts.OnUpdate and f ~= ns.rereadFrame and not watcher then watcher = f end end
 watcher.__scripts.OnUpdate(watcher, 1)
 Put(2589, { { unitPrice = 90, quantity = 5, containsOwnerItem = true }, { unitPrice = 100, quantity = 20 } })
 check(sell.PriceInput.amount == 90, "when the lowest listing is yours, it matches it rather than undercutting you")
@@ -400,15 +400,39 @@ end
 do
     JUNKMATE_LOADED = true
     JunkMateScan = { reading = true, done = 400, total = 1000 }
-    check(ns.ScanStatus() == "Reading prices... 40%", "with JunkMate, its read shows as it goes: " .. tostring(ns.ScanStatus()))
+    check(ns.ScanStatus() == "Reading prices 40%", "with JunkMate, its read shows as it goes: " .. tostring(ns.ScanStatus()))
+    local saved = JunkMateDB
+    JunkMateDB = nil
     JunkMateScan = { reading = false, finished = clock - 120, items = 900 }
-    check(ns.ScanStatus() == "Prices read 2 min ago", "and when it finished: " .. tostring(ns.ScanStatus()))
+    check(ns.ScanStatus() == "Prices up to date", "and once done, that prices are up to date: " .. tostring(ns.ScanStatus()))
     SlashCmdList.AUCTIONMATE("lists")
     ns.RefreshScanStatus()
-    check(ns.ShoppingPanel().header.status:GetText() == "Prices read 2 min ago", "in the header of the open tab")
+    check(ns.ShoppingPanel().header.status:GetText() == "Prices up to date", "in the header of the open tab")
+    local tip = {}
+    for _, line in ipairs(ns.ScanTooltipLines()) do tip[#tip + 1] = line[1] end
+    tip = table.concat(tip, " | ")
+    check(tip:find("Last full read: 2 min ago, 900 items.", 1, true) and tip:find("Next read: by itself in 13 min", 1, true)
+        and tip:find("JunkMate does the reading", 1, true), "hovering it tells the whole story: " .. tip)
+    JunkMateScan = { reading = false, finished = clock - 7200, items = 900 }
+    check(ns.ScanStatus() == "Prices from 2 h ago", "an old read says how old: " .. tostring(ns.ScanStatus()))
+    JunkMateDB = saved
     JUNKMATE_LOADED = false
     ns.scan.reading, ns.scan.done, ns.scan.total = true, 50, 200
-    check(ns.ScanStatus() == "Reading prices... 25%", "without JunkMate, AuctionMate's own read shows")
+    check(ns.ScanStatus() == "Reading prices 25%", "without JunkMate, AuctionMate's own read shows")
     ns.scan.reading = false
+end
+
+-- 0.6.0: the empty lists say what to do; boxes say what goes in them.
+do
+    local lists, index = ns.db.lists, ns.db.listIndex
+    ns.db.lists = {}
+    ns.ShowAuctionTab("lists")
+    local shop = ns.ShoppingPanel()
+    check(AuctionMateShopping ~= nil and shop:IsShown(), "the lists tab is open")
+    for _, f in pairs({ "AuctionMateShoppingAdd", "AuctionMateShoppingNew" }) do
+        check(_G[f].hint and _G[f].hint:IsShown(), f .. " says what goes in it")
+    end
+    ns.db.lists, ns.db.listIndex = lists, index
+    ns.RefreshShopping()
 end
 

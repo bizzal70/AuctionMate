@@ -9,10 +9,22 @@ local addonName, ns = ...
 -- Saved account-wide: AuctionMateDB.lists = { { name =, items = { { id =
 -- (item ID or nil), name =, want = } } } } and AuctionMateDB.listIndex.
 
-local WIDTH, ROW_HEIGHT, ROWS = 360, 20, 10
+local WIDTH, ROW_HEIGHT, ROWS = 360, 20, 9
 local ARM_TIME = 4
 
 local panel, rows, nameLabel, addBox, totalLabel, deleteButton, searchNext, newBox
+local emptyText, prevButton, nextButton, columns
+local NO_LISTS = "|cffffd100No shopping lists yet.|r\n\n"
+    .. "1. Type an item's name in the top box below (or shift-click an item) and press Add. "
+    .. "A list called Shopping is made for it.\n\n"
+    .. "2. For more lists, name one in the bottom box and press New list.\n\n"
+    .. "3. At the auction house, Search next looks up each thing you still need; "
+    .. "you buy in the game's own window.\n\n"
+    .. "|cff999999The crafting panel can also put a recipe's reagents on a list.|r"
+local EMPTY_LIST = "|cffffd100This list is empty.|r\n\n"
+    .. "Type an item's name in the box below (or shift-click an item from your bags) and press Add. "
+    .. "Add it again to want more."
+
 local offset = 0
 local deleteArmedAt
 local nextIndex = 0
@@ -174,9 +186,22 @@ end
 
 function ns.RefreshShopping()
     if not (panel and panel:IsShown()) then return end
-    local list = ns.CurrentList()
-    nameLabel:SetText(list and list.name or "No lists yet")
+    local list, index = ns.CurrentList()
+    local count = #Lists()
+    nameLabel:SetText(list and (count > 1 and ("%s  |cff999999(%d of %d)|r"):format(list.name, index, count) or list.name)
+        or "Shopping lists")
+    prevButton:SetShown(count > 1)
+    nextButton:SetShown(count > 1)
+    prevButton:SetAlpha((index or 1) > 1 and 1 or 0.4)
+    nextButton:SetAlpha((index or 1) < count and 1 or 0.4)
+    nameLabel:ClearAllPoints()
+    nameLabel:SetPoint("LEFT", count > 1 and nextButton or prevButton, count > 1 and "RIGHT" or "LEFT", count > 1 and 8 or 2, 0)
+    nameLabel:SetPoint("RIGHT", deleteButton, "LEFT", -8, 0)
+    deleteButton:SetShown(list ~= nil)
     local items = list and list.items or {}
+    columns:SetShown(#items > 0)
+    if not list then emptyText:SetText(NO_LISTS) elseif #items == 0 then emptyText:SetText(EMPTY_LIST) end
+    emptyText:SetShown(#items == 0)
     offset = math.max(0, math.min(offset, #items - ROWS))
     local total, unpriced, needed = 0, 0, 0
     for _, item in ipairs(items) do
@@ -200,17 +225,15 @@ function ns.RefreshShopping()
             row:Hide()
         end
     end
-    if not list then
-        totalLabel:SetText("Make a list, or add a recipe's reagents from the crafting panel.")
-    elseif #items == 0 then
-        totalLabel:SetText("Empty. Type a name below, or shift-click an item into the box.")
+    if #items == 0 then
+        totalLabel:SetText("")
     elseif needed == 0 then
         totalLabel:SetText("|cff50d050You have everything on this list.|r")
     else
         totalLabel:SetText(("Still to buy: %d %s, about %s%s"):format(needed, needed == 1 and "item" or "items",
             ns.MoneyText(total), unpriced > 0 and (" (%d without a price)"):format(unpriced) or ""))
     end
-    searchNext:SetAlpha(ns.AuctionOpen() and 1 or 0.4)
+    searchNext:SetAlpha((ns.AuctionOpen() and needed > 0) and 1 or 0.4)
 end
 
 local function CreatePanel()
@@ -228,28 +251,48 @@ local function CreatePanel()
     panel:SetScript("OnMouseWheel", function(_, delta) offset = math.max(0, offset - delta); ns.RefreshShopping() end)
     tinsert(UISpecialFrames, "AuctionMateShopping")
 
-    -- Which list: arrows step through them.
-    local prev = Button(panel, "<", 20, function()
+    -- Which list: arrows step through them (shown when there's more than one).
+    prevButton = Button(panel, "<", 20, function()
         ns.db.listIndex = math.max(1, (ns.db.listIndex or 1) - 1); offset = 0; nextIndex = 0; ResetDelete(); ns.RefreshShopping()
     end)
-    prev:SetPoint("TOPLEFT", 10, -36)
-    local nextList = Button(panel, ">", 20, function()
+    prevButton:SetPoint("TOPLEFT", 10, -36)
+    nextButton = Button(panel, ">", 20, function()
         ns.db.listIndex = math.min(#Lists(), (ns.db.listIndex or 1) + 1); offset = 0; nextIndex = 0; ResetDelete(); ns.RefreshShopping()
     end)
-    nextList:SetPoint("LEFT", prev, "RIGHT", 4, 0)
-    nameLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    nameLabel:SetPoint("LEFT", nextList, "RIGHT", 8, 0)
-    nameLabel:SetPoint("RIGHT", panel, "RIGHT", -92, 0)
-    nameLabel:SetJustifyH("LEFT")
-    nameLabel:SetWordWrap(false)
+    nextButton:SetPoint("LEFT", prevButton, "RIGHT", 4, 0)
     deleteButton = Button(panel, "Delete list", 76, function() ns.PressDeleteList() end)
     deleteButton:SetPoint("TOPRIGHT", -10, -36)
+    nameLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    nameLabel:SetPoint("LEFT", nextButton, "RIGHT", 8, 0)
+    nameLabel:SetPoint("RIGHT", deleteButton, "LEFT", -8, 0)
+    nameLabel:SetJustifyH("LEFT")
+    nameLabel:SetWordWrap(false)
+
+    -- Column headings, lined up with the rows.
+    columns = CreateFrame("Frame", nil, panel)
+    columns:SetPoint("TOPLEFT", 10, -60)
+    columns:SetSize(WIDTH - 20, 14)
+    local function Heading(text, point, x)
+        local heading = columns:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        heading:SetPoint(point, x, 0)
+        heading:SetText(text)
+    end
+    Heading("Item", "LEFT", 2)
+    Heading("Have", "RIGHT", -112)
+    Heading("Still costs", "RIGHT", -48)
+
+    -- What to do when there's nothing to show yet.
+    emptyText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    emptyText:SetPoint("TOPLEFT", 14, -66)
+    emptyText:SetWidth(WIDTH - 28)
+    emptyText:SetJustifyH("LEFT")
+    emptyText:SetWordWrap(true)
 
     rows = {}
     for i = 1, ROWS do
         local row = CreateFrame("Button", nil, panel)
         row:SetSize(WIDTH - 20, ROW_HEIGHT)
-        row:SetPoint("TOPLEFT", 10, -62 - (i - 1) * ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", 10, -76 - (i - 1) * ROW_HEIGHT)
         local hover = row:CreateTexture(nil, "HIGHLIGHT")
         hover:SetAllPoints()
         hover:SetColorTexture(1, 1, 1, 0.07)
@@ -274,11 +317,13 @@ local function CreatePanel()
         end)
         row.remove:SetPoint("RIGHT", 0, 0)
         row:SetScript("OnClick", function() row.search:Click() end)
+        row:SetScript("OnEnter", function(self) ns.ShowItemTip(self) end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         rows[i] = row
     end
 
     totalLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    totalLabel:SetPoint("TOPLEFT", 10, -66 - ROWS * ROW_HEIGHT)
+    totalLabel:SetPoint("TOPLEFT", 10, -80 - ROWS * ROW_HEIGHT)
     totalLabel:SetWidth(WIDTH - 20)
     totalLabel:SetJustifyH("LEFT")
     totalLabel:SetWordWrap(true)
@@ -288,6 +333,7 @@ local function CreatePanel()
     addBox:SetSize(WIDTH - 80, 20)
     addBox:SetPoint("BOTTOMLEFT", 16, 36)
     addBox:SetAutoFocus(false)
+    ns.Hint(addBox, "Item name, or shift-click an item")
     local function Add()
         local id, name = ns.ParseItem(addBox:GetText())
         if name then
@@ -308,6 +354,7 @@ local function CreatePanel()
     newBox:SetSize(WIDTH - 190, 20)
     newBox:SetPoint("BOTTOMLEFT", 16, 10)
     newBox:SetAutoFocus(false)
+    ns.Hint(newBox, "New list's name")
     local function New()
         local list = ns.NewList(newBox:GetText())
         newBox:SetText("")
@@ -326,6 +373,39 @@ local function CreatePanel()
 
     panel:SetScript("OnShow", function(self) ns.PlaceDocked(self); ns.RefreshShopping() end)
     ns.Fit(panel, WIDTH, height)
+end
+
+-- Grey words in an empty box saying what goes there.
+function ns.Hint(box, text)
+    local hint = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("LEFT", 2, 0)
+    hint:SetText(text)
+    local function Update() hint:SetShown(not box:HasFocus() and (box:GetText() or "") == "") end
+    box:HookScript("OnTextChanged", Update)
+    box:HookScript("OnEditFocusGained", Update)
+    box:HookScript("OnEditFocusLost", Update)
+    Update()
+    box.hint = hint
+    return hint
+end
+
+-- A list row's tooltip: what you have, the usual price, and what a click does.
+function ns.ShowItemTip(row)
+    local list = ns.CurrentList()
+    local item = list and list.items[row.index]
+    if not item then return end
+    local need, cost, each = ns.StillNeeded(item)
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetText(item.name, 1, 1, 1)
+    GameTooltip:AddLine(("Have %d of %d wanted"):format(math.min(item.want, ns.HaveCount(item)), item.want), 0.85, 0.85, 0.85)
+    if each then
+        GameTooltip:AddLine("Usual price: " .. ns.MoneyText(each) .. " each" .. (need > 0 and cost and (", " .. ns.MoneyText(cost) .. " for the rest") or ""), 0.85, 0.85, 0.85, true)
+    else
+        GameTooltip:AddLine("No price yet: search for it once and AuctionMate remembers.", 0.6, 0.6, 0.6, true)
+    end
+    GameTooltip:AddLine(ns.AuctionOpen() and "Click to search the auction house for it." or "At the auction house, click to search for it.", 0.4, 0.9, 0.4, true)
+    GameTooltip:AddLine("x takes it off the list.", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
 end
 
 -- Never bigger than the screen.

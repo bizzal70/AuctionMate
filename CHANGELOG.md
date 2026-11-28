@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 0.6.0
+
+- **Clearer price status:** the header says "Reading prices 40%" (yellow) while a read is going, "Prices up to date" (green) after one, or how old they are. Hover it for the whole story: when the last read was and how many items, when the next one comes, and that searching updates a price straight away. Click it to read now when the game allows.
+- **Prices stay fresh while you shop:** with the auction house left open, it's read again by itself as soon as the game allows (every 15 minutes), quietly. With JunkMate installed, JunkMate 0.23.5 does this.
+- **Shopping lists explain themselves:** with no lists (or an empty one) the window says what to do in three steps; the boxes say what goes in them; the list arrows and Delete list only show when there's something to step through or delete; columns have headings; hovering an item shows what you have, its usual price and what a click does.
+
 ## 0.5.1
 
 - **See when prices are read:** the window's header says how the auction house read is going ("Reading prices... 40%"), then "Prices read 2 min ago". With JunkMate installed it shows JunkMate's read (JunkMate 0.23.4 or later).
