@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.6.1
+
+- **Prices stay together when Forever forgets the realm's name:** on the odd login where the game gives an empty realm name, AuctionMate now uses the name last seen for that server (the same rule as JunkMate and AltGlance), instead of starting a second, empty price list, and still finds JunkMate's prices.
+
 ## 0.6.0
 
 - **Clearer price status:** the header says "Reading prices 40%" (yellow) while a read is going, "Prices up to date" (green) after one, or how old they are. Hover it for the whole story: when the last read was and how many items, when the next one comes, and that searching updates a price straight away. Click it to read now when the game allows.

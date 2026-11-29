@@ -57,11 +57,42 @@ function ns.MoneyText(copper)
     return ns.Money(copper)
 end
 
--- Each faction has its own auction house.
+-- This realm's name, worked out the same way in all the author's addons
+-- (AltGlance's way, which holds up on Forever): the game's GetRealmName,
+-- or, when Forever gives an empty one, the name last seen for this server
+-- (the number in the character's GUID), from `memory`, JunkMate's or
+-- AltGlance's records; "Realm <number>" if none has seen it yet.
+local function RealmName(memory)
+    local guid = UnitGUID and UnitGUID("player")
+    local server = type(guid) == "string" and guid:match("^Player%-(%d+)%-") or nil
+    local ok, name = pcall(GetRealmName or function() end)
+    if ok and type(name) == "string" and name ~= "" and not (issecretvalue and issecretvalue(name)) then
+        if server and type(memory) == "table" then memory[server] = name end
+        return name
+    end
+    if not server then return "?" end
+    if type(memory) == "table" and memory[server] then return memory[server] end
+    local junk = type(JunkMateDB) == "table" and type(JunkMateDB.realmNames) == "table" and JunkMateDB.realmNames[server]
+    if type(junk) == "string" then return junk end
+    local alts = type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" and AltGlanceDB.chars or {}
+    for key, record in pairs(alts) do
+        if type(key) == "string" and key:match("^Player%-(%d+)%-") == server and type(record) == "table"
+                and type(record.realm) == "string" and record.realm ~= "" then
+            return record.realm
+        end
+    end
+    return "Realm " .. server
+end
+
+-- Each faction has its own auction house. The same key as JunkMate's.
 function ns.RealmKey()
-    local realm = GetRealmName and GetRealmName() or nil
+    local memory
+    if ns.db then
+        ns.db.realmNames = type(ns.db.realmNames) == "table" and ns.db.realmNames or {}
+        memory = ns.db.realmNames
+    end
     local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
-    return tostring(Usable(realm) and realm or "?") .. "-" .. tostring(Usable(faction) and faction or "?")
+    return RealmName(memory) .. "-" .. tostring(Usable(faction) and faction or "?")
 end
 
 local function History()
