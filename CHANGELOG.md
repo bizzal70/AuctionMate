@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.8.0
+
+- **Found a bug? Copy it:** when AuctionMate hits a Lua error it now notes it (the last 25, repeats counted rather than repeated) and says so in chat once. `/auctionmate errors` lists them, `/auctionmate errors copy` opens them ready to copy into a comment on CurseForge or an issue on GitHub, and `/auctionmate errors clear` empties the log. The game's own error handling is unchanged.
+
 ## 0.7.1
 
 - **One realm name in all three addons:** when Forever gives an empty realm name and nothing else remembers it, the name is taken from AltGlance the way AltGlance itself does: the one most of that server's characters have, so a stray name saved by an old AltGlance can't split your prices into a second list.

@@ -36,6 +36,10 @@ Esc > Options > AddOns > AuctionMate, or type:
 - Prices are kept per realm and faction, since each faction has its own auction house.
 - **Nothing is sent anywhere.** Prices are saved on your own computer with the game's other saved settings.
 
+## Found a bug?
+
+If something goes wrong, AuctionMate notes the Lua error and says so in chat once. Type `/auctionmate errors` to see what it noted, or `/auctionmate errors copy` to open it ready to copy (Ctrl+C), then paste it into a comment on the addon's CurseForge page or an [issue on GitHub](https://github.com/bizzal70/AuctionMate/issues). Read it first: it can name items or characters. `/auctionmate errors clear` empties the log.
+
 ## More from this author
 
 Other small addons for World of Warcraft: Forever, all free:
