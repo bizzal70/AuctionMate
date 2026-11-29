@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.7.1
+
+- **One realm name in all three addons:** when Forever gives an empty realm name and nothing else remembers it, the name is taken from AltGlance the way AltGlance itself does: the one most of that server's characters have, so a stray name saved by an old AltGlance can't split your prices into a second list.
+
 ## 0.7.0
 
 - **Typed names work fully:** an item added to a shopping list by typing its name now finds the item, so the list counts what's in your bags and shows its price (before, it stayed "0 of N, no price" for good). If the game doesn't know the name yet, hovering says to shift-click it instead.

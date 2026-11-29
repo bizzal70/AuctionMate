@@ -463,3 +463,20 @@ do
     ns.RefreshShopping()
 end
 
+
+-- 0.7.1: an empty realm name is filled in from AltGlance the way it does:
+-- the name most of this server's characters have.
+do
+    local realName, realGUID, realMemory = GetRealmName, UnitGUID, ns.db.realmNames
+    GetRealmName = function() return "" end
+    UnitGUID = function() return "Player-6928-0001" end
+    ns.db.realmNames = {}
+    AltGlanceDB = { chars = {
+        ["Player-6928-0002"] = { realm = "Wolfbane" },
+        ["Player-6928-0003"] = { realm = "CAMWOW Realm 10" },
+        ["Player-6928-0004"] = { realm = "CAMWOW Realm 10" },
+    } }
+    check(ns.RealmKey():find("^CAMWOW Realm 10%-"), "an empty realm name takes the one most of the server's characters have: " .. ns.RealmKey())
+    AltGlanceDB = nil
+    GetRealmName, UnitGUID, ns.db.realmNames = realName, realGUID, realMemory
+end
