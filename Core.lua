@@ -129,20 +129,50 @@ function ns.LatestStore()
     return ns.db.latest[key]
 end
 
+local JUNKMATE_FRESH = 30 * 86400   -- JunkMate's own limit for acting on a price
+local STALE_DAYS = 3                 -- history this old gives way to a fresher full read
+
+-- JunkMate's price for an item and when it was seen (nil when unknown),
+-- or nil when it has none recent enough.
+local function JunkMatePrice(itemID)
+    local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
+    local price = type(junk) == "table" and type(junk.prices) == "table" and junk.prices[itemID]
+    if not (type(price) == "number" and price > 0) then return nil end
+    local seen = type(junk.seen) == "table" and tonumber(junk.seen[itemID]) or nil
+    if seen and time() - seen > JUNKMATE_FRESH then return nil end
+    return price, seen
+end
+
+-- Copper each, where it came from ("AuctionMate" or "JunkMate"), and how
+-- many days of prices it rests on (nil for a single full read).
 function ns.UsualPrice(itemID)
     local days = History()[itemID]
+    local junkPrice, junkSeen = JunkMatePrice(itemID)
     if days and #days > 0 then
-        local sorted = {}
-        for i, day in ipairs(days) do sorted[i] = day[2] end
-        table.sort(sorted)
-        return sorted[math.floor((#sorted + 1) / 2)], "AuctionMate"
+        local newest = days[#days][1]
+        local junkDay = junkSeen and math.floor(junkSeen / 86400)
+        -- A JunkMate read days newer than anything searched here wins.
+        if not (junkDay and newest < Today() - STALE_DAYS and junkDay > newest) then
+            local sorted = {}
+            for i, day in ipairs(days) do sorted[i] = day[2] end
+            table.sort(sorted)
+            return sorted[math.floor((#sorted + 1) / 2)], "AuctionMate", #days
+        end
     end
     local latest = ns.db.latest and ns.db.latest[ns.RealmKey()]
     local flat = latest and latest[itemID]
+    if type(flat) == "number" and flat > 0 and not junkPrice then return flat, "AuctionMate" end
+    if junkPrice then return junkPrice, "JunkMate" end
     if type(flat) == "number" and flat > 0 then return flat, "AuctionMate" end
-    local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
-    local price = type(junk) == "table" and type(junk.prices) == "table" and junk.prices[itemID]
-    if type(price) == "number" and price > 0 then return price, "JunkMate" end
+end
+
+-- The words for a price from ns.UsualPrice: "usual" only when several days
+-- back it up, else "last seen". `capital` starts it with a capital letter.
+function ns.PriceWord(source, days, capital)
+    local word = (days and days >= 2) and ("usual (over %d days)"):format(days) or "last seen"
+    if source == "JunkMate" then word = word .. " (JunkMate's read)" end
+    if capital then word = word:sub(1, 1):upper() .. word:sub(2) end
+    return word
 end
 
 ----------------------------------------------------------------------------
@@ -287,7 +317,8 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.OpenOptions()
     elseif command == "on" or command == "off" then
         ns.db.enabled = command == "on"
-        ns.Print(ns.db.enabled and "On: it prices what you sell." or "Off: the auction house is left as the game made it.")
+        ns.Print(ns.db.enabled and "On: it prices what you sell, and shows your shopping lists, your auctions and crafting costs."
+            or "Off: no pricing, shopping lists, auction checks or crafting costs until /auctionmate on.")
     elseif command == "undercut" then
         ns.NextUndercut()
         ns.Print("Prices what you sell at " .. ns.UndercutText() .. " listing.")
@@ -299,7 +330,15 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print(ns.db.craft and "Shows cost and profit beside the profession window." or "No cost and profit beside the profession window.")
         if ns.RefreshCraft then pcall(ns.RefreshCraft) end
     elseif command == "scan" then
-        ns.ScanAuctions(true)
+        if (message or ""):lower():find("auto", 1, true) then
+            ns.db.scan = not ns.db.scan
+            ns.Print(ns.JunkMateLoaded() and "JunkMate is installed and does the reading, so this setting waits until it isn't."
+                or (ns.db.scan and "Reads the whole auction house when it opens." or "Only notes the prices of what you search for."))
+        elseif not ns.AuctionOpen() then
+            ns.Print("Open the auction house first, then /auctionmate scan reads it.")
+        else
+            ns.ReadNow()
+        end
     elseif command == "mine" or command == "check" then
         ns.ShowMine(true)
         ns.CheckAuctions()
@@ -318,13 +357,14 @@ SlashCmdList.AUCTIONMATE = function(message)
             ns.JunkMateLoaded() and "left to JunkMate" or (ns.db.scan and "on" or "off")))
     else
         ns.Print("/auctionmate - settings")
-        ns.Print("/auctionmate on, off - price what you sell, or not")
+        ns.Print("/auctionmate on, off - all of AuctionMate: pricing, shopping lists, your auctions, crafting costs")
         ns.Print("/auctionmate undercut - 1 copper under, 5% under, or the same as the lowest listing")
         ns.Print("/auctionmate warn - the warning about prices far below the usual, on or off")
         ns.Print("/auctionmate craft - cost and profit beside the profession window, on or off")
         ns.Print("/auctionmate check - your auctions, and which are undercut (at the auction house)")
         ns.Print("/auctionmate lists - your shopping lists (they also open with the auction house)")
         ns.Print("/auctionmate scan - read the open auction house's prices now (once every 15 minutes)")
+        ns.Print("/auctionmate scan auto - read it every time it opens, on or off")
         ns.Print("/auctionmate debug - version and key facts, for a bug report at " .. ns.ISSUES)
     end
 end

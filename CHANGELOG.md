@@ -1,5 +1,14 @@
 # AuctionMate
 
+## 0.7.0
+
+- **Typed names work fully:** an item added to a shopping list by typing its name now finds the item, so the list counts what's in your bags and shows its price (before, it stayed "0 of N, no price" for good). If the game doesn't know the name yet, hovering says to shift-click it instead.
+- **Prices say how much they rest on:** "usual (over 5 days) 7g" when several days back it up, "last seen 7g" when there's only one price. A JunkMate read days newer than anything you searched for is used instead of an old search, and JunkMate prices older than 30 days aren't used (JunkMate doesn't act on them either).
+- **"Lowest listed" is from today:** when nothing is listed any more the sell line says "None listed right now", instead of an earlier visit's price.
+- **Your auctions never gives a false all-clear:** auctions that weren't checked are counted ("2 not checked yet: press Check") instead of "None of your auctions is undercut", and pressing Check before the game has sent your auctions checks them as soon as they arrive.
+- **`/auctionmate scan` reads now** (through JunkMate when it's installed), like clicking the price status; `/auctionmate scan auto` switches the automatic read on or off.
+- **Clearer on and off:** the main setting says it switches all of AuctionMate (pricing, shopping lists, your auctions, crafting costs), not just pricing.
+
 ## 0.6.1
 
 - **Prices stay together when Forever forgets the realm's name:** on the odd login where the game gives an empty realm name, AuctionMate now uses the name last seen for that server (the same rule as JunkMate and AltGlance), instead of starting a second, empty price list, and still finds JunkMate's prices.

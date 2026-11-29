@@ -98,8 +98,8 @@ function ns.SellNote(itemID, price)
     else
         parts[#parts + 1] = "None listed right now"
     end
-    local usual, source = ns.UsualPrice(itemID)
-    if usual then parts[#parts + 1] = "usual " .. ns.MoneyText(usual) .. (source == "JunkMate" and " (JunkMate)" or "") end
+    local usual, source, days = ns.UsualPrice(itemID)
+    if usual then parts[#parts + 1] = ns.PriceWord(source, days) .. " " .. ns.MoneyText(usual) end
     local text = table.concat(parts, ", ") .. "."
     if ns.db.warn and type(price) == "number" and price > 0 then
         local vendor
@@ -158,6 +158,8 @@ function ns.OnSearchResults(itemID, itemKey)
             if lowest then
                 lowestSeen[itemID] = { lowest, own }
                 if not own then ns.NotePrice(itemID, lowest) end
+            else
+                lowestSeen[itemID] = nil
             end
             if priced[frame] ~= itemID then
                 priced[frame] = itemID
@@ -199,6 +201,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         watcher:Hide()
         priced = {}
+        lowestSeen = {}
         for _, label in pairs(notes) do label:Hide() end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         pcall(ns.OnSearchResults, arg)

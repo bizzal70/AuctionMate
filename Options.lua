@@ -65,7 +65,7 @@ note:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -8)
 note:SetWidth(520)
 note:SetJustifyH("LEFT")
 
-Row(panel, -110, function() return "Price what I put up for sale" end,
+Row(panel, -110, function() return "AuctionMate on: pricing, shopping lists, your auctions, crafting costs" end,
     function() return ns.db.enabled end,
     function() ns.db.enabled = not ns.db.enabled end)
 Row(panel, -140, function() return "Price at: " .. ns.UndercutText() .. " listing (click to change)" end, nil,
@@ -112,8 +112,9 @@ function ns.OpenOptions()
         if pcall(Settings.OpenToCategory, id) then return end
     end
     -- No settings window to open: say the settings in chat instead.
-    ns.Print(("%s; prices at %s listing; warnings %s. Type /auctionmate help for the commands."):format(
-        ns.db.enabled and "On" or "Off", ns.UndercutText(), ns.db.warn and "on" or "off"))
+    ns.Print(("%s; prices at %s listing; warnings %s; crafting costs %s; reads the whole auction house %s. Type /auctionmate help for the commands."):format(
+        ns.db.enabled and "On" or "Off", ns.UndercutText(), ns.db.warn and "on" or "off", ns.db.craft and "on" or "off",
+        ns.JunkMateLoaded() and "through JunkMate" or (ns.db.scan and "on" or "off")))
 end
 
 if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then

@@ -102,8 +102,43 @@ function ns.RemoveFromList(list, index)
     if list and list.items[index] then table.remove(list.items, index) end
 end
 
+-- The item ID for a name typed into a list: from the game's item cache,
+-- else from your bags. Remembered on the item once found.
+function ns.ResolveItem(item)
+    if type(item) ~= "table" then return nil end
+    if item.id then return item.id end
+    local name = type(item.name) == "string" and item.name or nil
+    if not name or name == "" then return nil end
+    local id
+    if C_Item and C_Item.GetItemInfoInstant then
+        local ok, found = pcall(C_Item.GetItemInfoInstant, name)
+        if ok and type(found) == "number" then id = found end
+    end
+    if not id and C_Item and C_Item.GetItemInfo then
+        local ok, _, link = pcall(C_Item.GetItemInfo, name)
+        if ok and type(link) == "string" then id = tonumber(link:match("item:(%d+)")) end
+    end
+    if not id and C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo then
+        local wanted = name:lower()
+        for bag = 0, 5 do
+            local okSlots, slots = pcall(C_Container.GetContainerNumSlots, bag)
+            for slot = 1, (okSlots and tonumber(slots) or 0) do
+                local okInfo, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                local link = okInfo and type(info) == "table" and info.hyperlink
+                local inBag = type(link) == "string" and link:match("%[(.-)%]")
+                if inBag and inBag:lower() == wanted then id = info.itemID or tonumber(link:match("item:(%d+)")) end
+                if id then break end
+            end
+            if id then break end
+        end
+    end
+    if id then item.id = id end
+    return id
+end
+
 -- How many of an item are in your bags.
 function ns.HaveCount(item)
+    ns.ResolveItem(item)
     if not (item.id and C_Item and C_Item.GetItemCount) then return 0 end
     local ok, count = pcall(C_Item.GetItemCount, item.id)
     return ok and Usable(count) and tonumber(count) or 0
@@ -113,8 +148,9 @@ end
 -- there's no price).
 function ns.StillNeeded(item)
     local need = math.max(0, item.want - ns.HaveCount(item))
-    local each = item.id and ns.UsualPrice(item.id)
-    return need, each and each * need or nil, each
+    local each, source, days = nil, nil, nil
+    if item.id then each, source, days = ns.UsualPrice(item.id) end
+    return need, each and each * need or nil, each, source, days
 end
 
 ----------------------------------------------------------------------------
@@ -394,12 +430,14 @@ function ns.ShowItemTip(row)
     local list = ns.CurrentList()
     local item = list and list.items[row.index]
     if not item then return end
-    local need, cost, each = ns.StillNeeded(item)
+    local need, cost, each, source, days = ns.StillNeeded(item)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(item.name, 1, 1, 1)
     GameTooltip:AddLine(("Have %d of %d wanted"):format(math.min(item.want, ns.HaveCount(item)), item.want), 0.85, 0.85, 0.85)
     if each then
-        GameTooltip:AddLine("Usual price: " .. ns.MoneyText(each) .. " each" .. (need > 0 and cost and (", " .. ns.MoneyText(cost) .. " for the rest") or ""), 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine(ns.PriceWord(source, days, true) .. ": " .. ns.MoneyText(each) .. " each" .. (need > 0 and cost and (", " .. ns.MoneyText(cost) .. " for the rest") or ""), 0.85, 0.85, 0.85, true)
+    elseif not item.id then
+        GameTooltip:AddLine("AuctionMate doesn't know this item yet: shift-click it from your bags or the auction house to add it with its price.", 0.6, 0.6, 0.6, true)
     else
         GameTooltip:AddLine("No price yet: search for it once and AuctionMate remembers.", 0.6, 0.6, 0.6, true)
     end

@@ -17,6 +17,7 @@ local offset = 0
 local auctions = {}          -- { auctionID, itemID, itemKey, name, quantity, price (each), sold }
 local results = {}           -- itemID -> { lowest = copper each not yours, or false when none }
 local queue, waitingFor, waitingSince = {}, nil, nil
+local checkPending = false   -- Check was pressed: look up what arrives later too
 local armedID, armedAt
 
 local function Usable(value) return ns.Usable(value) end
@@ -124,18 +125,25 @@ function ns.CheckAuctions()
         return false
     end
     results, queue, waitingFor = {}, {}, nil
+    checkPending = true
     if C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, Sorts()) end
     ns.ReadOwned()
+    ns.QueueUnchecked()
+    Pump()
+    ns.RefreshMine()
+    return true
+end
+
+-- Queues a look-up for each unsold item not yet checked or queued.
+function ns.QueueUnchecked()
     local seen = {}
     for _, auction in ipairs(auctions) do
-        if not auction.sold and not seen[auction.itemID] then
+        if not auction.sold and not seen[auction.itemID] and results[auction.itemID] == nil
+                and waitingFor ~= auction.itemID and not ns.Queued(auction.itemID) then
             seen[auction.itemID] = true
             queue[#queue + 1] = { itemID = auction.itemID, itemKey = auction.itemKey }
         end
     end
-    Pump()
-    ns.RefreshMine()
-    return true
 end
 
 -- The game's answer to a look-up.
@@ -192,10 +200,12 @@ end
 function ns.RefreshMine()
     if not (panel and panel:IsShown()) then return end
     offset = math.max(0, math.min(offset, #auctions - ROWS))
-    local undercut, checking = 0, 0
+    local undercut, checking, unchecked = 0, 0, 0
     for _, auction in ipairs(auctions) do
         local state = ns.AuctionState(auction)
-        if state == "undercut" then undercut = undercut + 1 elseif state == "checking" then checking = checking + 1 end
+        if state == "undercut" then undercut = undercut + 1
+        elseif state == "checking" then checking = checking + 1
+        elseif state == "unknown" then unchecked = unchecked + 1 end
     end
     for i = 1, ROWS do
         local row, auction = rows[i], auctions[i + offset]
@@ -230,8 +240,12 @@ function ns.RefreshMine()
     elseif checking > 0 then
         status:SetText(("Checking: %d to go."):format(checking))
     else
-        status:SetText(undercut > 0 and ("|cffff5050%d undercut.|r Cancel and post again to be lowest."):format(undercut)
-            or "None of your auctions is undercut.")
+        local text = undercut > 0 and ("|cffff5050%d undercut.|r Cancel and post again to be lowest."):format(undercut)
+            or (unchecked == 0 and "None of your auctions is undercut." or "")
+        if unchecked > 0 then
+            text = text .. (text ~= "" and " " or "") .. ("|cffaaaaaa%d not checked yet: press Check.|r"):format(unchecked)
+        end
+        status:SetText(text)
     end
 end
 
@@ -329,9 +343,13 @@ events:SetScript("OnEvent", function(_, event, arg)
     if event == "AUCTION_HOUSE_SHOW" then
         -- The docked window (Dock.lua) opens on the tab last used.
     elseif event == "AUCTION_HOUSE_CLOSED" then
-        queue, waitingFor = {}, nil
+        queue, waitingFor, checkPending = {}, nil, false
     elseif event == "OWNED_AUCTIONS_UPDATED" or event == "AUCTION_CANCELED" then
-        if panel and panel:IsShown() then ns.ReadOwned(); ns.RefreshMine() end
+        if panel and panel:IsShown() then
+            ns.ReadOwned()
+            if checkPending then ns.QueueUnchecked(); Pump() end
+            ns.RefreshMine()
+        end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         pcall(ns.OnCompetition, arg)
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then

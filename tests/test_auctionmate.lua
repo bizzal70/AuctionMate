@@ -109,6 +109,11 @@ check(ns.UsualPrice(2592) == 30000, "only the last 14 days count")
 JunkMateDB = { auction = { ["Forever-Alliance"] = { prices = { [4306] = 777 } } } }
 local price, source = ns.UsualPrice(4306)
 check(price == 777 and source == "JunkMate", "JunkMate's auction prices stand in for items AuctionMate hasn't seen")
+JunkMateDB.auction["Forever-Alliance"].seen = { [4306] = clock - 40 * 86400 }
+check(ns.UsualPrice(4306) == nil, "but not one JunkMate itself thinks too old to act on (30 days)")
+JunkMateDB.auction["Forever-Alliance"].seen = nil
+check(ns.PriceWord("AuctionMate", 3) == "usual (over 3 days)" and ns.PriceWord("AuctionMate", 1) == "last seen"
+    and ns.PriceWord("JunkMate", nil, true) == "Last seen (JunkMate's read)", "a price says how much it rests on")
 
 -- Switched off, or with Auctionator: the sell window is left alone.
 ns.db.enabled = false
@@ -251,6 +256,12 @@ C_Item.GetItemCount = function(id) return BAG[id] or 0 end
 local id, name = ns.ParseItem("|cffffffff|Hitem:2320::::::::|h[Coarse Thread]|h|r")
 check(id == 2320 and name == "Coarse Thread", "a shift-clicked link gives the item and its name")
 check(select(2, ns.ParseItem("  Copper Ore ")) == "Copper Ore" and ns.ParseItem("   ") == nil, "a typed name works too; nothing typed adds nothing")
+C_Item.GetItemInfoInstant = function(n) if n == "Copper Ore" then return 2770 end end
+BAG[2770] = 2
+local typed = { name = "Copper Ore", want = 5 }
+check(ns.HaveCount(typed) == 2 and typed.id == 2770, "a typed name finds its item, so its count and price work")
+C_Item.GetItemInfoInstant = nil
+BAG[2770] = nil
 
 -- From the crafting panel (the older profession window is still faked).
 local list = ns.AddRecipeToList(ns.SelectedRecipe())
@@ -370,6 +381,22 @@ ns.CheckAuctions()
 clock = clock + 10
 mine.__scripts.OnUpdate(mine, 1)
 check(ns.AuctionState(Find(2589)) == "unknown" and SEARCHED[#SEARCHED] == 2320, "an unanswered look-up is given up and the next one goes")
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2320)
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 4306)
+ns.RefreshMine()
+check(MineText():find("1 not checked yet", 1, true) and not MineText():find("None of your auctions is undercut", 1, true),
+    "an auction that wasn't checked isn't called safe: " .. MineText())
+-- Check pressed before the game has sent your auctions: they're looked up when they arrive.
+local realCount = C_AuctionHouse.GetNumOwnedAuctions
+C_AuctionHouse.GetNumOwnedAuctions = function() return 0 end
+ns.CheckAuctions()
+local before = #SEARCHED
+C_AuctionHouse.GetNumOwnedAuctions = realCount
+Fire("OWNED_AUCTIONS_UPDATED")
+check(#SEARCHED == before + 1, "a Check pressed before your auctions arrived looks them up once they do")
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", SEARCHED[#SEARCHED])
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", SEARCHED[#SEARCHED])
+Fire("COMMODITY_SEARCH_RESULTS_UPDATED", SEARCHED[#SEARCHED])
 Fire("AUCTION_HOUSE_CLOSED")
 check(not mine:IsShown(), "closing the auction house closes it")
 
