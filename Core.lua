@@ -334,7 +334,7 @@ SlashCmdList.AUCTIONMATE = function(message)
     elseif command == "craft" then
         ns.db.craft = not ns.db.craft
         ns.Print(ns.db.craft and "Shows cost and profit beside the profession window." or "No cost and profit beside the profession window.")
-        if ns.RefreshCraft then pcall(ns.RefreshCraft) end
+        if ns.RefreshCraft then ns.Try("RefreshCraft", ns.RefreshCraft) end
     elseif command == "scan" then
         if (message or ""):lower():find("auto", 1, true) then
             ns.db.scan = not ns.db.scan

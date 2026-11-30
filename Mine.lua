@@ -320,7 +320,7 @@ local function CreatePanel()
         elapsedTotal = elapsedTotal + elapsed
         if elapsedTotal < 0.5 then return end
         elapsedTotal = 0
-        pcall(Pump)
+        ns.Try("Pump", Pump)
     end)
 end
 
@@ -351,8 +351,8 @@ events:SetScript("OnEvent", function(_, event, arg)
             ns.RefreshMine()
         end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
-        pcall(ns.OnCompetition, arg)
+        ns.Try("OnCompetition", ns.OnCompetition, arg)
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
-        if type(arg) == "table" then pcall(ns.OnCompetition, arg.itemID, arg) end
+        if type(arg) == "table" then ns.Try("OnCompetition", ns.OnCompetition, arg.itemID, arg) end
     end
 end)

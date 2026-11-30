@@ -114,7 +114,7 @@ do
         elapsedTotal = elapsedTotal + elapsed
         if elapsedTotal < 0.5 then return end
         elapsedTotal = 0
-        pcall(RefreshStatus)
+        ns.Try("RefreshStatus", RefreshStatus)
     end)
 end
 
@@ -128,7 +128,7 @@ function ns.ShowAuctionTab(key)
             if tab.key == key then panel:Show() else panel:Hide() end
         end
     end
-    if key == "mine" then pcall(ns.RefreshMine) else pcall(ns.RefreshShopping) end
+    if key == "mine" then ns.Try("RefreshMine", ns.RefreshMine) else ns.Try("RefreshShopping", ns.RefreshShopping) end
 end
 
 -- Closed with its x: stays closed at the auction house until opened again.

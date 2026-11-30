@@ -187,7 +187,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     for frame in pairs(priced) do
         if not (frame:IsShown() and ns.SellItemID(frame)) then priced[frame] = nil end
     end
-    for _, frame in ipairs(SellFrames()) do pcall(RefreshNote, frame) end
+    for _, frame in ipairs(SellFrames()) do ns.Try("RefreshNote", RefreshNote, frame) end
 end)
 watcher:Hide()
 
@@ -204,9 +204,9 @@ events:SetScript("OnEvent", function(_, event, arg)
         lowestSeen = {}
         for _, label in pairs(notes) do label:Hide() end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
-        pcall(ns.OnSearchResults, arg)
+        ns.Try("OnSearchResults", ns.OnSearchResults, arg)
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
-        if type(arg) == "table" and arg.itemID then pcall(ns.OnSearchResults, arg.itemID, arg) end
+        if type(arg) == "table" and arg.itemID then ns.Try("OnSearchResults", ns.OnSearchResults, arg.itemID, arg) end
     end
 end)
 

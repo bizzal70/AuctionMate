@@ -288,7 +288,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     elapsedTotal = elapsedTotal + elapsed
     if elapsedTotal < 0.5 then return end
     elapsedTotal = 0
-    pcall(ns.RefreshCraft)
+    ns.Try("RefreshCraft", ns.RefreshCraft)
 end)
 watcher:Hide()
 
@@ -303,7 +303,7 @@ events:SetScript("OnEvent", function(_, event)
         current = nil
     else
         watcher:Show()
-        pcall(ns.RefreshCraft)
+        ns.Try("RefreshCraft", ns.RefreshCraft)
     end
 end)
 
@@ -312,7 +312,7 @@ if EventRegistry and EventRegistry.RegisterCallback then
     pcall(EventRegistry.RegisterCallback, EventRegistry, "ProfessionsRecipeListMixin.Event.OnRecipeSelected", function(_, info)
         if type(info) == "table" and Number(info.recipeID) then
             current = info.recipeID
-            pcall(ns.RefreshCraft)
+            ns.Try("RefreshCraft", ns.RefreshCraft)
         end
     end, panel)
 end

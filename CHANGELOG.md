@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.8.1
+
+- **Every failure goes in the error log:** when a part of AuctionMate runs into trouble and carries on (the ones it used to catch quietly), that's now noted in the error log too, with which part it was, as well as Lua errors. `/auctionmate errors` shows them; with your saved data shared, they can be read from either device.
+
 ## 0.8.0
 
 - **Found a bug? Copy it:** when AuctionMate hits a Lua error it now notes it (the last 25, repeats counted rather than repeated) and says so in chat once. `/auctionmate errors` lists them, `/auctionmate errors copy` opens them ready to copy into a comment on CurseForge or an issue on GitHub, and `/auctionmate errors clear` empties the log. The game's own error handling is unchanged.

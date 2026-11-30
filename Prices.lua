@@ -244,7 +244,7 @@ do
         waited = waited + elapsed
         if waited < 5 then return end
         waited = 0
-        if ns.ScansItself() and ns.AuctionOpen and ns.AuctionOpen() then pcall(ns.ScanAuctions, false, true) end
+        if ns.ScansItself() and ns.AuctionOpen and ns.AuctionOpen() then ns.Try("ScanAuctions", ns.ScanAuctions, false, true) end
     end)
 end
 
@@ -257,16 +257,16 @@ events:SetScript("OnEvent", function(_, event)
     if not ns.Active() then return end
     if event == "AUCTION_HOUSE_SHOW" then
         reread:Show()
-        if ns.ScansItself() then C_Timer.After(1, function() pcall(ns.ScanAuctions) end) end
+        if ns.ScansItself() then C_Timer.After(1, function() ns.Try("ScanAuctions", ns.ScanAuctions) end) end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         reread:Hide()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         -- The game can say this more than once for one read: read it once.
         if scanning and not reading then
             reading = true
-            if not pcall(ReadReplicate) then scanning, reading = false, false; ns.scan.reading = false end
+            if not ns.Try("ReadReplicate", ReadReplicate) then scanning, reading = false, false; ns.scan.reading = false end
         end
     else
-        pcall(ns.NoteBrowse)
+        ns.Try("NoteBrowse", ns.NoteBrowse)
     end
 end)
