@@ -218,12 +218,13 @@ local function Line(font, y)
 end
 
 panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-panel.title:SetPoint("TOPLEFT", 10, -8)
-panel.title:SetPoint("TOPRIGHT", -10, -8)
+panel.title:SetPoint("TOPLEFT", 10, -10)
+panel.title:SetPoint("TOPRIGHT", -10, -10)
 panel.title:SetJustifyH("LEFT")
 panel.title:SetWordWrap(false)
 panel.rows = {}
-for i = 1, MAX_ROWS do panel.rows[i] = Line("GameFontHighlightSmall", -10 - i * 15) end
+local ROW = 17          -- line height: room to read on a handheld
+for i = 1, MAX_ROWS do panel.rows[i] = Line("GameFontHighlightSmall", -14 - i * ROW) end
 panel.cost = Line("GameFontHighlight", 0)
 panel.who = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 panel.who:SetText("ON YOUR CHARACTERS")
@@ -242,7 +243,7 @@ panel.sells = Line("GameFontHighlight", 0)
 panel.profit = Line("GameFontHighlight", 0)
 -- Puts the recipe's reagents (one craft's worth a press) on a shopping list.
 panel.shop = CreateFrame("Button", nil, panel)
-panel.shop:SetSize(WIDTH - 20, 20)
+panel.shop:SetSize(WIDTH - 20, 24)
 do
     local bg = panel.shop:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -259,7 +260,7 @@ panel.shop:SetScript("OnClick", function() ns.AddRecipeToList(ns.SelectedRecipe(
 -- With AltGlance: plan this craft with this character as the crafter, so
 -- your other characters are reminded what to send here (one craft a press).
 panel.plan = CreateFrame("Button", nil, panel)
-panel.plan:SetSize(WIDTH - 20, 20)
+panel.plan:SetSize(WIDTH - 20, 24)
 do
     local bg = panel.plan:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -334,16 +335,41 @@ local function ProfessionWindow()
 end
 
 -- Beside the window: on its right, or its left when there's no room.
+-- How far anything shown sticks out of the window on each side (its own
+-- frames: Forever's profession window has a column of profession tabs past
+-- its right edge), so the panel sits clear of them.
+local function Overhang(window)
+    local left, right = window.GetLeft and window:GetLeft(), window.GetRight and window:GetRight()
+    if type(left) ~= "number" or type(right) ~= "number" then return 0, 0 end
+    local outLeft, outRight = 0, 0
+    local ok, children = pcall(function() return { window:GetChildren() } end)
+    for _, child in ipairs(ok and children or {}) do
+        local okShown, shown = pcall(child.IsVisible, child)
+        if okShown and shown then
+            local okEdges, l, r = pcall(function() return child:GetLeft(), child:GetRight() end)
+            -- Only what's plainly part of the window (at most 120 past its
+            -- edge), not a frame placed somewhere else on the screen.
+            if okEdges and type(l) == "number" and type(r) == "number" then
+                if r - right <= 120 then outRight = math.max(outRight, r - right) end
+                if left - l <= 120 then outLeft = math.max(outLeft, left - l) end
+            end
+        end
+    end
+    return outLeft, outRight
+end
+
 local function Anchor(window)
     panel:ClearAllPoints()
+    local outLeft, outRight = Overhang(window)
     local right = window.GetRight and window:GetRight()
     local screen = UIParent.GetRight and UIParent:GetRight()
-    if type(right) == "number" and type(screen) == "number" and right + 4 + WIDTH > screen then
-        panel:SetPoint("TOPRIGHT", window, "TOPLEFT", -4, 0)
+    if type(right) == "number" and type(screen) == "number" and right + outRight + 6 + WIDTH > screen then
+        panel:SetPoint("TOPRIGHT", window, "TOPLEFT", -(outLeft + 6), 0)
     else
-        panel:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, 0)
+        panel:SetPoint("TOPLEFT", window, "TOPRIGHT", outRight + 6, 0)
     end
 end
+ns.CraftOverhang = Overhang
 
 function ns.RefreshCraft()
     local window = ProfessionWindow()
@@ -363,11 +389,11 @@ function ns.RefreshCraft()
             line.left:Hide(); line.right:Hide()
         end
     end
-    local y = -14 - (shown + 1) * 15
+    local y = -20 - (shown + 1) * ROW
     Place(panel.cost, y)
     panel.cost.left:SetText(#figures.missing > 0 and "Cost (priced reagents)" or "Cost")
     panel.cost.right:SetText(ns.MoneyText(figures.cost))
-    y = y - 18
+    y = y - 20
     Place(panel.sells, y)
     if recipe.out then
         local made = recipe.made or 1
@@ -377,7 +403,7 @@ function ns.RefreshCraft()
         panel.sells.left:SetText("Makes no item to sell")
         panel.sells.right:SetText("")
     end
-    y = y - 18
+    y = y - 20
     Place(panel.profit, y)
     if figures.profit then
         panel.profit.left:SetText(figures.profit >= 0 and "Profit" or "Loss")
@@ -397,18 +423,18 @@ function ns.RefreshCraft()
     panel.note:SetPoint("TOPLEFT", 10, y - 20)
     panel.note:SetText(table.concat(notes, " "))
     panel.note:SetShown(#notes > 0)
-    local bottom = y - 22 - (#notes > 0 and 40 or 0)
+    local bottom = y - 26 - (#notes > 0 and 40 or 0)
     panel.shop:ClearAllPoints()
     panel.shop:SetPoint("TOPLEFT", 10, bottom)
     if type(AltGlance_PlanAdd) == "function" and recipe.name then
         panel.plan:ClearAllPoints()
-        panel.plan:SetPoint("TOPLEFT", 10, bottom - 24)
+        panel.plan:SetPoint("TOPLEFT", 10, bottom - 30)
         panel.plan:Show()
-        bottom = bottom - 24
+        bottom = bottom - 30
     else
         panel.plan:Hide()
     end
-    panel:SetHeight(-bottom + 28)
+    panel:SetHeight(-bottom + 34)
     Anchor(window)
     panel:Show()
     return figures

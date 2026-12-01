@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.10.1
+
+- The crafting panel sits clear of the profession window's tabs (it covered the top one on Forever's window), with roomier lines and buttons, easier to read and tap on a handheld.
+
 ## 0.10.0
 
 - **Plan this craft here:** with AltGlance, a button on the crafting panel plans one craft of the selected recipe (a press each) with this character as the crafter, so your other characters are reminded what to send here when you log in to them.

@@ -263,6 +263,21 @@ do
     check(not panel.plan:IsShown(), "without AltGlance, no plan button")
     AltGlance_Holders, C_Item.GetItemCount = nil, realCount
 end
+-- The panel sits clear of what sticks out of the profession window (its tabs).
+do
+    local win = CreateFrame("Frame")
+    win.GetLeft = function() return 100 end
+    win.GetRight = function() return 700 end
+    local tabs = CreateFrame("Frame")
+    tabs.GetLeft = function() return 690 end
+    tabs.GetRight = function() return 760 end
+    local far = CreateFrame("Frame")
+    far.GetLeft = function() return 1500 end
+    far.GetRight = function() return 1600 end
+    win.GetChildren = function() return tabs, far end
+    local outLeft, outRight = ns.CraftOverhang(win)
+    check(outRight == 60 and outLeft == 0, "the profession tabs past the window's edge are allowed for (" .. outRight .. "), something far off isn't over 120")
+end
 -- AuctionMate_AddShopping, for AltGlance's craft plan card.
 check(AuctionMate_AddShopping({ { id = 2589, name = "Linen Cloth", n = 4 } }, "Craft plan") and ns.FindList("Craft plan")
     and ns.FindList("Craft plan").items[1].want == 4, "AltGlance can put what's missing on a Craft plan shopping list")
