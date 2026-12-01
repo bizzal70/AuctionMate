@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.10.2
+
+- The crafting panel is wider, so full character names fit on a handheld's larger text ("Bizzshan Wolfsbane (you)", not "(y..."). "Plan this craft here" fits on its button (it spilled out of the panel); hover it for what it does. The total reads "All together (mailed to one)".
+
 ## 0.10.1
 
 - The crafting panel sits clear of the profession window's tabs (it covered the top one on Forever's window), with roomier lines and buttons, easier to read and tap on a handheld.

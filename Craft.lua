@@ -10,7 +10,7 @@ local addonName, ns = ...
 
 local AH_CUT = 0.05
 local MAX_ROWS = 8
-local WIDTH = 270
+local WIDTH = 330       -- room for full names on a handheld's larger text
 
 local current            -- recipe ID picked in the modern profession window
 
@@ -270,8 +270,15 @@ do
     hover:SetColorTexture(1, 1, 1, 0.12)
     panel.plan.label = panel.plan:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.plan.label:SetPoint("CENTER")
-    panel.plan.label:SetText("Plan this craft here (your alts send the reagents)")
+    panel.plan.label:SetText("Plan this craft here")
 end
+panel.plan:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Plan this craft here")
+    GameTooltip:AddLine("Adds one of this craft to AltGlance's plan, with this character as the crafter. When you log in to your other characters, those holding the reagents are reminded to send them here.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+panel.plan:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 -- The profession being shown, for the plan ("Cooking").
 local function ProfessionName()
@@ -498,7 +505,7 @@ function ns.ShowSupply(recipe, y)
     local best = supply.chars[1] and supply.chars[1].crafts or 0
     if supply.together > best then
         Place(panel.together, y)
-        panel.together.left:SetText("All together, mailed to one")
+        panel.together.left:SetText("All together |cffaaaaaa(mailed to one)|r")
         panel.together.right:SetText("|cff50d050makes " .. supply.together .. "|r")
         panel.together.left:Show(); panel.together.right:Show()
         y = y - 16

@@ -248,7 +248,7 @@ do
     ns.RefreshCraft()
     local text = PanelText()
     check(text:find("ON YOUR CHARACTERS", 1, true) and text:find("Bank Alt", 1, true) and text:find("makes 1", 1, true)
-        and text:find("Linen Cloth 9/2", 1, true) and text:find("All together, mailed to one", 1, true) and text:find("makes 4", 1, true)
+        and text:find("Linen Cloth 9/2", 1, true) and text:find("All together", 1, true) and text:find("makes 4", 1, true)
         and text:find("Shannizz Wolfbane (you)", 1, true), "the panel lists them, what they hold, and all together: " .. text)
     -- Plan this craft here: AltGlance takes it, one craft a press.
     local planned
