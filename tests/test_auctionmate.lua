@@ -255,6 +255,8 @@ do
     AltGlance_PlanAdd = function(profession, r, n) planned = { r = r, n = n }; return 3 end
     ns.RefreshCraft()
     check(panel.plan:IsShown(), "with AltGlance, the panel offers to plan the craft here")
+    check(panel.altsHelp and panel.plan.label:GetText() == "Get these from my alts: plan it here"
+        and panel.shop.label:GetText() == "Buy these: add to shopping list", "the buttons say what they're for, and alts holding more lights up the plan one")
     panel.plan.__scripts.OnClick(panel.plan)
     check(planned and planned.r.name == "Bolt of Linen" and #planned.r.reagents == 2 and planned.n == 1
         and PRINTED[#PRINTED]:find("Planned Bolt of Linen x3 here", 1, true), "pressing it plans one craft, with its reagents: " .. PRINTED[#PRINTED])

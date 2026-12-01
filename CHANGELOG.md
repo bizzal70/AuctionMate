@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.10.3
+
+- **Clearer crafting buttons:** "Buy these: add to shopping list" and "Get these from my alts: plan it here", each explained when you hover it. The one that helps most lights up: green on "Get these from my alts" when your other characters hold enough to make more than you can alone, gold on "Buy these" when nobody has the reagents.
+
 ## 0.10.2
 
 - The crafting panel is wider, so full character names fit on a handheld's larger text ("Bizzshan Wolfsbane (you)", not "(y..."). "Plan this craft here" fits on its button (it spilled out of the panel); hover it for what it does. The total reads "All together (mailed to one)".

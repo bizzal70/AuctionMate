@@ -253,8 +253,15 @@ do
     hover:SetColorTexture(1, 1, 1, 0.12)
     panel.shop.label = panel.shop:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.shop.label:SetPoint("CENTER")
-    panel.shop.label:SetText("Add the reagents to a shopping list")
+    panel.shop.label:SetText("Buy these: add to shopping list")
 end
+panel.shop:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Buy these: add to shopping list")
+    GameTooltip:AddLine("Puts one craft's reagents on your shopping list (a press each). At the auction house the list shows what you want, what you have and what's left to buy.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+panel.shop:SetScript("OnLeave", function() GameTooltip:Hide() end)
 panel.shop:SetScript("OnClick", function() ns.AddRecipeToList(ns.SelectedRecipe()) end)
 
 -- With AltGlance: plan this craft with this character as the crafter, so
@@ -270,11 +277,11 @@ do
     hover:SetColorTexture(1, 1, 1, 0.12)
     panel.plan.label = panel.plan:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.plan.label:SetPoint("CENTER")
-    panel.plan.label:SetText("Plan this craft here")
+    panel.plan.label:SetText("Get these from my alts: plan it here")
 end
 panel.plan:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Plan this craft here")
+    GameTooltip:AddLine("Get these from my alts: plan it here")
     GameTooltip:AddLine("Adds one of this craft to AltGlance's plan, with this character as the crafter. When you log in to your other characters, those holding the reagents are reminded to send them here.", 1, 1, 1, true)
     GameTooltip:Show()
 end)
@@ -433,6 +440,16 @@ function ns.RefreshCraft()
     local bottom = y - 26 - (#notes > 0 and 40 or 0)
     panel.shop:ClearAllPoints()
     panel.shop:SetPoint("TOPLEFT", 10, bottom)
+    -- Which helps here: your alts hold more than you (green on "Get these
+    -- from my alts"), or nobody has them (gold on "Buy these").
+    local supply = ns.lastSupply
+    local mine = 0
+    for _, char in ipairs(supply and supply.chars or {}) do if char.me then mine = char.crafts end end
+    local altsHelp = supply and supply.altGlance and supply.together > mine
+    local nobody = supply and supply.together == 0
+    panel.shop.label:SetTextColor(nobody and 1 or 0.9, nobody and 0.82 or 0.9, nobody and 0.3 or 0.9)
+    panel.plan.label:SetTextColor(altsHelp and 0.4 or 0.9, altsHelp and 0.9 or 0.9, altsHelp and 0.4 or 0.9)
+    panel.altsHelp, panel.nobodyHas = altsHelp, nobody
     if type(AltGlance_PlanAdd) == "function" and recipe.name then
         panel.plan:ClearAllPoints()
         panel.plan:SetPoint("TOPLEFT", 10, bottom - 30)
@@ -469,6 +486,7 @@ end
 -- below it.
 function ns.ShowSupply(recipe, y)
     local supply = ns.CraftSupply(recipe)
+    ns.lastSupply = supply
     for i = 1, MAX_CHARS do
         panel.whoLines[i].left:Hide(); panel.whoLines[i].right:Hide(); panel.whoHave[i]:Hide()
     end
