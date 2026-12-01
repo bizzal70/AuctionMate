@@ -117,6 +117,79 @@ function ns.CraftNumbers(recipe)
 end
 
 ----------------------------------------------------------------------------
+-- Who can make it: your characters holding the reagents (bags, bank and
+-- mail waiting for them), from AltGlance, which knows them all and keeps
+-- to this character's realm and faction. Without AltGlance, just you.
+----------------------------------------------------------------------------
+
+local MAX_CHARS = 5
+
+local function LiveCount(itemID)
+    local get = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if type(get) ~= "function" then return 0 end
+    local ok, count = pcall(get, itemID, true)
+    return ok and Number(count) or 0
+end
+
+-- { chars = { { name, classFile, me, have = { [itemID] = n }, crafts } },
+--   together = crafts with everything in one place, altGlance = bool }
+function ns.CraftSupply(recipe)
+    local byKey, order = {}, {}
+    local useAlts = type(AltGlance_Holders) == "function"
+    local function Char(key, name, classFile, me)
+        local char = byKey[key]
+        if not char then
+            char = { name = name, classFile = classFile, me = me, have = {} }
+            byKey[key] = char
+            order[#order + 1] = char
+        end
+        return char
+    end
+    local okName, myName = pcall(UnitName, "player")
+    local okClass, _, myClass = pcall(UnitClass, "player")
+    local you = Char("you", okName and Text(myName) or "You", okClass and myClass or nil, true)
+    for _, reagent in ipairs(recipe.reagents) do
+        local holders = useAlts and AltGlance_Holders(reagent.id) or nil
+        local mineMail = 0
+        for _, holder in ipairs(holders or {}) do
+            if holder.me then
+                mineMail = holder.mail or 0
+                if holder.name then you.name = holder.name end
+            else
+                local char = Char(holder.key or holder.name, holder.name, holder.classFile, false)
+                char.have[reagent.id] = (char.have[reagent.id] or 0) + (holder.total or 0)
+            end
+        end
+        -- You: what's in your bags and bank right now, plus mail waiting.
+        you.have[reagent.id] = LiveCount(reagent.id) + mineMail
+    end
+    local pooled = {}
+    for _, char in ipairs(order) do
+        local crafts
+        for _, reagent in ipairs(recipe.reagents) do
+            local have = char.have[reagent.id] or 0
+            pooled[reagent.id] = (pooled[reagent.id] or 0) + have
+            local can = math.floor(have / reagent.n)
+            crafts = crafts and math.min(crafts, can) or can
+        end
+        char.crafts = crafts or 0
+    end
+    local together
+    for _, reagent in ipairs(recipe.reagents) do
+        local can = math.floor((pooled[reagent.id] or 0) / reagent.n)
+        together = together and math.min(together, can) or can
+    end
+    -- Who can make most first (you first among equals), then who holds most.
+    local function Held(char) local n = 0 for _, v in pairs(char.have) do n = n + v end return n end
+    table.sort(order, function(a, b)
+        if a.crafts ~= b.crafts then return a.crafts > b.crafts end
+        if a.me ~= b.me then return a.me end
+        return Held(a) > Held(b)
+    end)
+    return { chars = order, together = together or 0, altGlance = useAlts }
+end
+
+----------------------------------------------------------------------------
 -- The panel
 ----------------------------------------------------------------------------
 
@@ -152,6 +225,19 @@ panel.title:SetWordWrap(false)
 panel.rows = {}
 for i = 1, MAX_ROWS do panel.rows[i] = Line("GameFontHighlightSmall", -10 - i * 15) end
 panel.cost = Line("GameFontHighlight", 0)
+panel.who = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+panel.who:SetText("ON YOUR CHARACTERS")
+panel.whoLines, panel.whoHave = {}, {}
+for i = 1, MAX_CHARS do
+    panel.whoLines[i] = Line("GameFontHighlightSmall", 0)
+    local have = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    have:SetTextColor(0.78, 0.76, 0.70)
+    have:SetJustifyH("LEFT")
+    have:SetWordWrap(true)
+    have:SetWidth(WIDTH - 30)
+    panel.whoHave[i] = have
+end
+panel.together = Line("GameFontHighlightSmall", 0)
 panel.sells = Line("GameFontHighlight", 0)
 panel.profit = Line("GameFontHighlight", 0)
 -- Puts the recipe's reagents (one craft's worth a press) on a shopping list.
@@ -261,6 +347,7 @@ function ns.RefreshCraft()
     else
         panel.profit.left:Hide(); panel.profit.right:Hide()
     end
+    y = ns.ShowSupply(recipe, y - 22) + 20
     local notes = {}
     if #figures.missing > 0 then
         notes[#notes + 1] = "No auction price yet for " .. table.concat(figures.missing, ", ") .. "."
@@ -278,6 +365,81 @@ function ns.RefreshCraft()
     Anchor(window)
     panel:Show()
     return figures
+end
+
+local function ClassColour(classFile)
+    local colour = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+    if colour then return colour.r, colour.g, colour.b end
+    return 1, 1, 1
+end
+
+-- A wrapped line's height (Forever reports one line for a wrapped label
+-- with no height of its own, so it gets room, is measured, then fitted).
+local function Measure(label)
+    label:SetHeight(1000)
+    local ok, height = pcall(label.GetStringHeight, label)
+    height = ok and Number(height) or 12
+    height = math.max(12, math.ceil(height))
+    label:SetHeight(height)
+    return height
+end
+
+-- "On your characters": each one holding a reagent, how many they can
+-- make, and what they hold of each; then all together. Returns the y
+-- below it.
+function ns.ShowSupply(recipe, y)
+    local supply = ns.CraftSupply(recipe)
+    for i = 1, MAX_CHARS do
+        panel.whoLines[i].left:Hide(); panel.whoLines[i].right:Hide(); panel.whoHave[i]:Hide()
+    end
+    local shown = 0
+    panel.who:ClearAllPoints()
+    panel.who:SetPoint("TOPLEFT", 10, y)
+    panel.who:SetTextColor(0.85, 0.65, 0.40)
+    panel.who:Show()
+    y = y - 16
+    for i = 1, #supply.chars do
+        local char = supply.chars[i]
+        local holds = false
+        for _, n in pairs(char.have) do if n > 0 then holds = true end end
+        if (holds or char.me) and shown < MAX_CHARS then
+            shown = shown + 1
+            local line, have = panel.whoLines[shown], panel.whoHave[shown]
+            Place(line, y)
+            line.left:SetText(char.name .. ((char.me and char.name ~= "You") and " (you)" or ""))
+            line.left:SetTextColor(ClassColour(char.classFile))
+            line.right:SetText(char.crafts > 0 and ("|cff50d050makes " .. char.crafts .. "|r") or "|cffaaaaaamakes 0|r")
+            line.left:Show(); line.right:Show()
+            local parts = {}
+            for _, reagent in ipairs(recipe.reagents) do
+                parts[#parts + 1] = ("%s %d/%d"):format(ItemName(reagent.id), char.have[reagent.id] or 0, reagent.n)
+            end
+            have:ClearAllPoints()
+            have:SetPoint("TOPLEFT", 20, y - 14)
+            have:SetText(table.concat(parts, ",  "))
+            have:Show()
+            y = y - 14 - Measure(have) - 4
+        end
+    end
+    -- More with everything in one place than anyone has alone.
+    local best = supply.chars[1] and supply.chars[1].crafts or 0
+    if supply.together > best then
+        Place(panel.together, y)
+        panel.together.left:SetText("All together, mailed to one")
+        panel.together.right:SetText("|cff50d050makes " .. supply.together .. "|r")
+        panel.together.left:Show(); panel.together.right:Show()
+        y = y - 16
+    else
+        panel.together.left:Hide(); panel.together.right:Hide()
+    end
+    if not supply.altGlance then
+        Place(panel.together, y)
+        panel.together.left:SetText("|cffaaaaaaAltGlance adds your other characters here|r")
+        panel.together.right:SetText("")
+        panel.together.left:Show()
+        y = y - 16
+    end
+    return y
 end
 
 -- While a profession window is open, the panel follows the selected

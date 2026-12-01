@@ -226,6 +226,32 @@ check(PanelText():find("Loss", 1, true) and PanelText():find("Bolt of Linen", 1,
 ns.db.history["Forever-Alliance"][2996] = { { math.floor(clock / 86400), 2000 } }
 figures = ns.RefreshCraft()
 check(figures.profit > 0 and PanelText():find("Profit", 1, true), "and a profit says so")
+-- Who can make it: AltGlance's holders (this realm and faction only).
+do
+    local realCount = C_Item.GetItemCount
+    C_Item.GetItemCount = function(id) return ({ [2589] = 2, [2320] = 0 })[id] or 0 end
+    AltGlance_Holders = function(id)
+        if id == 2589 then
+            return { { key = "B", name = "Bank Alt", classFile = "MAGE", total = 9 }, { key = "me", name = "Shannizz Wolfbane", me = true, mail = 2, total = 4 } }
+        elseif id == 2320 then
+            return { { key = "B", name = "Bank Alt", classFile = "MAGE", total = 1 }, { key = "C", name = "Crafter", classFile = "PALADIN", total = 3 } }
+        end
+        return {}
+    end
+    local supply = ns.CraftSupply(recipe)
+    local byName = {}
+    for _, char in ipairs(supply.chars) do byName[char.name] = char end
+    check(byName["Bank Alt"].crafts == 1 and byName["Shannizz Wolfbane"].crafts == 0 and byName["Crafter"].crafts == 0,
+        "each character's crafts from what they hold (2 linen and 1 thread a craft)")
+    check(byName["Shannizz Wolfbane"].have[2589] == 4 and byName["Shannizz Wolfbane"].me, "you: your bags and bank now, plus mail waiting")
+    check(supply.chars[1].name == "Bank Alt" and supply.together == 4, "who makes most first; all together makes 4")
+    ns.RefreshCraft()
+    local text = PanelText()
+    check(text:find("ON YOUR CHARACTERS", 1, true) and text:find("Bank Alt", 1, true) and text:find("makes 1", 1, true)
+        and text:find("Linen Cloth 9/2", 1, true) and text:find("All together, mailed to one", 1, true) and text:find("makes 4", 1, true)
+        and text:find("Shannizz Wolfbane (you)", 1, true), "the panel lists them, what they hold, and all together: " .. text)
+    AltGlance_Holders, C_Item.GetItemCount = nil, realCount
+end
 SlashCmdList.AUCTIONMATE("craft")
 ns.RefreshCraft()
 check(not panel:IsShown(), "/auctionmate craft turns it off")

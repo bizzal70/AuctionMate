@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 0.9.0
+
+- **Who can make it:** the cost-and-profit panel beside the profession window now lists your characters holding the recipe's reagents (bags, bank and mail waiting for them), how many times each can make it, what each holds of each reagent ("Stringy Wolf Meat 3/1"), and how many you could make with everything mailed to one character. Your other characters come from AltGlance (only those on this character's realm and faction); without AltGlance it shows you alone.
+
 ## 0.8.1
 
 - **Every failure goes in the error log:** when a part of AuctionMate runs into trouble and carries on (the ones it used to catch quietly), that's now noted in the error log too, with which part it was, as well as Lua errors. `/auctionmate errors` shows them; with your saved data shared, they can be read from either device.
