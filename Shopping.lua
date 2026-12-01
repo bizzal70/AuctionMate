@@ -67,6 +67,23 @@ function ns.NewList(name)
     return list
 end
 
+-- For other addons (AltGlance's craft plan card): items = { { id, name, n } }
+-- onto the list of that name (made if need be). Says what went on it.
+function AuctionMate_AddShopping(items, listName)
+    local ok = pcall(function()
+        if not (ns.db and type(items) == "table" and #items > 0) then return end
+        local list = ns.FindList(listName or "Shopping") or ns.NewList(listName or "Shopping")
+        local names = {}
+        for _, item in ipairs(items) do
+            ns.AddToList(list, item.id, item.name, item.n)
+            names[#names + 1] = ("%s x%d"):format(item.name, item.n)
+        end
+        ns.Print(("Added %s to %s. It opens with the auction house, or /auctionmate lists."):format(table.concat(names, ", "), list.name))
+        if ns.RefreshShopping then ns.RefreshShopping() end
+    end)
+    return ok
+end
+
 -- The item ID and name in a link ("|Hitem:2589:...|h[Linen Cloth]|h"),
 -- or a plain name.
 function ns.ParseItem(text)

@@ -250,8 +250,23 @@ do
     check(text:find("ON YOUR CHARACTERS", 1, true) and text:find("Bank Alt", 1, true) and text:find("makes 1", 1, true)
         and text:find("Linen Cloth 9/2", 1, true) and text:find("All together, mailed to one", 1, true) and text:find("makes 4", 1, true)
         and text:find("Shannizz Wolfbane (you)", 1, true), "the panel lists them, what they hold, and all together: " .. text)
+    -- Plan this craft here: AltGlance takes it, one craft a press.
+    local planned
+    AltGlance_PlanAdd = function(profession, r, n) planned = { r = r, n = n }; return 3 end
+    ns.RefreshCraft()
+    check(panel.plan:IsShown(), "with AltGlance, the panel offers to plan the craft here")
+    panel.plan.__scripts.OnClick(panel.plan)
+    check(planned and planned.r.name == "Bolt of Linen" and #planned.r.reagents == 2 and planned.n == 1
+        and PRINTED[#PRINTED]:find("Planned Bolt of Linen x3 here", 1, true), "pressing it plans one craft, with its reagents: " .. PRINTED[#PRINTED])
+    AltGlance_PlanAdd = nil
+    ns.RefreshCraft()
+    check(not panel.plan:IsShown(), "without AltGlance, no plan button")
     AltGlance_Holders, C_Item.GetItemCount = nil, realCount
 end
+-- AuctionMate_AddShopping, for AltGlance's craft plan card.
+check(AuctionMate_AddShopping({ { id = 2589, name = "Linen Cloth", n = 4 } }, "Craft plan") and ns.FindList("Craft plan")
+    and ns.FindList("Craft plan").items[1].want == 4, "AltGlance can put what's missing on a Craft plan shopping list")
+do local _, index = ns.FindList("Craft plan"); table.remove(ns.db.lists, index); ns.db.listIndex = nil end
 SlashCmdList.AUCTIONMATE("craft")
 ns.RefreshCraft()
 check(not panel:IsShown(), "/auctionmate craft turns it off")

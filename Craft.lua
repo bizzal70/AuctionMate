@@ -256,6 +256,45 @@ do
 end
 panel.shop:SetScript("OnClick", function() ns.AddRecipeToList(ns.SelectedRecipe()) end)
 
+-- With AltGlance: plan this craft with this character as the crafter, so
+-- your other characters are reminded what to send here (one craft a press).
+panel.plan = CreateFrame("Button", nil, panel)
+panel.plan:SetSize(WIDTH - 20, 20)
+do
+    local bg = panel.plan:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(1, 1, 1, 0.08)
+    local hover = panel.plan:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1, 1, 1, 0.12)
+    panel.plan.label = panel.plan:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.plan.label:SetPoint("CENTER")
+    panel.plan.label:SetText("Plan this craft here (your alts send the reagents)")
+end
+
+-- The profession being shown, for the plan ("Cooking").
+local function ProfessionName()
+    if C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo then
+        local ok, info = pcall(C_TradeSkillUI.GetBaseProfessionInfo)
+        if ok and type(info) == "table" and Text(info.professionName) then return info.professionName end
+    end
+    if GetTradeSkillLine then
+        local ok, name = pcall(GetTradeSkillLine)
+        if ok and Text(name) then return name end
+    end
+    return ""
+end
+
+function ns.PlanRecipe(recipe)
+    if not (recipe and type(AltGlance_PlanAdd) == "function") then return nil end
+    local count = AltGlance_PlanAdd(ProfessionName(), { name = recipe.name, reagents = recipe.reagents }, 1)
+    if count then
+        ns.Print(("Planned %s x%d here. Your other characters holding the reagents are reminded to send them when you log in to them (AltGlance)."):format(recipe.name or "it", count))
+    end
+    return count
+end
+panel.plan:SetScript("OnClick", function() ns.PlanRecipe(ns.SelectedRecipe()) end)
+
 -- Adds one craft's reagents to the current shopping list (or a new
 -- "Crafting" list).
 function ns.AddRecipeToList(recipe)
@@ -361,6 +400,14 @@ function ns.RefreshCraft()
     local bottom = y - 22 - (#notes > 0 and 40 or 0)
     panel.shop:ClearAllPoints()
     panel.shop:SetPoint("TOPLEFT", 10, bottom)
+    if type(AltGlance_PlanAdd) == "function" and recipe.name then
+        panel.plan:ClearAllPoints()
+        panel.plan:SetPoint("TOPLEFT", 10, bottom - 24)
+        panel.plan:Show()
+        bottom = bottom - 24
+    else
+        panel.plan:Hide()
+    end
     panel:SetHeight(-bottom + 28)
     Anchor(window)
     panel:Show()

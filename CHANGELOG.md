@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 0.10.0
+
+- **Plan this craft here:** with AltGlance, a button on the crafting panel plans one craft of the selected recipe (a press each) with this character as the crafter, so your other characters are reminded what to send here when you log in to them.
+- AltGlance's craft plan card can put what nobody has yet on a "Craft plan" shopping list.
+
 ## 0.9.0
 
 - **Who can make it:** the cost-and-profit panel beside the profession window now lists your characters holding the recipe's reagents (bags, bank and mail waiting for them), how many times each can make it, what each holds of each reagent ("Stringy Wolf Meat 3/1"), and how many you could make with everything mailed to one character. Your other characters come from AltGlance (only those on this character's realm and faction); without AltGlance it shows you alone.
