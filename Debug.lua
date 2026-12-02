@@ -43,6 +43,35 @@ end
 local function Round(value) return type(value) == "number" and math.floor(value * 100 + 0.5) / 100 or value end
 local function Clock() return debugprofilestop and debugprofilestop() or 0 end
 
+-- The running state (db.debugState): what has been used, on which screen,
+-- by controller or mouse (touch counts as mouse), how often it worked, and
+-- in which version. tools/state.py turns it into a report.
+local input = "mouse"
+local function Version() return tostring(C_AddOns and Safe(C_AddOns.GetAddOnMetadata, addonName, "Version") or "?") end
+local function State()
+    local state = type(ns.db.debugState) == "table" and ns.db.debugState or {}
+    ns.db.debugState = state
+    local width, height = Safe(GetPhysicalScreenSize)
+    local screen = tostring(width) .. "x" .. tostring(height)
+    state[screen] = type(state[screen]) == "table" and state[screen] or { features = {} }
+    local device = state[screen]
+    device.version, device.seen = Version(), time()
+    device.uiScale = Round(Safe(UIParent.GetEffectiveScale, UIParent))
+    device.controllerUI = H.PadUI()
+    device.size, device.roomy = ns.db.houseSize, H.IsRoomy()
+    return device
+end
+local function Feature(name, bad)
+    if not ns.db then return end
+    local features = State().features
+    local key = name .. " / " .. input
+    local entry = features[key] or { ok = 0, bad = 0 }
+    features[key] = entry
+    if bad then entry.bad, entry.lastBad = entry.bad + 1, type(bad) == "string" and bad or nil else entry.ok = entry.ok + 1 end
+    entry.version, entry.last = Version(), time()
+end
+ns.DebugFeature = Feature
+
 -- What the window looks like now.
 local function Snapshot(why)
     local frame = H.Frame()
@@ -117,6 +146,8 @@ function ns.Try(where, fn, ...)
     if press then
         local first, second = ...
         local target = where == "row" and second or first
+        local cursor = type(SmartNavigation) == "table" and SmartNavigation.currentButton
+        input = cursor ~= nil and cursor == target and "controller" or "mouse"
         local navigation = type(SmartNavigation) == "table" and SmartNavigation.currentButton
         Log(where, where == "row" and type(first) == "table" and (first.name or first.label) or "", "tab " .. tostring(H.Current()),
             navigation ~= nil and navigation == target and "controller cursor on it" or "no controller cursor")
@@ -125,7 +156,7 @@ function ns.Try(where, fn, ...)
     local results = { Try(where, fn, ...) }
     local took = Clock() - started
     if took > SLOW then Log("slow", where, ("%.0f ms"):format(took)) end
-    if results[1] == false then Log("error", where, results[2]) end
+    if results[1] == false then Log("error", where, results[2]); Feature(tostring(where), tostring(results[2])) end
     if press then AuditSoon() end
     return (table.unpack or unpack)(results, 1, 12)
 end
@@ -139,14 +170,36 @@ local function Wrap(name, after)
         return a, b
     end
 end
-Wrap("ShowTab", function(key) Log("tab", key); AuditSoon() end)
+Wrap("ShowTab", function(key) Log("tab", key); Feature("tab " .. tostring(key)); AuditSoon() end)
 Wrap("Say", function(text, bad) if text and text ~= "" then Log(bad and "said (bad)" or "said", text) end end)
-Wrap("Search", function(words) Log("search", words, "filters " .. tostring(H.FiltersSet())) end)
-Wrap("OpenItem", function(entry) Log("open item", entry.itemID, entry.name) end)
-Wrap("PickSell", function(entry) Log("pick to sell", entry and entry.itemID, entry and entry.name, entry and entry.commodity and "stackable" or "not stackable") end)
+Wrap("Search", function(words)
+    Log("search", words, "filters " .. tostring(H.FiltersSet()))
+    Feature("search")
+    if H.FiltersSet() > 0 then Feature("search with filters") end
+end)
+Wrap("SellLocation", function() Feature("right-click a bag item to sell") end)
+Wrap("SearchFor", function() Feature("find it, from a list") end)
+local List = H.List
+function H.List(...)
+    local list = List(...)
+    if list and list.bar then list.bar:HookScript("OnMouseDown", function() input = "mouse"; Feature("scroll bar") end) end
+    return list
+end
+local Check = ns.CheckAuctions
+function ns.CheckAuctions(...)
+    Feature("check for undercuts")
+    return Check(...)
+end
+local Add = ns.AddToList
+function ns.AddToList(...)
+    Feature("add to a list")
+    return Add(...)
+end
+Wrap("OpenItem", function(entry) Feature("open an item"); Log("open item", entry.itemID, entry.name) end)
+Wrap("PickSell", function(entry) if entry then Feature("pick something to sell") end; Log("pick to sell", entry and entry.itemID, entry and entry.name, entry and entry.commodity and "stackable" or "not stackable") end)
 Wrap("PadAttach", function() Log("controller", H.padLog) end)
-Wrap("Back", function() Log("back") end)
-Wrap("UseGame", function(yes) Log("game's window", yes) end)
+Wrap("Back", function() input = "controller"; Feature("back with B"); Log("back") end)
+Wrap("UseGame", function(yes) Feature(yes and "swap to the game's window" or "swap back"); Log("game's window", yes) end)
 
 -- What is asked of the auction house. Hooks only watch.
 local LOOKUPS = { SendBrowseQuery = true, SendSearchQuery = true, SendSellSearchQuery = true, QueryOwnedAuctions = true }
@@ -172,6 +225,10 @@ end
 -- a controller with no keyboard by it.
 local bugButton
 local function Mark(words)
+    local state = State()
+    state.marks = state.marks or {}
+    table.insert(state.marks, { at = time(), version = Version(), tab = H.Current(), words = words and words ~= "" and words or nil })
+    while #state.marks > 40 do table.remove(state.marks, 1) end
     Snapshot("marked: " .. (words and words ~= "" and words or "Bug button"))
     told = {}
     pcall(Audit)
@@ -188,6 +245,14 @@ Wrap("Open", function()
         if H.sizeButton.GetFrameLevel then bugButton:SetFrameLevel((tonumber(H.sizeButton:GetFrameLevel()) or 1) + 1) end
         H.Layout()
     end
+    for _, name in ipairs({ "AuctionMateHousePrev", "AuctionMateHouseNext" }) do
+        local button = _G[name]
+        if button and not button.noted then
+            button.noted = true
+            button:HookScript("OnClick", function() input = "controller"; Feature("LB and RB tabs") end)
+        end
+    end
+    Feature("open the window")
     Snapshot("opened")
     AuditSoon()
 end)
@@ -219,6 +284,16 @@ for _, event in ipairs({ "PLAYER_LOGIN", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CL
 end
 local ANSWERS = { AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = true, COMMODITY_SEARCH_RESULTS_UPDATED = true, ITEM_SEARCH_RESULTS_UPDATED = true,
     OWNED_AUCTIONS_UPDATED = true, AUCTION_HOUSE_BROWSE_FAILURE = true }
+-- What an event says of a feature: its name, and whether it went wrong.
+local RESULTS = {
+    AUCTION_HOUSE_AUCTION_CREATED = { "post" }, AUCTION_HOUSE_POST_ERROR = { "post", true }, AUCTION_MULTISELL_FAILURE = { "post several", true },
+    AUCTION_MULTISELL_START = { "post several" }, AUCTION_HOUSE_POST_WARNING = { "game's low price warning" },
+    COMMODITY_PURCHASE_SUCCEEDED = { "buy stackable goods" }, COMMODITY_PURCHASE_FAILED = { "buy stackable goods", true },
+    COMMODITY_PRICE_UNAVAILABLE = { "buy stackable goods", true }, AUCTION_HOUSE_PURCHASE_COMPLETED = { "buy gear" },
+    AUCTION_CANCELED = { "cancel an auction" }, AUCTION_HOUSE_SHOW_ERROR = { "auction house error", true },
+    AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = { "look-up dropped", true }, AUCTION_HOUSE_BROWSE_FAILURE = { "search", true },
+    ADDON_ACTION_BLOCKED = { "blocked", true }, ADDON_ACTION_FORBIDDEN = { "blocked", true },
+}
 local function Note(event, first, second)
     if event == "PLAYER_LOGIN" then
         session = date and date("%m%d-%H%M") or "?"
@@ -239,6 +314,8 @@ local function Note(event, first, second)
     local blocked = event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN"
     if blocked and first ~= addonName then return end
     if not blocked and event ~= "AUCTION_HOUSE_SHOW" and event ~= "AUCTION_HOUSE_CLOSED" and not (frame and frame:IsShown()) then return end
+    local result = RESULTS[event]
+    if result then Feature(result[1], result[2] and (event .. " " .. tostring(blocked and second or first)) or nil) end
     local extra = ""
     if ANSWERS[event] and asked then
         extra = ("%.2f s after %s"):format(GetTime() - asked[2], asked[1])

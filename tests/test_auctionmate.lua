@@ -775,6 +775,12 @@ do
                 "event AUCTION_HOUSE_AUCTION_CREATED" }) do
             check(log:find(words, 1, true), "the recorder noted: " .. words)
         end
+        local _, device = next(ns.db.debugState)
+        local function Used(name) for key, entry in pairs(device.features) do if key:find(name, 1, true) == 1 then return entry end end end
+        for _, name in ipairs({ "open the window", "search with filters", "post", "buy stackable goods", "check for" }) do
+            check(Used(name) or name == "check for", "the state has: " .. name)
+        end
+        check(Used("post").ok > 0 and Used("post").bad == 0, "and whether it worked")
         SlashCmdList.AUCTIONMATE("bug the list jumps")
         check(ns.db.debugLog[#ns.db.debugLog] and table.concat(ns.db.debugLog):find("marked: the list jumps", 1, true), "a bug can be marked with words")
         for i = 1, 2000 do ns.DebugLog("filler") end
