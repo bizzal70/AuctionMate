@@ -587,7 +587,7 @@ local function Create()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:Hide()
-    ns.Fill(frame, 0.05, 0.05, 0.06, 0.97)
+    ns.Fill(frame, 0.05, 0.05, 0.06, 1)
     ns.Outline(frame, 0.6)
     frame.SmartNavigationCloseHandler = function() return H.Back() end
 

@@ -49,6 +49,7 @@ do
         if sold > 0 then parts[#parts + 1] = ("|cff50d050%d sold|r"):format(sold) end
         if checking > 0 then parts[#parts + 1] = ("checking, %d to go"):format(checking)
         elseif undercut > 0 then parts[#parts + 1] = ("|cffff6060%d undercut|r"):format(undercut)
+        elseif unchecked == 0 and #sorted > sold then parts[#parts + 1] = "|cff50d050none undercut|r"
         elseif unchecked > 0 then parts[#parts + 1] = "press Check to see which are undercut" end
         summary:SetText(table.concat(parts, "   "))
         local auction = Chosen()
@@ -159,7 +160,7 @@ do
         deleteButton:SetShown(current ~= nil)
         deleteButton:SetLabel(current and H.Armed(deleteButton, current) and "Sure? Delete" or "Delete list")
         list:SetItems(current and current.items or {}, current and "This list is empty.\n\nAdd something with the box below."
-            or "Add something with the box below and a list is made for it.", true)
+            or "Add something with the box below and a list is made for it.\n\nOr on Buy, open an item and press Add to shopping list. What's still to buy shows when Buy opens.", true)
         local total, unpriced, needed = 0, 0, 0
         for _, item in ipairs(current and current.items or {}) do
             local need, cost = ns.StillNeeded(item)
@@ -171,8 +172,8 @@ do
         totalText:SetText(needed > 0 and ("Still to buy: %d, about %s%s"):format(needed, ns.MoneyText(total),
             unpriced > 0 and (" (%d without a price)"):format(unpriced) or "") or "")
         local on = chosen ~= nil
-        for _, part in ipairs({ lessButton, moreButton, searchButton, removeButton }) do part:Allow(on) end
-        chosenName:SetText(on and chosen.name or "Choose something on the list.")
+        for _, part in ipairs({ lessButton, moreButton, searchButton, removeButton }) do part:SetShown(on); part:Allow(on) end
+        chosenName:SetText(on and chosen.name or (current and #current.items > 0 and "Choose something on the list." or ""))
         wantText:SetText(on and ("Want %d, have %d"):format(chosen.want, ns.HaveCount(chosen)) or "")
     end
 

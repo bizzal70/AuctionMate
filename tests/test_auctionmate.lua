@@ -663,6 +663,9 @@ do
     check(has[2] and not has[6] and has[7] and sent.minLevel == 17 and sent.maxLevel == 22, "and the search uses them")
     Click(Button("Clear filters"))
     check(H.FiltersSet() == 0, "Clear puts them back")
+    ns.db.history[ns.RealmKey()][515151] = { { math.floor(time() / 86400) - 1, 100 }, { math.floor(time() / 86400), 100 } }
+    check(ns.AgainstUsual(515151, 50) == "50% under", "several days of prices: says how it compares")
+    check(ns.AgainstUsual(515151, 50, { itemID = 515151, itemSuffix = 9 }) == nil, "but not for an ending that shares its price with others")
     check(ns.AgainstUsual(424242, 5) == nil, "no usual price, nothing said about it")
     check(H.Search("linen"), "a search goes out")
     check(Last("SendBrowseQuery")[2].searchString == "linen", "for the words typed")

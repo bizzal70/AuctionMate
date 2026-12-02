@@ -18,7 +18,7 @@ local entry                  -- what is being sold: an item from Sellable()
 local quantity, price = 1, nil
 local typed = false          -- the price was changed by hand: leave it be
 local lowest, lowestOwn      -- its lowest listing, when known
-local waiting = false
+local waiting, asked = nil, 0  -- when the look-up went out (nil: none), and how many tries
 local pending                -- waiting for the game's "sure?" answer: what to confirm
 local posted                 -- { name, quantity, price, at } until the game says it's up
 local dirty = false
@@ -131,8 +131,8 @@ end
 
 local function Query()
     local itemKey = Call(C_AuctionHouse.GetItemKeyFromItem, entry.location)
-    if type(itemKey) ~= "table" then waiting = false; return end
-    waiting = true
+    if type(itemKey) ~= "table" then waiting = nil; return end
+    waiting = GetTime()
     local info = H.KeyInfo(itemKey)
     if info and info.isEquipment and C_AuctionHouse.SendSellSearchQuery then
         -- Gear: everything of that name, whatever its suffix.
@@ -146,6 +146,7 @@ function H.PickSell(chosen)
     entry, typed, lowest, lowestOwn, pending = chosen, false, nil, nil, nil
     H.Disarm()
     price = nil
+    waiting, asked = nil, 0
     if entry then
         quantity = entry.commodity and math.min(entry.count, Most()) or 1
         qtyBox:SetText(tostring(quantity))
@@ -213,6 +214,7 @@ function H.RefreshSell()
     local suggestion = ns.PostPrice(lowest, lowestOwn)
     priceButtons.suggest:Allow(suggestion ~= nil)
     priceButtons.usual:Allow(usual ~= nil)
+    priceButtons.usual:SetLabel((days and days >= 2 or not usual) and "Usual" or "Last seen")
     if price then
         local total, deposit = price * quantity, Deposit()
         sums:SetText(("You get %s when sold   (deposit %s)"):format(ns.MoneyText(total * 0.95), ns.MoneyText(deposit)))
@@ -318,7 +320,7 @@ end
 
 local function Answer(itemID, itemKey)
     if not (entry and entry.itemID == itemID) then return end
-    waiting = false
+    waiting = nil
     lowest, lowestOwn = ns.ReadLowest(itemID, itemKey)
     if lowest and not lowestOwn then ns.NotePrice(itemID, lowest) end
     competition:SetItems(ReadCompetition(itemID, itemKey), "Nobody else is selling this right now.")
@@ -340,7 +342,7 @@ function view.build(_, parent)
         icon = true, nameTitle = "In your bags",
         columns = {
             { key = "count", title = "Have", width = 46 },
-            { key = "worth", title = "Usual, each", width = 110 },
+            { key = "worth", title = "Last price, each", width = 110 },
         },
         fill = function(row, candidate)
             row.icon:SetTexture(candidate.icon)
@@ -507,6 +509,17 @@ end
 function view.hide() entry, posted, pending = nil, nil, nil end
 function view.tick()
     if dirty and not posted then H.RefreshBags() end
+    -- The game drops a look-up now and then (too many at once): ask again.
+    if waiting and entry and GetTime() - waiting > 4 then
+        asked = asked + 1
+        if asked <= 3 then
+            Query()
+        else
+            waiting = nil
+            competition:SetItems({}, "The auction house isn't answering for this one. Choose it again to retry.")
+            H.RefreshSell()
+        end
+    end
     if posted and GetTime() - posted.at > 8 then
         posted = nil
         H.Say("The auction house didn't answer. Check My auctions before posting it again.", true)

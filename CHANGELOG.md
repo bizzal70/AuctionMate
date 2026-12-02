@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.0.0-test3
+
+- An open item on Buy has **Add to shopping list**.
+- "Against usual" leaves out items with endings ("of the Falcon"): every ending shares one price, so it read "567% over".
+- Sell asks again when the game drops a price look-up, and says "Last price" or "Last seen" when only one price backs it up.
+- My auctions says "none undercut" after a check finds none. The window is solid, so names behind it don't show through.
+
 ## 1.0.0-test2
 
 - **Buy opens on a starting list:** what's still to buy on your shopping lists, and what you looked at lately. Back (or B) returns to it from a search.

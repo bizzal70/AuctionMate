@@ -364,7 +364,10 @@ local function SetQuantity(value)
 end
 
 -- "12% under usual", and its colour.
-function ns.AgainstUsual(itemID, price)
+function ns.AgainstUsual(itemID, price, itemKey)
+    -- "of the Falcon" and the like share one item ID, and one price, with
+    -- every other ending.
+    if type(itemKey) == "table" and (tonumber(itemKey.itemSuffix) or 0) ~= 0 then return nil end
     -- "Usual" takes several days of prices; one read says nothing.
     local usual, _, days = ns.UsualPrice(itemID)
     if not (days and days >= 2) then return nil end
@@ -555,7 +558,7 @@ function view.build(_, parent)
             end
             row.have:SetText(entry.have > 0 and tostring(entry.have) or "")
             row.price:SetText(entry.price > 0 and ns.MoneyText(entry.price) or "bids only")
-            local text, r, g, b = ns.AgainstUsual(entry.itemID, entry.price)
+            local text, r, g, b = ns.AgainstUsual(entry.itemID, entry.price, entry.itemKey)
             row.against:SetText(text or "")
             if text then row.against:SetTextColor(r, g, b) end
         end,
@@ -673,7 +676,7 @@ function view.build(_, parent)
         fill = function(row, entry)
             row.name:SetText(entry.price and ns.MoneyText(entry.price) or ("bid " .. ns.MoneyText(entry.bid or 0)))
             row.count:SetText(tostring(entry.quantity))
-            local text, r, g, b = ns.AgainstUsual(item and item.itemID, entry.price)
+            local text, r, g, b = ns.AgainstUsual(item and item.itemID, entry.price, item and item.itemKey)
             row.against:SetText(text or "")
             if text then row.against:SetTextColor(r, g, b) end
             local who = entry.seller or ""
@@ -732,6 +735,11 @@ function view.build(_, parent)
         if item then item.waiting = true; CancelQuote(); QueryItem(); H.RefreshItem() end
     end)
 
+    view.add = H.Button(buyPanel, "Add to shopping list", 200, function()
+        if not item then return end
+        local added, list = ns.AddToList(nil, item.itemID, item.name, item.commodity and quantity or 1)
+        H.Say(("%s is on %s (%d wanted)."):format(added.name, list.name, added.want))
+    end)
     H.OnLayout(function(M)
         local top = -(M.button + 8)
         results.frame:SetPoint("TOPLEFT", 200, top)
@@ -756,6 +764,7 @@ function view.build(_, parent)
         y = y - M.button - 20
         bidButton:SetPoint("TOP", buyPanel, "TOP", 0, y)
         view.again:SetPoint("BOTTOM", buyPanel, "BOTTOM", 0, 12)
+        view.add:SetPoint("BOTTOM", view.again, "TOP", 0, 8)
     end)
     H.RefreshKinds()
     H.ShowResults()
