@@ -248,6 +248,7 @@ Wrap("Open", function()
         if H.sizeButton.GetFrameLevel then bugButton:SetFrameLevel((tonumber(H.sizeButton:GetFrameLevel()) or 1) + 1) end
         saveButton = H.Button(H.Frame(), "Save", 50, function() ReloadUI() end)
         saveButton:SetPoint("RIGHT", bugButton, "LEFT", -6, 0)
+        H.bugButton, H.saveButton = bugButton, saveButton
         saveButton:SetFrameLevel((tonumber(H.sizeButton:GetFrameLevel()) or 1) + 1)
         H.Layout()
     end
@@ -498,7 +499,11 @@ local function Overlaps()
                 local name = Safe(other.GetName, other)
                 local wide, high = (oright - ol) * s, (ot - ob) * s
                 -- Full-screen holders overlap everything and mean nothing.
-                if name and wide < 1500 * s and wide > 8 and high > 8 and ol * s < r and oright * s > l and ob * s < t and ot * s > b then
+                -- Nor do windows under this one, or the game's own cursor and tips.
+                local strata = Safe(other.GetFrameStrata, other)
+                local under = strata == "BACKGROUND" or strata == "LOW" or strata == "MEDIUM" or strata == "TOOLTIP"
+                    or name == "PrivateRaidBossEmoteFrameAnchor"
+                if name and not under and wide < 1500 * s and wide > 8 and high > 8 and ol * s < r and oright * s > l and ob * s < t and ot * s > b then
                     Tell("overlaps", name, "strata " .. tostring(Safe(other.GetFrameStrata, other)) .. (" %dx%d"):format(wide, high))
                 end
             end

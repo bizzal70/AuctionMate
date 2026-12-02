@@ -428,6 +428,16 @@ local function PadKeys(on)
     end
 end
 
+-- The game's cursor only looks 45 degrees either side of the way pressed, so
+-- from a corner the list beside and below is out of sight and Down does
+-- nothing. These buttons look almost all the way round, and the nearest wins.
+function H.PadWide(...)
+    if not (SmartNavigation_SetDirectionBufferThreshold and type(SMART_NAV_INPUT_DIRECTION) == "table") then return end
+    for i = 1, select("#", ...) do
+        pcall(SmartNavigation_SetDirectionBufferThreshold, select(i, ...), SMART_NAV_INPUT_DIRECTION.DOWN, 86)
+    end
+end
+
 -- Hands the controller from the game's (invisible) window to this one.
 function H.PadAttach()
     if not (frame and frame:IsShown()) or (InCombatLockdown and InCombatLockdown()) then return end
@@ -441,6 +451,11 @@ function H.PadAttach()
     end)
     registered = ok
     H.padLog = ok and "registered" or ("failed: " .. tostring(err))
+    for _, key in ipairs(TABS) do H.PadWide(tabButtons[key.key]) end
+    H.PadWide(H.sizeButton, H.gameButton, H.closeButton, H.bugButton, H.saveButton)
+    -- The tab was opened before there was a cursor to place.
+    local view = views[H.tab]
+    H.PadRefresh(view and view.target and view.target())
     if manager.FocusFrame and manager.focusedFrame ~= frame and not ok then H.padLog = H.padLog .. "; not focused" end
 end
 
@@ -529,6 +544,7 @@ function H.Current() return frame and frame:IsShown() and H.tab or nil end
 
 function H.ShowTab(key)
     if not views[key] then key = "buy" end
+    if H.tab and H.tab ~= key then H.Say("") end
     local leaving = H.tab and H.tab ~= key and views[H.tab]
     if leaving and leaving.leave then ns.Try("leave", leaving.leave) end
     H.tab = key
@@ -629,6 +645,7 @@ local function Create()
         H.PadRefresh()
     end)
     sizeButton:SetPoint("RIGHT", game, "LEFT", -6, 0)
+    H.gameButton, H.closeButton = game, close
     H.sizeButton = sizeButton
     sizeButton:SetScript("OnEnter", function(self) H.Tip(self, function(tip)
         tip:SetText("How big rows and buttons are")

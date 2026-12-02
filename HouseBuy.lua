@@ -525,6 +525,7 @@ function view.build(_, parent)
         H.PadRefresh(filterPanel:IsShown() and filterPanel.first or filterButton)
     end)
     filterButton:SetPoint("LEFT", sortButton, "RIGHT", 6, 0)
+    H.PadWide(sortButton, filterButton)
 
     kinds = H.List(parent, {
         columns = {}, noHead = true,

@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.0.0-test8
+
+- Controller: the cursor starts in the list on opening, and Down from the top buttons and from Check for undercuts reaches the list. Before, the game's cursor found nothing there and stayed on the top row.
+- What a search found no longer stays at the bottom of the other tabs.
+- Sell: more room for item names.
+- The recorder skips windows that are underneath this one.
+
 ## 1.0.0-test7
 
 - The recorder notes everything by itself: every call with what went in and came out, what the window says, taps and slides and what was under them, the controller cursor, typing, what the auction house answered, stutters, other windows in the way, and a screenshot of each screen once per version and device.

@@ -68,6 +68,7 @@ do
         summary:SetPoint("LEFT", parent, "TOPLEFT", 4, -14)
         checkButton = H.Button(parent, "Check for undercuts", 170, function() ns.CheckAuctions(); H.RefreshMine() end, "go")
         checkButton:SetPoint("TOPRIGHT", 0, 0)
+        H.PadWide(checkButton)
         list = H.List(parent, {
             icon = true, nameTitle = "Item",
             columns = {
