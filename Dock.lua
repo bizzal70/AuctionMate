@@ -153,7 +153,7 @@ end
 events:SetScript("OnEvent", function(_, event)
     if not ns.db then return end
     if event == "AUCTION_HOUSE_SHOW" then
-        if ns.Active() and ns.db.amShown ~= false then ns.ShowAuctionTab(ns.db.amTab or "lists") end
+        if ns.Active() and ns.db.amShown ~= false and not (ns.H and ns.H.Wanted()) then ns.ShowAuctionTab(ns.db.amTab or "lists") end
     else
         ns.CloseAuctionWindow(false)
     end

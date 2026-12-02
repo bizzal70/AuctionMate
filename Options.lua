@@ -80,9 +80,13 @@ Row(panel, -230, function() return "Read the whole auction house when it opens (
     function() return ns.db.scan end,
     function() ns.db.scan = not ns.db.scan end)
 
+Row(panel, -260, function() return "AuctionMate's own auction house window, in place of the game's" end,
+    function() return ns.db.house ~= false end,
+    function() ns.db.house = ns.db.house == false end)
+
 local openLists = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 openLists:SetSize(200, 24)
-openLists:SetPoint("TOPLEFT", 16, -266)
+openLists:SetPoint("TOPLEFT", 16, -296)
 openLists:SetText("Open shopping lists")
 openLists:SetScript("OnClick", function()
     if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end

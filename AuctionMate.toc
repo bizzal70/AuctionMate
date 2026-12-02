@@ -2,7 +2,7 @@
 ## Title: AuctionMate
 ## Notes: Suggests a price for what you sell at the auction house, just under the lowest listing, warns before you post far below the usual price, shows crafting cost and profit, keeps shopping lists, and says which of your auctions are undercut. Type /auctionmate.
 ## Author: bizzal70
-## Version: 0.11.0
+## Version: 1.0.0-test1
 ## SavedVariables: AuctionMateDB
 ## X-Curse-Project-ID: 1838071
 ## IconTexture: Interface\Icons\INV_Misc_Coin_04
@@ -16,4 +16,8 @@ Craft.lua
 Shopping.lua
 Mine.lua
 Dock.lua
+House.lua
+HouseBuy.lua
+HouseSell.lua
+HouseMine.lua
 Options.lua

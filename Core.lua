@@ -23,6 +23,10 @@ local DEFAULTS = {
     -- Read the whole auction house when it opens, when JunkMate isn't
     -- installed to do it (Prices.lua).
     scan = true,
+    -- AuctionMate's own auction house window (House.lua), in place of the
+    -- game's; its size: "auto", "compact" or "roomy".
+    house = true,
+    houseSize = "auto",
 }
 local KEEP_DAYS = 14
 ns.ISSUES = "github.com/bizzal70/AuctionMate/issues"
@@ -356,10 +360,16 @@ SlashCmdList.AUCTIONMATE = function(message)
             ns.ReadNow()
         end
     elseif command == "mine" or command == "check" then
-        ns.ShowMine(true)
+        if ns.H.Current() then ns.H.ShowTab("mine") else ns.ShowMine(true) end
         ns.CheckAuctions()
+    elseif command == "window" then
+        ns.db.house = ns.db.house == false
+        ns.Print(ns.db.house and "AuctionMate's own auction house window is on." or "The game's auction house window is back, with AuctionMate's panels beside it.")
+        if ns.AuctionOpen() then
+            if ns.db.house then ns.H.UseGame(false) else ns.H.UseGame(true) end
+        end
     elseif command == "lists" or command == "list" or command == "shop" then
-        ns.ShowShopping()
+        if ns.H.Current() then ns.H.ShowTab("lists") else ns.ShowShopping() end
     elseif command == "debug" then
         local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "?"
         local items = 0
@@ -371,6 +381,10 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print(("craft panel %s; profession API %s; full read %s."):format(ns.db.craft and "on" or "off",
             (C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic) and "modern" or (GetTradeSkillSelectionIndex and "classic" or "none"),
             ns.JunkMateLoaded() and "left to JunkMate" or (ns.db.scan and "on" or "off")))
+        ns.Print(ns.H.Info())
+        for _, entry in ipairs(type(ns.db.blocked) == "table" and ns.db.blocked or {}) do
+            ns.Print("blocked: " .. table.concat({ tostring(entry[1]), tostring(entry[2]), tostring(entry[3]), tostring(entry[4]) }, ", "))
+        end
     else
         ns.Print("/auctionmate - settings")
         ns.Print("/auctionmate on, off - all of AuctionMate: pricing, shopping lists, your auctions, crafting costs")
@@ -378,6 +392,7 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print("/auctionmate warn - the warning about prices far below the usual, on or off")
         ns.Print("/auctionmate craft - cost and profit beside the profession window, on or off")
         ns.Print("/auctionmate check - your auctions, and which are undercut (at the auction house)")
+        ns.Print("/auctionmate window - AuctionMate's own auction house window, or the game's")
         ns.Print("/auctionmate lists - your shopping lists (they also open with the auction house)")
         ns.Print("/auctionmate scan - read the open auction house's prices now (once every 15 minutes)")
         ns.Print("/auctionmate scan auto - read it every time it opens, on or off")

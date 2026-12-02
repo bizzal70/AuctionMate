@@ -1,5 +1,14 @@
 # AuctionMate
 
+## 1.0.0-test1
+
+A test version, not on CurseForge.
+
+- **AuctionMate's own auction house window,** in place of the game's and of the panels beside it: Buy, Sell, My auctions and Shopping lists, one tab each.
+- **For a controller, a touchscreen, or a keyboard and mouse.** Rows and buttons are large with a controller and small without (or pick with the Size button); lists scroll by wheel, finger or stick.
+- **The price is filled in again** on the Sell tab: it's AuctionMate's own box, so nothing of the game's is touched.
+- "Game's window" swaps to the game's for a visit; `/auctionmate window` turns AuctionMate's off.
+
 ## 0.11.0
 
 - **Suggests the price instead of typing it in.** AuctionMate typing your price into the game's own sell window made the game block its windows afterwards ("AuctionMate has been blocked from an action only available to the Blizzard UI", seen at the profession window). Now it says the price in large letters under the Post button ("Price it at 9s 74c", 1 copper under the lowest listing) and you type it; the line turns green when you have.

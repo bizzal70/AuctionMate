@@ -119,6 +119,14 @@ local function Pump()
     end
 end
 
+function ns.PumpChecks() Pump() end
+function ns.Auctions() return auctions end
+function ns.AskOwned()
+    if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions and ns.AuctionOpen() then
+        pcall(C_AuctionHouse.QueryOwnedAuctions, Sorts())
+    end
+end
+
 function ns.CheckAuctions()
     if not (ns.AuctionOpen() and C_AuctionHouse and C_AuctionHouse.SendSearchQuery) then
         ns.Print("Open the auction house to check your auctions.")
@@ -198,6 +206,7 @@ local function Button(...)
 end
 
 function ns.RefreshMine()
+    if ns.H and ns.H.RefreshMine then ns.Try("HouseMine", ns.H.RefreshMine) end
     if not (panel and panel:IsShown()) then return end
     offset = math.max(0, math.min(offset, #auctions - ROWS))
     local undercut, checking, unchecked = 0, 0, 0
@@ -345,7 +354,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         queue, waitingFor, checkPending = {}, nil, false
     elseif event == "OWNED_AUCTIONS_UPDATED" or event == "AUCTION_CANCELED" then
-        if panel and panel:IsShown() then
+        if (panel and panel:IsShown()) or (ns.H and ns.H.Current() == "mine") then
             ns.ReadOwned()
             if checkPending then ns.QueueUnchecked(); Pump() end
             ns.RefreshMine()

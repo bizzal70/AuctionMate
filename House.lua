@@ -1,0 +1,757 @@
+local _, ns = ...
+
+-- The AuctionMate window (1.0): stands in for the game's auction house
+-- window. This file is the window itself: its frame, tabs, the list and
+-- button pieces the views are built from, its two sizes, the controller,
+-- and swapping with the game's window. The views are HouseBuy.lua,
+-- HouseSell.lua and HouseMine.lua.
+--
+-- The game's window has to stay open underneath: closing it ends the visit.
+-- So it is drawn invisibly small instead, and nothing of it is ever called
+-- or changed from here beyond its scale and see-through-ness (calling into
+-- it would taint it). Buying, posting and cancelling go straight to
+-- C_AuctionHouse, always inside a real press.
+--
+-- Controller: Forever's own navigation moves around any window registered
+-- with its FrameControlsManager (made safe for addons to call). The D-pad
+-- moves, A presses, B goes back, LT and RT go between this window and the
+-- bags, all the game's doing; the window adds LB and RB for its tabs.
+
+local H = {}
+ns.H = H
+
+H.WIDTH = 920
+local COMPACT = { name = "compact", row = 30, button = 26, height = 560, scale = 1 }
+local ROOMY = { name = "roomy", row = 42, button = 36, height = 610, scale = 1.15 }
+H.HEAD, H.FOOT, H.PAD = 42, 30, 10
+H.M = COMPACT
+
+local TABS = {
+    { key = "buy", label = "Buy" }, { key = "sell", label = "Sell" },
+    { key = "mine", label = "My auctions" }, { key = "lists", label = "Shopping lists" },
+}
+local ARM_TIME = 4
+local TINY = 0.001
+
+local frame, footer, hintText, moneyText, sizeButton, backButton
+local views, layouts, buttons, tabButtons = {}, {}, {}, {}
+local useGame = false        -- this visit, the game's window was asked for
+local padSeen = false        -- a controller was used this session
+local concealed, savedScale = false, nil
+
+local function Call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b, c = pcall(fn, ...)
+    if ok then return a, b, c end
+end
+H.Call = Call
+
+----------------------------------------------------------------------------
+-- The pieces
+----------------------------------------------------------------------------
+
+-- A button. style: "go" (green, the main thing to do), "tab", or plain.
+function H.Button(parent, text, width, onClick, style)
+    local button = CreateFrame("Button", nil, parent)
+    button.baseWidth = width
+    button:SetSize(width, H.M.button)
+    button.fill = ns.Fill(button, 0.16, 0.12, 0.08, 1)
+    if style == "go" then button.fill:SetColorTexture(0.12, 0.32, 0.14, 1) end
+    ns.Outline(button, 0.5)
+    -- Strong enough to follow with a controller (the game lights the
+    -- button it is on).
+    local hover = button:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1, 0.82, 0.3, 0.28)
+    button.label = button:CreateFontString(nil, "OVERLAY", style == "go" and "GameFontNormalLarge" or "GameFontHighlight")
+    button.label:SetPoint("CENTER")
+    button:SetScript("OnClick", function() ns.Try("press " .. text, onClick, button) end)
+    function button:SetLabel(value)
+        self.label:SetText(value)
+        local needed = ns.TextWidth(self.label)
+        if needed and not self.fixed then self:SetWidth(math.max(self.baseWidth, math.ceil(needed + 20))) end
+    end
+    function button:Allow(yes)
+        self.allowed = yes and true or false
+        self:SetEnabled(self.allowed)
+        self:SetAlpha(yes and 1 or 0.4)
+    end
+    button:SetLabel(text)
+    button.allowed = true
+    buttons[#buttons + 1] = button
+    return button
+end
+
+function H.Text(parent, font, justify)
+    local label = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
+    label:SetJustifyH(justify or "LEFT")
+    return label
+end
+
+function H.Box(parent, width, numeric, letters)
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(width, H.M.button)
+    box:SetAutoFocus(false)
+    box:SetFontObject("GameFontHighlight")
+    box:SetTextInsets(8, 8, 0, 0)
+    if numeric then box:SetNumeric(true); box:SetJustifyH("RIGHT") end
+    if letters then box:SetMaxLetters(letters) end
+    ns.Fill(box, 0.02, 0.02, 0.03, 1)
+    ns.Outline(box, 0.5)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    if numeric then
+        -- Typing over: a tap selects what's there.
+        box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+        box:SetScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
+    end
+    buttons[#buttons + 1] = box
+    return box
+end
+
+-- A panel with a slightly lighter body.
+function H.Panel(parent)
+    local panel = CreateFrame("Frame", nil, parent)
+    ns.Fill(panel, 0.09, 0.08, 0.08, 0.9)
+    ns.Outline(panel, 0.25)
+    return panel
+end
+
+-- A list. columns = { { key, title, width, justify } } right of the name,
+-- last one rightmost. fill(row, item) sets row.icon / row.name / row[key];
+-- click(item, row), tip(item, row). Mouse wheel, a finger or the mouse
+-- dragging the rows, and the game's controller navigation all scroll it.
+function H.List(parent, options)
+    local list = { items = {}, rows = {}, shown = 0 }
+    local head = options.columns and not options.noHead and 18 or 0
+    local box = H.Panel(parent)
+    list.frame = box
+    local scroll = CreateFrame("ScrollFrame", nil, box)
+    scroll:SetPoint("TOPLEFT", 1, -1 - head)
+    scroll:SetPoint("BOTTOMRIGHT", -7, 1)
+    scroll:EnableMouseWheel(true)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(10, 10)
+    scroll:SetScrollChild(content)
+    list.scroll, list.content = scroll, content
+
+    list.heads = {}
+    local x = -10
+    for index = #(options.columns or {}), 1, -1 do
+        local column = options.columns[index]
+        column.x = x
+        if head > 0 then
+            local title = H.Text(box, "GameFontDisableSmall", column.justify or "RIGHT")
+            title:SetPoint("TOPRIGHT", x - 7, -3)
+            title:SetWidth(column.width)
+            title:SetWordWrap(false)
+            title:SetText(column.title or "")
+            list.heads[column.key] = title
+        end
+        x = x - column.width - 8
+    end
+    list.nameRight = x
+    if head > 0 and options.nameTitle then
+        local title = H.Text(box, "GameFontDisableSmall")
+        title:SetPoint("TOPLEFT", 8, -3)
+        title:SetText(options.nameTitle)
+    end
+
+    local thumb = box:CreateTexture(nil, "OVERLAY")
+    thumb:SetColorTexture(0.85, 0.63, 0.40, 0.55)
+    thumb:SetWidth(5)
+    list.empty = H.Text(box, "GameFontHighlight", "CENTER")
+    list.empty:SetPoint("TOPLEFT", 24, -44)
+    list.empty:SetPoint("TOPRIGHT", -24, -44)
+    list.empty:SetTextColor(0.7, 0.7, 0.7)
+
+    local function Range()
+        return math.max(0, (tonumber(list.total) or 0) - (tonumber(scroll:GetHeight()) or 0))
+    end
+    local function PlaceThumb()
+        local range, view = Range(), tonumber(scroll:GetHeight()) or 1
+        thumb:SetShown(range > 0)
+        if range > 0 then
+            local size = math.max(24, view * view / (view + range))
+            local at = (tonumber(list.at) or 0) / range * (view - size)
+            thumb:SetHeight(size)
+            thumb:ClearAllPoints()
+            thumb:SetPoint("TOPRIGHT", box, "TOPRIGHT", -1, -1 - head - at)
+        end
+    end
+    function list:ScrollTo(offset)
+        self.at = math.max(0, math.min(Range(), offset or 0))
+        scroll:SetVerticalScroll(self.at)
+        PlaceThumb()
+    end
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        list:ScrollTo((list.at or 0) - delta * H.M.row * 2)
+    end)
+    -- The game's controller navigation scrolls by itself: keep up with it.
+    scroll:SetScript("OnVerticalScroll", function(_, offset)
+        if type(offset) == "number" then list.at = offset; PlaceThumb() end
+    end)
+    scroll:SetScript("OnSizeChanged", function() list:Refresh() end)
+
+    local dragFrom, dragAt
+    local drag = CreateFrame("Frame", nil, box)
+    drag:Hide()
+    drag:SetScript("OnUpdate", function(self)
+        if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then self:Hide(); return end
+        local _, y = GetCursorPosition()
+        local scale = scroll:GetEffectiveScale() or 1
+        list:ScrollTo(dragAt + (y - dragFrom) / scale)
+    end)
+    local function StartDrag()
+        local _, y = GetCursorPosition()
+        dragFrom, dragAt = y, list.at or 0
+        drag:Show()
+    end
+    local function StopDrag() drag:Hide() end
+
+    local function MakeRow(index)
+        local row = CreateFrame("Button", nil, content)
+        row.stripe = ns.Fill(row, 1, 1, 1, index % 2 == 0 and 0.035 or 0)
+        row.chosen = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+        row.chosen:SetAllPoints()
+        row.chosen:SetColorTexture(0.85, 0.63, 0.40, 0.25)
+        local hover = row:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAllPoints()
+        hover:SetColorTexture(1, 0.82, 0.3, 0.20)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetPoint("LEFT", 5, 0)
+        row.name = H.Text(row, "GameFontHighlight")
+        row.name:SetWordWrap(false)
+        row.name:SetPoint("LEFT", options.icon and 10 or 8, 0)
+        row.name:SetPoint("RIGHT", row, "RIGHT", list.nameRight, 0)
+        for _, column in ipairs(options.columns or {}) do
+            local text = H.Text(row, column.font or "GameFontHighlight", column.justify or "RIGHT")
+            text:SetPoint("RIGHT", column.x, 0)
+            text:SetWidth(column.width)
+            text:SetWordWrap(false)
+            row[column.key] = text
+        end
+        row:RegisterForDrag("LeftButton")
+        row:SetScript("OnDragStart", StartDrag)
+        row:SetScript("OnDragStop", StopDrag)
+        row:SetScript("OnClick", function(self)
+            if self.more then list.shown = list.shown + 60; list:Refresh(); H.PadRefresh()
+            elseif self.item and options.click then ns.Try("row", options.click, self.item, self) end
+        end)
+        row:SetScript("OnEnter", function(self)
+            if self.item and options.tip then ns.Try("tip", options.tip, self.item, self) end
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        list.rows[index] = row
+        return row
+    end
+
+    function list:Refresh()
+        local height, width = H.M.row, math.max(10, (tonumber(scroll:GetWidth()) or 10))
+        local count = math.min(#self.items, math.max(60, self.shown))
+        local more = #self.items > count
+        local rows = count + (more and 1 or 0)
+        for index = 1, math.max(rows, #self.rows) do
+            local row = self.rows[index]
+            if index <= rows then
+                row = row or MakeRow(index)
+                row:SetSize(width, height)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -(index - 1) * height)
+                row.icon:SetSize(height - 8, height - 8)
+                row.name:ClearAllPoints()
+                row.name:SetPoint("LEFT", options.icon and height or 8, 0)
+                row.name:SetPoint("RIGHT", row, "RIGHT", self.nameRight, 0)
+                row.more = index > count
+                row.item = not row.more and self.items[index] or nil
+                row.icon:SetShown((options.icon and not row.more) and true or false)
+                for _, column in ipairs(options.columns or {}) do row[column.key]:SetText("") end
+                if row.more then
+                    row.name:SetText(("Show more (%d)"):format(#self.items - count))
+                    row.name:SetTextColor(1, 0.82, 0.3)
+                    row.chosen:Hide()
+                else
+                    row.name:SetTextColor(1, 1, 1)
+                    row.icon:SetDesaturated(false)
+                    options.fill(row, row.item)
+                    row.chosen:SetShown((options.chosen and options.chosen(row.item)) and true or false)
+                end
+                row:Show()
+            elseif row then
+                row:Hide()
+                row.item = nil
+            end
+        end
+        self.total = rows * height
+        content:SetSize(width, math.max(1, self.total))
+        self:ScrollTo(self.at)
+    end
+    function list:SetItems(items, message, keep)
+        self.items = items
+        if not keep then self.at, self.shown = 0, 0 end
+        self.empty:SetText(message or "")
+        self.empty:SetShown(#items == 0)
+        self:Refresh()
+    end
+    layouts[#layouts + 1] = function() list:Refresh() end
+    return list
+end
+
+-- Two presses: the first says what a second will do, for a few seconds.
+-- Returns true when this is the second press on the same thing.
+local armed
+function H.Armed(button, thing)
+    return armed and armed.button == button and armed.thing == thing and GetTime() - armed.at <= ARM_TIME or false
+end
+function H.Arm(button, thing, label, refresh)
+    if H.Armed(button, thing) then armed = nil; return true end
+    armed = { button = button, thing = thing, at = GetTime() }
+    local mine = armed
+    button:SetLabel(label)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(ARM_TIME + 0.1, function() if armed == mine then armed = nil; ns.Try("refresh", refresh) end end)
+    end
+    return false
+end
+function H.Disarm() armed = nil end
+
+local QUALITY = { [0] = { 0.62, 0.62, 0.62 }, { 1, 1, 1 }, { 0.12, 1, 0 }, { 0, 0.44, 0.87 }, { 0.64, 0.21, 0.93 }, { 1, 0.5, 0 } }
+function H.QualityColor(quality)
+    local color = type(ITEM_QUALITY_COLORS) == "table" and ITEM_QUALITY_COLORS[quality]
+    if type(color) == "table" and color.r then return color.r, color.g, color.b end
+    color = QUALITY[quality] or QUALITY[1]
+    return color[1], color[2], color[3]
+end
+
+-- What to call an item key: name, icon, quality, commodity (stackable).
+function H.KeyInfo(itemKey)
+    local info = Call(C_AuctionHouse.GetItemKeyInfo, itemKey)
+    if type(info) ~= "table" then return nil end
+    return info
+end
+
+function H.Tip(owner, fill)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    pcall(fill, GameTooltip)
+    GameTooltip:Show()
+end
+
+-- The line at the bottom: what just happened, or what went wrong.
+function H.Say(text, bad)
+    if not footer then return end
+    footer:SetText(text or "")
+    footer:SetTextColor(bad and 1 or 0.55, bad and 0.4 or 0.9, bad and 0.35 or 0.55)
+end
+
+----------------------------------------------------------------------------
+-- The controller
+----------------------------------------------------------------------------
+
+function H.PadUI()
+    return InputUtil and InputUtil.IsGamepadUIEnabled and Call(InputUtil.IsGamepadUIEnabled) and true or false
+end
+
+local function Manager()
+    return type(GamepadMode) == "table" and GamepadMode.FrameControlsManager or nil
+end
+
+local padOwner = CreateFrame("Frame")
+local registered = false
+H.padLog = "not tried"
+
+local function PadKeys(on)
+    if not (SetOverrideBindingClick and ClearOverrideBindings) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    ClearOverrideBindings(padOwner)
+    if on then
+        SetOverrideBindingClick(padOwner, true, "PADLSHOULDER", "AuctionMateHousePrev")
+        SetOverrideBindingClick(padOwner, true, "PADRSHOULDER", "AuctionMateHouseNext")
+    end
+end
+
+-- Hands the controller from the game's (invisible) window to this one.
+function H.PadAttach()
+    if not (frame and frame:IsShown()) or (InCombatLockdown and InCombatLockdown()) then return end
+    PadKeys(true)
+    if not H.PadUI() then H.padLog = "keyboard and mouse"; return end
+    local manager = Manager()
+    if not (manager and manager.FrameShown and manager.FrameHidden) then H.padLog = "no manager"; return end
+    local ok, err = pcall(function()
+        if AuctionHouseFrame then manager:FrameHidden(AuctionHouseFrame) end
+        manager:FrameShown(frame)
+    end)
+    registered = ok
+    H.padLog = ok and "registered" or ("failed: " .. tostring(err))
+    if manager.FocusFrame and manager.focusedFrame ~= frame and not ok then H.padLog = H.padLog .. "; not focused" end
+end
+
+function H.PadDetach()
+    PadKeys(false)
+    local manager = Manager()
+    if registered and manager and not (InCombatLockdown and InCombatLockdown()) then
+        pcall(manager.FrameHidden, manager, frame)
+    end
+    registered = false
+end
+
+-- After what's on the window changes: let the game's navigation look again,
+-- and start it on `target` when given.
+function H.PadRefresh(target)
+    if not registered or not SmartNavigation or (InCombatLockdown and InCombatLockdown()) then return end
+    if not (C_Timer and C_Timer.After) then return end
+    C_Timer.After(0, function()
+        if not (registered and frame:IsShown()) then return end
+        pcall(SmartNavigation.RefreshButtonGroups, SmartNavigation, frame)
+        if target and SmartNavigation.SetTargetButtonForFrame and target:IsVisible() then
+            pcall(SmartNavigation.SetTargetButtonForFrame, SmartNavigation, frame, target)
+        end
+    end)
+end
+
+----------------------------------------------------------------------------
+-- The window
+----------------------------------------------------------------------------
+
+local function Roomy()
+    local size = ns.db.houseSize
+    if size == "roomy" then return true elseif size == "compact" then return false end
+    return padSeen or H.PadUI()
+end
+
+local SIZE_LABEL = { auto = "Size: auto", compact = "Size: small", roomy = "Size: large" }
+
+function H.Layout()
+    if not frame then return end
+    local M = Roomy() and ROOMY or COMPACT
+    H.M = M
+    frame:SetSize(H.WIDTH, M.height)
+    local scale = M.scale
+    local ok, w, h = pcall(function() return UIParent:GetWidth(), UIParent:GetHeight() end)
+    if ok and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
+        scale = math.min(scale, w * 0.96 / H.WIDTH, h * 0.94 / M.height)
+    end
+    pcall(frame.SetScale, frame, scale)
+    for _, button in ipairs(buttons) do button:SetHeight(button.tall and M.button + 10 or M.button) end
+    for _, layout in ipairs(layouts) do ns.Try("layout", layout, M) end
+    if sizeButton then sizeButton:SetLabel(SIZE_LABEL[ns.db.houseSize] or SIZE_LABEL.auto) end
+    if hintText then
+        hintText:SetText(H.PadUI() and "LB RB tabs   A choose   B back   LT RT bags" or "")
+    end
+end
+function H.OnLayout(fn) layouts[#layouts + 1] = fn end
+function H.IsRoomy() return H.M == ROOMY end
+
+local function Place()
+    frame:ClearAllPoints()
+    local saved = ns.db.housePoint
+    if type(saved) == "table" and saved[1] then
+        frame:SetPoint(saved[1], UIParent, saved[2], saved[3], saved[4])
+    else
+        frame:SetPoint("CENTER", -60, 10)
+    end
+end
+
+local function RefreshMoney()
+    if moneyText and GetMoney then moneyText:SetText(ns.MoneyText(Call(GetMoney) or 0)) end
+end
+
+function H.AddView(key, build)
+    views[key] = { build = build }
+end
+
+function H.View(key)
+    return views[key]
+end
+
+function H.Current() return frame and frame:IsShown() and H.tab or nil end
+
+function H.ShowTab(key)
+    if not views[key] then key = "buy" end
+    local leaving = H.tab and H.tab ~= key and views[H.tab]
+    if leaving and leaving.leave then ns.Try("leave", leaving.leave) end
+    H.tab = key
+    ns.db.houseTab = key
+    H.Disarm()
+    for _, tab in ipairs(TABS) do
+        local view, on = views[tab.key], tab.key == key
+        if on and not view.frame then
+            view.frame = CreateFrame("Frame", nil, frame)
+            view.frame:SetPoint("TOPLEFT", H.PAD, -H.HEAD - H.PAD)
+            view.frame:SetPoint("BOTTOMRIGHT", -H.PAD, H.FOOT + 4)
+            ns.Try("build " .. key, view.build, view, view.frame)
+            H.Layout()
+        end
+        if view.frame then view.frame:SetShown(on) end
+        tabButtons[tab.key].fill:SetColorTexture(on and 0.42 or 0.14, on and 0.30 or 0.11, on and 0.14 or 0.08, 1)
+        tabButtons[tab.key].label:SetTextColor(on and 1 or 0.75, on and 0.95 or 0.75, on and 0.8 or 0.75)
+    end
+    if views[key].show then ns.Try("show " .. key, views[key].show) end
+    H.PadRefresh(views[key].target and views[key].target())
+end
+
+local function StepTab(by)
+    for index, tab in ipairs(TABS) do
+        if tab.key == H.tab then
+            H.ShowTab(TABS[(index - 1 + by) % #TABS + 1].key)
+            return
+        end
+    end
+end
+H.StepTab = StepTab
+
+-- B, or Back: out of an item, else out of the auction house. Returns true
+-- (the game's navigation asks whether this was dealt with).
+function H.Back()
+    local view = views[H.tab]
+    if view and view.back then
+        local ok, dealt = ns.Try("back", view.back)
+        if ok and dealt then return true end
+    end
+    H.Close()
+    return true
+end
+
+-- Ends the visit to the auctioneer; the game then closes its own window.
+function H.Close()
+    if C_AuctionHouse and C_AuctionHouse.CloseAuctionHouse then pcall(C_AuctionHouse.CloseAuctionHouse) end
+    if frame then frame:Hide() end
+end
+
+local function Create()
+    frame = CreateFrame("Frame", "AuctionMateHouse", UIParent)
+    frame:SetFrameStrata("HIGH")
+    frame:SetToplevel(true)
+    frame:SetClampedToScreen(true)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:Hide()
+    ns.Fill(frame, 0.05, 0.05, 0.06, 0.97)
+    ns.Outline(frame, 0.6)
+    frame.SmartNavigationCloseHandler = function() return H.Back() end
+
+    local header = CreateFrame("Frame", nil, frame)
+    header:SetPoint("TOPLEFT", 1, -1)
+    header:SetPoint("TOPRIGHT", -1, -1)
+    header:SetHeight(H.HEAD)
+    header:EnableMouse(true)
+    header:RegisterForDrag("LeftButton")
+    header:SetScript("OnDragStart", function() frame:StartMoving() end)
+    header:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        local point, _, relativePoint, x, y = frame:GetPoint()
+        if point then ns.db.housePoint = { point, relativePoint, x, y } end
+    end)
+    ns.Fill(header, 0.16, 0.12, 0.08, 1)
+
+    local last
+    for _, tab in ipairs(TABS) do
+        local button = H.Button(header, tab.label, 88, function() H.ShowTab(tab.key) end, "tab")
+        if last then button:SetPoint("LEFT", last, "RIGHT", 6, 0) else button:SetPoint("LEFT", 8, 0) end
+        tabButtons[tab.key] = button
+        last = button
+    end
+    local close = H.Button(header, "X", 36, function() H.Close() end)
+    close:SetPoint("RIGHT", -6, 0)
+    close:SetScript("OnEnter", function(self) H.Tip(self, function(tip) tip:SetText("Leave the auction house") end) end)
+    close:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local game = H.Button(header, "Game's window", 100, function() H.UseGame(true) end)
+    game:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    game:SetScript("OnEnter", function(self) H.Tip(self, function(tip)
+        tip:SetText("The game's own auction window")
+        tip:AddLine("For this visit. A button at the top of the screen brings AuctionMate's back.", 0.8, 0.8, 0.8, true)
+    end) end)
+    game:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    sizeButton = H.Button(header, "Size: auto", 90, function()
+        ns.db.houseSize = ({ auto = "roomy", roomy = "compact", compact = "auto" })[ns.db.houseSize or "auto"]
+        H.Layout()
+        H.PadRefresh()
+    end)
+    sizeButton:SetPoint("RIGHT", game, "LEFT", -6, 0)
+    sizeButton:SetScript("OnEnter", function(self) H.Tip(self, function(tip)
+        tip:SetText("How big rows and buttons are")
+        tip:AddLine("Auto is large with a controller and small with a keyboard and mouse. Pick large for a touchscreen.", 0.8, 0.8, 0.8, true)
+    end) end)
+    sizeButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local foot = CreateFrame("Frame", nil, frame)
+    foot:SetPoint("BOTTOMLEFT", 1, 1)
+    foot:SetPoint("BOTTOMRIGHT", -1, 1)
+    foot:SetHeight(H.FOOT)
+    ns.Fill(foot, 0.10, 0.08, 0.06, 1)
+    moneyText = H.Text(foot, "GameFontHighlight", "RIGHT")
+    moneyText:SetPoint("RIGHT", -12, 0)
+    hintText = H.Text(foot, "GameFontDisableSmall", "RIGHT")
+    hintText:SetPoint("RIGHT", moneyText, "LEFT", -18, 0)
+    footer = H.Text(foot, "GameFontHighlight")
+    footer:SetPoint("LEFT", 12, 0)
+    footer:SetPoint("RIGHT", hintText, "LEFT", -12, 0)
+    footer:SetWordWrap(false)
+
+    -- LB and RB press these; they are never on screen.
+    for name, by in pairs({ AuctionMateHousePrev = -1, AuctionMateHouseNext = 1 }) do
+        local button = CreateFrame("Button", name, UIParent)
+        button:EnableMouse(false)
+        button:RegisterForClicks("AnyDown")
+        button:SetScript("OnClick", function() if frame:IsShown() then StepTab(by) end end)
+    end
+
+    local since = 0
+    frame:SetScript("OnUpdate", function(_, elapsed)
+        -- The game's window may open a moment after ours.
+        H.Conceal()
+        since = since + elapsed
+        if since < 0.4 then return end
+        since = 0
+        -- JunkMate's "to sell here" list docks beside the game's window, so
+        -- it would land on this one; the Sell tab has the same things.
+        local other = JunkMateAuctionHelp
+        if other and other:IsShown() then other:Hide() end
+        local view = views[H.tab]
+        if view and view.tick then ns.Try("tick " .. H.tab, view.tick) end
+    end)
+    frame:SetScript("OnHide", function()
+        GameTooltip:Hide()
+        H.PadDetach()
+        for _, view in pairs(views) do if view.hide then ns.Try("hide", view.hide) end end
+    end)
+
+    backButton = H.Button(UIParent, "AuctionMate's window", 170, function() H.UseGame(false) end)
+    backButton:SetPoint("TOP", 0, -12)
+    backButton:SetFrameStrata("DIALOG")
+    backButton:Hide()
+    Place()
+    H.Layout()
+end
+
+function H.Frame() return frame end
+
+----------------------------------------------------------------------------
+-- Standing in for the game's window
+----------------------------------------------------------------------------
+
+-- Whether this window should be the one showing.
+function H.Wanted()
+    return ns.Active() and ns.db.house ~= false and not useGame
+end
+
+-- Draws the game's window too small and faint to see or touch.
+function H.Conceal()
+    local game = AuctionHouseFrame
+    if not (game and game.IsShown and game:IsShown()) then return end
+    local scale = game:GetScale()
+    if concealed and type(scale) == "number" and scale < 0.01 then return end
+    if type(scale) == "number" and scale >= 0.01 then savedScale = scale end
+    concealed = true
+    game:SetScale(TINY)
+    game:SetAlpha(0)
+    if frame and frame:IsShown() and C_Timer and C_Timer.After then C_Timer.After(0, function() ns.Try("PadAttach", H.PadAttach) end) end
+end
+
+function H.Reveal()
+    local game = AuctionHouseFrame
+    if not (game and concealed) then return end
+    concealed = false
+    game:SetScale(savedScale or 1)
+    game:SetAlpha(1)
+end
+
+local hooked = false
+local function HookGame()
+    if hooked or not AuctionHouseFrame or not AuctionHouseFrame.HookScript then return end
+    hooked = true
+    AuctionHouseFrame:HookScript("OnShow", function() if H.Wanted() then H.Conceal() else H.Reveal() end end)
+    -- Right-clicking something in the bags offers it to the game's window:
+    -- show it on the Sell tab instead.
+    if hooksecurefunc and AuctionHouseFrame.SetPostItem then
+        pcall(hooksecurefunc, AuctionHouseFrame, "SetPostItem", function(_, location)
+            if frame and frame:IsShown() and H.SellLocation then ns.Try("SellLocation", H.SellLocation, location) end
+        end)
+    end
+end
+
+function H.Open(tab)
+    if not frame then Create() end
+    backButton:Hide()
+    HookGame()
+    frame:Show()
+    H.Conceal()
+    RefreshMoney()
+    H.Layout()
+    H.Say("")
+    H.ShowTab(tab or ns.db.houseTab or "buy")
+    if C_Timer and C_Timer.After then C_Timer.After(0, function() ns.Try("PadAttach", H.PadAttach) end) end
+end
+
+-- Swaps to the game's window and back, for this visit.
+function H.UseGame(yes)
+    useGame = yes and true or false
+    if not ns.AuctionOpen() then return end
+    if useGame then
+        if frame then frame:Hide() end
+        H.Reveal()
+        local manager = Manager()
+        if H.PadUI() and manager and AuctionHouseFrame and not (InCombatLockdown and InCombatLockdown()) then
+            pcall(manager.FrameShown, manager, AuctionHouseFrame)
+        end
+        if backButton then backButton:Show() end
+        if ns.db.amShown ~= false then ns.ShowAuctionTab(ns.db.amTab or "lists") end
+    else
+        ns.CloseAuctionWindow(false)
+        H.Open()
+    end
+end
+
+function H.Info()
+    local manager = Manager()
+    return ("window %s, %s, size %s; controller UI %s, seen %s, %s, focus on it %s; game's window %s at scale %s"):format(
+        ns.db.house ~= false and "on" or "off", frame and frame:IsShown() and "open" or "closed", H.M.name,
+        H.PadUI() and "yes" or "no", padSeen and "yes" or "no", H.padLog,
+        manager and frame and manager.focusedFrame == frame and "yes" or "no",
+        concealed and "hidden" or "not hidden", AuctionHouseFrame and tostring(AuctionHouseFrame:GetScale()) or "none")
+end
+
+local events = CreateFrame("Frame")
+for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_MONEY", "GAME_PAD_ACTIVE_CHANGED", "ADDON_LOADED",
+        "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "AUCTION_HOUSE_SHOW_ERROR", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+        "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+    pcall(events.RegisterEvent, events, event)
+end
+events:SetScript("OnEvent", function(_, event, arg, arg2)
+    if not ns.db then return end
+    if event == "AUCTION_HOUSE_SHOW" then
+        useGame = false
+        HookGame()
+        if H.Wanted() then ns.Try("OpenHouse", H.Open) end
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        if frame then frame:Hide() end
+        if backButton then backButton:Hide() end
+    elseif event == "ADDON_LOADED" then
+        if arg == "Blizzard_AuctionHouseUI" then HookGame() end
+    elseif event == "PLAYER_MONEY" then
+        RefreshMoney()
+    elseif event == "GAME_PAD_ACTIVE_CHANGED" then
+        if arg and not padSeen then
+            padSeen = true
+            if frame and frame:IsShown() then H.Layout(); H.PadAttach() end
+        end
+    elseif event == "AUCTION_HOUSE_SHOW_ERROR" then
+        if frame and frame:IsShown() then
+            local text = AuctionHouseUtil and Call(AuctionHouseUtil.GetErrorText, arg)
+            H.Say(type(text) == "string" and text ~= "" and text or "The auction house said no to that.", true)
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        if ClearOverrideBindings then pcall(ClearOverrideBindings, padOwner) end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if frame and frame:IsShown() then H.PadAttach() end
+    elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        -- For the test version: which call the game refused.
+        if arg == "AuctionMate" then
+            ns.db.blocked = type(ns.db.blocked) == "table" and ns.db.blocked or {}
+            table.insert(ns.db.blocked, { date and date("%Y-%m-%d %H:%M") or "?", event, tostring(arg2), H.tab })
+            while #ns.db.blocked > 20 do table.remove(ns.db.blocked, 1) end
+            if frame and frame:IsShown() then H.Say("The game blocked " .. tostring(arg2) .. ". (Noted for the bug report.)", true) end
+        end
+    elseif frame and frame:IsShown() then
+        H.Layout()
+    end
+end)

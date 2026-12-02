@@ -185,6 +185,7 @@ function ns.SearchFor(item)
         ns.Print("Open the auction house to search for " .. item.name .. ".")
         return false
     end
+    if ns.H and ns.H.Current() then return ns.H.SearchFor(item.name, item.id) end
     local house = AuctionHouseFrame
     if house and house.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
         pcall(house.SetDisplayMode, house, AuctionHouseFrameDisplayMode.Buy)

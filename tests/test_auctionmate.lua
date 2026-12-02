@@ -59,6 +59,9 @@ end
 
 Fire("ADDON_LOADED", "AuctionMate")
 check(ns.db.enabled and ns.db.undercut == "copper" and ns.db.warn, "settings start with their defaults")
+-- The side panels first; the window has its own tests at the end.
+check(ns.db.house == true, "AuctionMate's own window is on")
+ns.db.house = false
 Fire("PLAYER_LOGIN")
 check(PRINTED[#PRINTED]:find("Suggests a price", 1, true), "a new install gets one welcome line")
 Fire("AUCTION_HOUSE_SHOW")
@@ -142,7 +145,7 @@ Auctionator = nil
 
 -- Settings rows and commands.
 local rows = ns.OptionRows()
-check(#rows == 5, "the settings have five rows")
+check(#rows == 6, "the settings have six rows")
 rows[2].__scripts.OnClick(rows[2])
 check(ns.db.undercut == "percent", "the price row cycles the undercut")
 SlashCmdList.AUCTIONMATE("undercut")
@@ -548,4 +551,179 @@ do
     check(ns.RealmKey():find("^CAMWOW Realm 10%-"), "an empty realm name takes the one most of the server's characters have: " .. ns.RealmKey())
     AltGlanceDB = nil
     GetRealmName, UnitGUID, ns.db.realmNames = realName, realGUID, realMemory
+end
+
+
+-- 1.0.0: AuctionMate's own window in place of the game's.
+do
+    ns.db.house, ns.db.enabled = true, true
+    ns.db.undercut, ns.db.warn = "copper", true
+    local H = ns.H
+    local function Click(button) assert(button.allowed ~= false, "pressed a greyed-out button"); button.__scripts.OnClick(button) end
+    local function Button(words)
+        local found
+        for _, f in ipairs(Frames()) do
+            local label = rawget(f, "label")
+            -- The last one: the Buy button, not the Buy tab.
+            if label and label.__text == words and f.__shown then found = f end
+        end
+        return found or error("no button says " .. words, 2)
+    end
+    local function ByLabel(start)
+        for _, f in ipairs(Frames()) do
+            local label = rawget(f, "label")
+            if label and label.__text and label.__text:sub(1, #start) == start and f.__shown then return f end
+        end
+        error("no button starting " .. start, 2)
+    end
+    local function Row(words)
+        local found
+        for _, f in ipairs(Frames()) do
+            if rawget(f, "item") and rawget(f, "name") and f.name.__text == words and f.__shown then found = f end
+        end
+        return found or error("no row says " .. words, 2)
+    end
+    local function Said(words)
+        for _, f in ipairs(Frames()) do
+            if rawget(f, "__text") and f.__text:find(words, 1, true) and f.__shown then return true end
+        end
+        return false
+    end
+    local calls = {}
+    local function Note(name, result) C_AuctionHouse[name] = function(...) calls[#calls + 1] = { name, ... }; return result end end
+    local function Last(name)
+        for i = #calls, 1, -1 do if calls[i][1] == name then return calls[i] end end
+    end
+    for _, name in ipairs({ "SendBrowseQuery", "SendSearchQuery", "SendSellSearchQuery", "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase",
+        "CancelCommoditiesPurchase", "PlaceBid", "ConfirmPostCommodity", "ConfirmPostItem", "CancelAuction", "CloseAuctionHouse", "QueryOwnedAuctions" }) do Note(name) end
+    Note("PostCommodity", false)
+    Note("PostItem", false)
+    GetMoney = function() return 1000000 end
+    local LINEN = { itemID = 2589, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+    local SWORD = { itemID = 7001, itemLevel = 20, itemSuffix = 5, battlePetSpeciesID = 0 }
+    C_AuctionHouse.GetBrowseResults = function() return {
+        { itemKey = LINEN, totalQuantity = 60, minPrice = 100 }, { itemKey = SWORD, totalQuantity = 1, minPrice = 5000 } } end
+    C_AuctionHouse.HasFullBrowseResults = function() return true end
+    C_AuctionHouse.GetItemKeyInfo = function(key)
+        if key.itemID == 2589 then return { itemName = "Linen Cloth", quality = 1, iconFileID = 1, isCommodity = true } end
+        return { itemName = "Sword of the Bear", quality = 2, iconFileID = 2, isCommodity = false, isEquipment = true }
+    end
+    C_AuctionHouse.SupportsCopperValues = function() return true end
+    LISTINGS[2589] = { { unitPrice = 100, quantity = 10, numOwnerItems = 0, totalNumberOfOwners = 1 },
+        { unitPrice = 120, quantity = 50, numOwnerItems = 20, containsOwnerItem = true, totalNumberOfOwners = 2 } }
+    C_AuctionHouse.GetNumItemSearchResults = function(key) return key.itemID == 7001 and 2 or 0 end
+    C_AuctionHouse.GetItemSearchResultInfo = function(_, i) return ({
+        { auctionID = 41, quantity = 1, buyoutAmount = 5000, minBid = 3000 }, { auctionID = 42, quantity = 1, buyoutAmount = 6000, containsOwnerItem = true } })[i] end
+
+    ns.CloseAuctionWindow(false)
+    Fire("AUCTION_HOUSE_SHOW")
+    RunAfters()
+    check(AuctionMateHouse and AuctionMateHouse:IsShown(), "the auction house opens AuctionMate's window")
+    check(H.Current() == "buy", "on Buy")
+    check(not (AuctionMateShopping and AuctionMateShopping:IsShown()), "and the side panels stay away")
+
+    check(H.Search("linen"), "a search goes out")
+    check(Last("SendBrowseQuery")[2].searchString == "linen", "for the words typed")
+    Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    Click(Row("Linen Cloth"))
+    Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+    check(Said("1 for 1s"), "stackable goods: one costs the cheapest")
+    Click(Button("+10"))
+    check(Said("10 for 10s"), "and +10 from one makes ten")
+    Click(Button("+10"))
+    check(Said("20 for 22s"), "past the cheapest listing the next one's price counts")
+    local total, got = ns.CostOf({ { price = 120, quantity = 50, mine = 20 } }, 40)
+    check(got == 30 and total == 3600, "your own aren't counted")
+    Click(Button("Buy"))
+    check(Last("StartCommoditiesPurchase")[3] == 20, "Buy asks the game for a price")
+    check(not Last("ConfirmCommoditiesPurchase"), "and pays nothing yet")
+    Fire("COMMODITY_PRICE_UPDATED", 110, 2200)
+    Click(ByLabel("Confirm: pay 22s"))
+    check(Last("ConfirmCommoditiesPurchase")[3] == 20, "Confirm pays")
+    Fire("COMMODITY_PURCHASE_SUCCEEDED")
+    check(Said("Bought 20 Linen Cloth"), "and it says what was bought")
+    Click(Button("Buy"))
+    Click(Button("+1"))
+    check(Last("CancelCommoditiesPurchase"), "changing the number drops the held price")
+    check(H.Back() and AuctionMateHouse:IsShown(), "back leaves the item, not the auction house")
+
+    Click(Row("Sword of the Bear"))
+    Fire("ITEM_SEARCH_RESULTS_UPDATED", SWORD)
+    Click(Row(ns.MoneyText(5000)))
+    Click(Button("Buy"))
+    check(not Last("PlaceBid"), "one press on Buy doesn't buy gear")
+    Click(ByLabel("Sure? Pay"))
+    check(Last("PlaceBid")[2] == 41 and Last("PlaceBid")[3] == 5000, "the second does")
+    Click(Row(ns.MoneyText(6000)))
+    check(ByLabel("Yours").allowed == false, "your own can't be bought")
+    H.Back()
+
+    -- Selling.
+    local bag = { { itemID = 2589, stackCount = 20, iconFileID = 1, quality = 1, hyperlink = "|Hitem:2589|h[Linen Cloth]|h" },
+        { itemID = 2589, stackCount = 5, iconFileID = 1, quality = 1, hyperlink = "|Hitem:2589|h[Linen Cloth]|h" },
+        { itemID = 99, stackCount = 1, isBound = true } }
+    C_Container = { GetContainerNumSlots = function(i) return i == 0 and 4 or 0 end,
+        GetContainerItemInfo = function(b, s) return b == 0 and bag[s] or nil end }
+    ItemLocation = { CreateFromBagAndSlot = function(_, b, s) return { bag = b, slot = s, GetBagAndSlot = function(self) return self.bag, self.slot end } end }
+    C_Item.DoesItemExist = function(location) return bag[location.slot] ~= nil end
+    Enum.ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 }
+    C_AuctionHouse.IsSellItemValid = function() return true end
+    C_AuctionHouse.GetItemCommodityStatus = function() return 2 end
+    C_AuctionHouse.GetAvailablePostCount = function() return 25 end
+    C_AuctionHouse.GetItemKeyFromItem = function() return LINEN end
+    C_AuctionHouse.CalculateCommodityDeposit = function() return 50 end
+    LISTINGS[2589][2].containsOwnerItem = nil
+    H.SellLocation(ItemLocation:CreateFromBagAndSlot(0, 2))
+    check(H.Current() == "sell", "right-clicking something in the bags opens Sell")
+    local list = ns.Sellable()
+    check(#list == 1 and list[1].count == 25, "stacks of one thing are one line, bound things are left out")
+    Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+    check(ByLabel("Post 25 at 99c each"), "the price starts just under the lowest, for all of them")
+    Click(ByLabel("Post 25 at 99c each"))
+    if not Last("PostCommodity") then Click(ByLabel("Sure?")) end
+    local post = Last("PostCommodity")
+    check(post and post[4] == 25 and post[5] == 99, "Post puts them up at that price")
+    local posts = #calls
+    H.PressPost()
+    check(#calls == posts, "pressing again before the game answers posts nothing more")
+    Fire("AUCTION_HOUSE_AUCTION_CREATED", 7)
+    check(Said("Up for sale: Linen Cloth x25"), "and it says so when it's up")
+    ns.db.warn = true
+    check(ns.PriceWorry(2589, 1) ~= nil, "a price under the vendor's is worrying")
+    Note("PostCommodity", true)
+    H.PressPost()
+    if #calls == posts then H.PressPost() end
+    check(not Last("ConfirmPostCommodity"), "when the game asks to be sure, nothing is confirmed by itself")
+    Fire("AUCTION_HOUSE_POST_WARNING")
+    Click(ByLabel("The game asks"))
+    check(Last("ConfirmPostCommodity"), "the next press confirms")
+
+    -- My auctions, and the lists.
+    C_AuctionHouse.GetNumOwnedAuctions = function() return 1 end
+    C_AuctionHouse.GetOwnedAuctionInfo = function() return { auctionID = 77, itemKey = LINEN, itemLink = "[Linen Cloth]", quantity = 5, buyoutAmount = 200 } end
+    H.StepTab(1)
+    check(H.Current() == "mine", "RB goes to the next tab")
+    Click(Row("Linen Cloth"))
+    Click(Button("Cancel this auction"))
+    check(not Last("CancelAuction"), "one press doesn't cancel")
+    Click(ByLabel("Sure?"))
+    check(Last("CancelAuction")[2] == 77, "two do")
+    H.StepTab(1)
+    check(H.Current() == "lists", "then the lists")
+    ns.AddToList(nil, 2589, "Linen Cloth", 30)
+    H.RefreshLists()
+    local row
+    for _, f in ipairs(Frames()) do if rawget(f, "item") and f.item.want and f.item.name == "Linen Cloth" then row = f end end
+    Click(row)
+    Click(Button("Find it"))
+    check(H.Current() == "buy" and Last("SendBrowseQuery")[2].searchString == "Linen Cloth", "Find it searches on Buy")
+
+    H.UseGame(true)
+    check(not AuctionMateHouse:IsShown() and Button("AuctionMate's window"), "the game's window is one press away")
+    H.UseGame(false)
+    check(AuctionMateHouse:IsShown(), "and so is the way back")
+    Fire("AUCTION_HOUSE_CLOSED")
+    check(not AuctionMateHouse:IsShown(), "leaving the auctioneer closes it")
+    local noted = ns.ErrorText()
+    check(noted:find(": 0 errors", 1, true), "nothing went wrong on the way: " .. noted)
 end

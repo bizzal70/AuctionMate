@@ -19,3 +19,12 @@ Auction house helper for WoW Forever (1.60.x, Retail API). One addon, one reposi
 - `Dock.lua` (0.5.0): Shopping (`AuctionMateShopping`) and Your auctions (`AuctionMateMine`) are two panels of one docked window: same size (`ns.DOCK_HEIGHT` 350, width 330), same place (`db.dockPoint`, else right of AuctionHouseFrame, left when no room), header tabs (`ns.AddTabs`), `ns.ShowAuctionTab(key)` shows one and hides the other (`db.amTab`), the x calls `ns.CloseAuctionWindow()` (`db.amShown = false`, so the AH doesn't reopen it). Shared look in Core.lua: `ns.Fill`, `ns.Outline`, `ns.Button`, `ns.StyleWindow` (body, gold outline, brown header band with title and x, header drag). Full reads (Prices.lua) keep one latest price per item in `db.latest[realmKey][itemID]` (used by `ns.UsualPrice` after the history), read once per scan (`reading` flag) with a 6 ms per-frame budget and no per-listing closures.
 - `Options.lua`: Settings canvas "AuctionMate" with three rows; `/auctionmate` opens it (`Settings.OpenToCategory`).
 - **Not yet seen in game:** all of it. The sell frame field names (`PriceInput`, `PostButton`, `GetItem`) are Retail's Blizzard_AuctionHouseUI; the user says Forever's AH looks modern (Buy/Sell/Auctions tabs).
+
+## The window (1.0, branch v1-window)
+
+`House.lua` is the shell (frame, tabs, widgets, sizes, controller, swapping
+with the game's window), `HouseBuy/HouseSell/HouseMine.lua` the tabs. The
+game's window must stay shown (hiding it ends the visit), so it is scaled to
+nothing; never call its methods (taint). Post, buy, bid and cancel only inside
+a press. `/auctionmate debug` prints `H.Info()` and blocked calls. A `v*` tag
+uploads to CurseForge: test builds get no tag.
