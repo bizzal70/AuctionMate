@@ -122,6 +122,7 @@ do
         ns.AskOwned()
         ns.ReadOwned()
         H.RefreshMine()
+        H.PadJump(list.rows[1], "UP", checkButton)
     end
     function view.target() return checkButton end
     function view.back()

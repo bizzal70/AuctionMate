@@ -390,7 +390,18 @@ function H.KeyInfo(itemKey)
 end
 
 function H.Tip(owner, fill)
-    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    -- Beside the window where there is room (it would cover what it is
+    -- about), with the top level with what it is for.
+    local right = frame and tonumber(frame:GetRight())
+    local scale = frame and (tonumber(frame:GetEffectiveScale()) or 1) / (tonumber(UIParent:GetEffectiveScale()) or 1) or 1
+    local top, ownTop = frame and tonumber(frame:GetTop()), tonumber(owner:GetTop())
+    if right and top and ownTop and (tonumber(UIParent:GetWidth()) or 0) - right * scale > 300 then
+        GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+        GameTooltip:ClearAllPoints()
+        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, (ownTop - top) * scale)
+    else
+        GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    end
     pcall(fill, GameTooltip)
     GameTooltip:Show()
 end
@@ -436,6 +447,12 @@ function H.PadWide(...)
     for i = 1, select("#", ...) do
         pcall(SmartNavigation_SetDirectionBufferThreshold, select(i, ...), SMART_NAV_INPUT_DIRECTION.DOWN, 86)
     end
+end
+
+-- Sends one direction from one button straight to another.
+function H.PadJump(from, way, to)
+    if not (from and to and SmartNavigation_AddJumpNavigationOverride and type(SMART_NAV_INPUT_DIRECTION) == "table") then return end
+    pcall(SmartNavigation_AddJumpNavigationOverride, from, SMART_NAV_INPUT_DIRECTION[way], to)
 end
 
 -- Hands the controller from the game's (invisible) window to this one.

@@ -317,12 +317,24 @@ function H.OpenItem(entry)
 end
 
 function H.CloseItem(quiet)
+    local was = item
     CancelQuote()
     H.Disarm()
     item = nil
     if not buyPanel then return end
     H.RefreshItem()
-    if not quiet then H.ShowResults(true) end
+    if not quiet then
+        H.ShowResults(true)
+        -- Back on the line it was opened from.
+        for _, row in ipairs(was and results.rows or {}) do
+            if row.item and row.item.itemID == was.itemID and row:IsShown()
+                and (row.item.itemKey == was.itemKey or (row.item.itemKey and was.itemKey and row.item.itemKey.itemSuffix == was.itemKey.itemSuffix
+                    and row.item.itemKey.itemLevel == was.itemKey.itemLevel)) then
+                H.PadRefresh(row)
+                break
+            end
+        end
+    end
 end
 
 local function ReadListings()
@@ -478,7 +490,10 @@ function H.RefreshItem()
     itemIcon:SetTexture(item.icon)
     local usual, source, days = ns.UsualPrice(item.itemID)
     usualText:SetText(usual and (ns.PriceWord(source, days, true) .. ": " .. ns.MoneyText(usual) .. " each") or "No usual price known yet")
+    listings.heads.who:SetText(item.commodity and "Seller" or "Time left")
     listings:SetItems(listed, item.waiting and "Looking it up..." or "None for sale right now.", true)
+    H.PadJump(listings.rows[1], "UP", backButton)
+    H.PadWide(backButton)
     H.RefreshBuy()
 end
 
@@ -719,6 +734,7 @@ function view.build(_, parent)
                 H.Disarm()
                 listings:Refresh()
                 H.RefreshBuy()
+                H.PadRefresh(buyButton)
             end
         end,
         tip = function(entry, row)
@@ -807,7 +823,11 @@ function view.hide()
     item = nil
     if results then H.Home() end
 end
-function view.target() return item and backButton or (kinds and kinds.rows[1]) end
+function view.target()
+    if item then return listings.rows[1] and listings.rows[1]:IsVisible() and listings.rows[1] or backButton end
+    local first = not atHome and results and results.rows[1]
+    return first and first:IsVisible() and first or (kinds and kinds.rows[1])
+end
 function view.tick()
     SendHeld()
     -- A dropped question gets asked again.

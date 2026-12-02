@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.0.0-test10
+
+- Item tips open beside the window instead of over its buttons and prices.
+- Controller: Up from an item's first listing goes to Back, choosing a listing goes to Buy, and Back returns to the line it was opened from. Coming back to Buy starts in the results.
+- Gear listings: the column with the time left says so.
+
 ## 1.0.0-test9
 
 - Choosing kinds quickly showed the wrong list: the auction house drops a search sent too soon after the last, and the older answer showed under the newer name. The latest search now waits its turn, and one that gets no answer is asked again. So is an opened item.
