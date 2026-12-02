@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.0.0-test9
+
+- Choosing kinds quickly showed the wrong list: the auction house drops a search sent too soon after the last, and the older answer showed under the newer name. The latest search now waits its turn, and one that gets no answer is asked again. So is an opened item.
+- Sell: the price column says Usual, which is what it is, and updates when the price is looked up.
+- Shopping lists: the controller starts on Add when the list is empty.
+- The recorder tells the mouse from the controller.
+
 ## 1.0.0-test8
 
 - Controller: the cursor starts in the list on opening, and Down from the top buttons and from Check for undercuts reaches the list. Before, the game's cursor found nothing there and stayed on the top row.

@@ -147,11 +147,29 @@ local function ShowHome(keep)
 end
 function H.Home()
     chosenKind, lastSearch, browsing, atHome = nil, "", false, true
+    H.DropSearch()
     if searchBox then searchBox:SetText("") end
     H.RefreshKinds()
     H.CloseItem(true)
     H.Say("")
     ShowHome()
+end
+
+-- The game takes one question at a time. Asked again before it is ready, it
+-- may drop the newer one without a word, and the older one's answer would
+-- show under the newer one's name. So the latest waits here for its turn.
+local held, sentQuery, sentAt, resent
+local function GameReady()
+    return Call(C_AuctionHouse.IsThrottledMessageSystemReady) ~= false
+end
+
+local function SendHeld()
+    if not held or not GameReady() then return true end
+    sentQuery, sentAt, held = held, GetTime(), nil
+    if pcall(C_AuctionHouse.SendBrowseQuery, sentQuery) then return true end
+    sentQuery, browsing = nil, false
+    results:SetItems({}, "The auction house didn't take that search. Try again in a moment.")
+    return false
 end
 
 -- Starts a search: words (may be empty) within the chosen kind.
@@ -171,16 +189,15 @@ function H.Search(words)
     browsing = true
     results:SetItems({}, "Searching...")
     local set = Filters()
-    local ok = pcall(C_AuctionHouse.SendBrowseQuery, {
+    sentQuery, resent = nil, 0
+    held = {
         searchString = words, sorts = Sorts(), filters = FilterList(), itemClassFilters = filters,
         minLevel = set.low or 0, maxLevel = set.high or 0,
-    })
-    if not ok then
-        browsing = false
-        results:SetItems({}, "The auction house didn't take that search. Try again in a moment.")
-    end
-    return ok
+    }
+    return SendHeld()
 end
+
+function H.DropSearch() held, sentQuery = nil, nil end
 
 -- From a shopping list: search for a name on this tab.
 function H.SearchFor(name, itemID)
@@ -217,7 +234,8 @@ end
 function H.ShowResults(keep)
     if not results then return end
     if atHome then ShowHome(keep); return end
-    local list = ReadResults()
+    -- Until the answer comes the game still has the last search's results.
+    local list = browsing and {} or ReadResults()
     local message
     if #list == 0 then
         if browsing then message = "Searching..."
@@ -281,6 +299,7 @@ end
 
 local function QueryItem()
     if not item then return end
+    item.askedAt = GetTime()
     pcall(C_AuctionHouse.SendSearchQuery, item.itemKey, item.commodity and {} or ItemSorts(), false)
 end
 
@@ -790,6 +809,22 @@ function view.hide()
 end
 function view.target() return item and backButton or (kinds and kinds.rows[1]) end
 function view.tick()
+    SendHeld()
+    -- A dropped question gets asked again.
+    if browsing and sentQuery and GetTime() - sentAt > 4 and GameReady() then
+        resent = resent + 1
+        if resent <= 3 then
+            held = sentQuery
+            SendHeld()
+        else
+            browsing, sentQuery = false, nil
+            results:SetItems({}, "The auction house isn't answering. Search again in a moment.")
+        end
+    end
+    if item and item.waiting and GetTime() - (item.askedAt or 0) > 3 and (item.tries or 0) < 3 and GameReady() then
+        item.tries = (item.tries or 0) + 1
+        QueryItem()
+    end
     -- The game holds a price only so long.
     if quote and quote.state == "ready" and C_AuctionHouse.GetQuoteDurationRemaining then
         local left = Call(C_AuctionHouse.GetQuoteDurationRemaining)
@@ -824,20 +859,24 @@ local events = CreateFrame("Frame")
 for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
         "ITEM_KEY_ITEM_INFO_RECEIVED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_PRICE_UPDATED",
         "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
-        "PLAYER_MONEY" }) do
+        "PLAYER_MONEY", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" }) do
     pcall(events.RegisterEvent, events, event)
 end
 local function Requested(itemID) return H.Current() == "buy" and item and item.itemID == itemID end
 events:SetScript("OnEvent", function(_, event, arg, arg2)
     if not (ns.db and results and H.Frame() and H.Frame():IsShown()) then return end
+    if event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then ns.Try("SendHeld", SendHeld); return end
     if atHome and event:find("BROWSE", 1, true) then return end
     if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
-        browsing = false
+        -- An older search's answer.
+        if held then return end
+        browsing, sentQuery = false, nil
         ns.Try("ShowResults", H.ShowResults, event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
         -- A few more pages, so the list isn't cut short.
         if not FullResults() and #results.items < 500 then pcall(C_AuctionHouse.RequestMoreBrowseResults) end
     elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" then
-        browsing = false
+        if held then return end
+        browsing, sentQuery = false, nil
         results:SetItems({}, "The auction house couldn't search just now. Try again in a moment.")
     elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
         if not infoPending and not item and not atHome and C_Timer and C_Timer.After then

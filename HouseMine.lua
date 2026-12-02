@@ -278,7 +278,10 @@ do
         end)
     end
     function view.show() H.RefreshLists() end
-    function view.target() return list and list.rows[1] end
+    function view.target() 
+        local row = list and list.rows[1]
+        return row and row:IsVisible() and row or addButton
+    end
     function view.back()
         if chosen then chosen = nil; H.RefreshLists(); return true end
     end

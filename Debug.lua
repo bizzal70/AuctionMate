@@ -149,10 +149,12 @@ function ns.Try(where, fn, ...)
         local first, second = ...
         local target = where == "row" and second or first
         local cursor = type(SmartNavigation) == "table" and SmartNavigation.currentButton
-        input = cursor ~= nil and cursor == target and "controller" or "mouse"
+        -- The game moves its cursor to whatever the mouse is over, so a tap
+        -- counts as the mouse whatever the cursor is on.
+        input = cursor ~= nil and cursor == target and GetTime() - (ns.debugTapAt or -1) > 1 and "controller" or "mouse"
         local navigation = type(SmartNavigation) == "table" and SmartNavigation.currentButton
         Log(where, where == "row" and type(first) == "table" and (first.name or first.label) or "", "tab " .. tostring(H.Current()),
-            navigation ~= nil and navigation == target and "controller cursor on it" or "no controller cursor")
+            input == "controller" and "by controller" or "by mouse or touch")
     end
     local started = Clock()
     local results = { Try(where, fn, ...) }
@@ -590,6 +592,7 @@ watch:SetScript("OnUpdate", function(_, elapsed) pcall(Watch, elapsed) end)
 -- ones that hit nothing.
 local down
 local function Pointer(event, button)
+    ns.debugTapAt = GetTime()
     local frame = H.Frame()
     if not (session and frame and frame:IsShown()) then return end
     local x, y = GetCursorPosition()

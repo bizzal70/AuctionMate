@@ -322,7 +322,11 @@ local function Answer(itemID, itemKey)
     if not (entry and entry.itemID == itemID) then return end
     waiting = nil
     lowest, lowestOwn = ns.ReadLowest(itemID, itemKey)
-    if lowest and not lowestOwn then ns.NotePrice(itemID, lowest) end
+    if lowest and not lowestOwn then
+        ns.NotePrice(itemID, lowest)
+        entry.usual = ns.UsualPrice(itemID) or entry.usual
+        bags:Refresh()
+    end
     competition:SetItems(ReadCompetition(itemID, itemKey), "Nobody else is selling this right now.")
     local suggestion = ns.PostPrice(lowest, lowestOwn)
     if suggestion and not typed then
@@ -342,7 +346,7 @@ function view.build(_, parent)
         icon = true, nameTitle = "In your bags",
         columns = {
             { key = "count", title = "Have", width = 36 },
-            { key = "worth", title = "Last price, each", width = 96 },
+            { key = "worth", title = "Usual, each", width = 96 },
         },
         fill = function(row, candidate)
             row.icon:SetTexture(candidate.icon)
