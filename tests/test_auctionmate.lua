@@ -667,13 +667,14 @@ do
     check(ns.AgainstUsual(515151, 50) == "50% under", "several days of prices: says how it compares")
     check(ns.AgainstUsual(515151, 50, { itemID = 515151, itemSuffix = 9 }) == nil, "but not for an ending that shares its price with others")
     check(ns.AgainstUsual(424242, 5) == nil, "no usual price, nothing said about it")
-    READY = false
+    C_AuctionHouse.IsThrottledMessageSystemReady = function() return false end
+    local earlier = Last("SendBrowseQuery")
     H.Search("wool")
     H.Search("linen")
-    check(not Last("SendBrowseQuery"), "a search waits until the auction house is ready")
+    check(Last("SendBrowseQuery") == earlier, "a search waits until the auction house is ready")
     Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
     check(not Said("kinds of thing found"), "an older search's answer isn't shown meanwhile")
-    READY = true
+    C_AuctionHouse.IsThrottledMessageSystemReady = function() return true end
     Fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
     check(Last("SendBrowseQuery")[2].searchString == "linen", "then the latest goes out")
     check(H.Search("linen"), "a search goes out")
