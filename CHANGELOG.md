@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.0-test4
+
+- Test builds record what the window does (Debug.lua, left out of public releases). **Bug** in the header, or `/auctionmate bug what's wrong`, marks the moment with a screenshot; `/auctionmate log` says how many notes there are. No other players' names are kept.
+
 ## 1.0.0-test3
 
 - An open item on Buy has **Add to shopping list**.

@@ -769,6 +769,19 @@ do
     check(AuctionMateHouse:IsShown(), "and so is the way back")
     Fire("AUCTION_HOUSE_CLOSED")
     check(not AuctionMateHouse:IsShown(), "leaving the auctioneer closes it")
+    if ns.DebugLog then
+        local log = table.concat(ns.db.debugLog, string.char(10))
+        for _, words in ipairs({ "login | version", "state | opened", "tab | sell", "search | linen", "open item | 2589", "press Post",
+                "event AUCTION_HOUSE_AUCTION_CREATED" }) do
+            check(log:find(words, 1, true), "the recorder noted: " .. words)
+        end
+        SlashCmdList.AUCTIONMATE("bug the list jumps")
+        check(ns.db.debugLog[#ns.db.debugLog] and table.concat(ns.db.debugLog):find("marked: the list jumps", 1, true), "a bug can be marked with words")
+        for i = 1, 2000 do ns.DebugLog("filler") end
+        check(#ns.db.debugLog <= 1000, "the notes don't grow without end: " .. #ns.db.debugLog)
+        SlashCmdList.AUCTIONMATE("log clear")
+        check(#ns.db.debugLog == 0, "and can be emptied")
+    end
     local noted = ns.ErrorText()
     check(noted:find(": 0 errors", 1, true), "nothing went wrong on the way: " .. noted)
 end

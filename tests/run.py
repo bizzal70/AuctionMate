@@ -25,6 +25,13 @@ except Exception as error:
     sys.exit(1)
 
 
+# The test builds' recorder must not go out to the public.
+_toc = [line.strip() for line in (ADDON / "AuctionMate.toc").read_text(encoding="utf-8").splitlines()]
+_version = next(line.split(":", 1)[1].strip() for line in _toc if line.startswith("## Version:"))
+if "Debug.lua" in _toc and "test" not in _version:
+    print(f"Debug.lua is still in the TOC of {_version}: put a # in front of it for a public release.")
+    sys.exit(1)
+
 # Texture paths in Lua strings need doubled backslashes ("Interface\\Icons\\X").
 # Lua drops a single backslash without an error, so the path breaks and the
 # texture never draws (ZoomPad 0.2.0-0.2.2 shipped an invisible minimap button

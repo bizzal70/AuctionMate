@@ -28,3 +28,7 @@ game's window must stay shown (hiding it ends the visit), so it is scaled to
 nothing; never call its methods (taint). Post, buy, bid and cancel only inside
 a press. `/auctionmate debug` prints `H.Info()` and blocked calls. A `v*` tag
 uploads to CurseForge: test builds get no tag.
+
+`Debug.lua` is the test builds' recorder (`db.debugLog`): it wraps and hooks
+from outside, nothing calls it. For a public release put `#` before it in the
+TOC; `tests/run.py` fails a version without "test" in it that still lists it.

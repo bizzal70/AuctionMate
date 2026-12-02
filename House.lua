@@ -629,6 +629,7 @@ local function Create()
         H.PadRefresh()
     end)
     sizeButton:SetPoint("RIGHT", game, "LEFT", -6, 0)
+    H.sizeButton = sizeButton
     sizeButton:SetScript("OnEnter", function(self) H.Tip(self, function(tip)
         tip:SetText("How big rows and buttons are")
         tip:AddLine("Auto is large with a controller and small with a keyboard and mouse. Pick large for a touchscreen.", 0.8, 0.8, 0.8, true)

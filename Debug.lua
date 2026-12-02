@@ -1,0 +1,259 @@
+local addonName, ns = ...
+
+-- The test builds' recorder. NOT for public releases: put a # in front of
+-- Debug.lua in the TOC and all of this is gone (nothing else calls it;
+-- tests/run.py fails a public version that still lists it).
+--
+-- Notes what the window does, into db.debugLog in the saved data (written
+-- when you log out or /reload): screens and sizes, presses and whether the
+-- controller's cursor was on what was pressed, what was asked of the auction
+-- house and how long it took to answer, posts and purchases, errors, blocked
+-- calls, slow work, and words that don't fit. No other players' names.
+
+local H = ns.H
+local KEEP = 800
+local SLOW = 15              -- milliseconds
+
+local held = {}              -- before the saved data is there
+local session
+local asked                  -- { what, when }: the last look-up out
+local padActive = false
+
+local function Log(kind, ...)
+    local parts = { kind }
+    for index = 1, select("#", ...) do parts[#parts + 1] = tostring((select(index, ...))) end
+    local line = ("%s %.2f %s"):format(session or "?", GetTime(), table.concat(parts, " | "))
+    local store = ns.db and ns.db.debugLog
+    if type(store) ~= "table" then held[#held + 1] = line; return end
+    store[#store + 1] = line
+    -- Trimmed a lot at a time, not on every line.
+    if #store > KEEP + 200 then
+        local kept = {}
+        for index = #store - KEEP + 1, #store do kept[#kept + 1] = store[index] end
+        ns.db.debugLog = kept
+    end
+end
+ns.DebugLog = Log
+
+local function Safe(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b = pcall(fn, ...)
+    if ok then return a, b end
+end
+local function Round(value) return type(value) == "number" and math.floor(value * 100 + 0.5) / 100 or value end
+local function Clock() return debugprofilestop and debugprofilestop() or 0 end
+
+-- What the window looks like now.
+local function Snapshot(why)
+    local frame = H.Frame()
+    local width, height = Safe(GetPhysicalScreenSize)
+    Log("state", why, "screen " .. tostring(width) .. "x" .. tostring(height),
+        "ui " .. tostring(Round(Safe(UIParent.GetWidth, UIParent))) .. "x" .. tostring(Round(Safe(UIParent.GetHeight, UIParent))),
+        "ui scale " .. tostring(Round(Safe(UIParent.GetEffectiveScale, UIParent))),
+        "window " .. tostring(Round(frame and Safe(frame.GetWidth, frame))) .. "x" .. tostring(Round(frame and Safe(frame.GetHeight, frame)))
+            .. " at scale " .. tostring(Round(frame and Safe(frame.GetScale, frame))),
+        "left " .. tostring(Round(frame and Safe(frame.GetLeft, frame))), "top " .. tostring(Round(frame and Safe(frame.GetTop, frame))),
+        "fps " .. tostring(Round(Safe(GetFramerate))), "tab " .. tostring(H.Current()), "pad active " .. tostring(padActive), H.Info())
+end
+
+-- Words cut short and things outside the window, each once a session.
+local told = {}
+local function Tell(kind, what, where)
+    local key = kind .. what
+    if told[key] then return end
+    told[key] = true
+    Log(kind, where, what)
+end
+local function Audit()
+    local frame = H.Frame()
+    if not (frame and frame:IsShown()) then return end
+    local left, right = Safe(frame.GetLeft, frame), Safe(frame.GetRight, frame)
+    local top, bottom = Safe(frame.GetTop, frame), Safe(frame.GetBottom, frame)
+    if not (type(left) == "number" and type(right) == "number" and type(top) == "number" and type(bottom) == "number") then return end
+    local tab, seen = tostring(H.Current()), 0
+    local function Words(region)
+        return region.GetText and Safe(region.GetText, region) or nil
+    end
+    local function Walk(parent, scrolled)
+        seen = seen + 1
+        if seen > 2500 then return end
+        for _, region in ipairs({ parent:GetRegions() }) do
+            if region.IsTruncated and Safe(region.IsVisible, region) and Safe(region.IsTruncated, region) then
+                local text = Words(region)
+                if type(text) == "string" then Tell("cut short", text, tab .. (H.IsRoomy() and " large" or " small")) end
+            end
+        end
+        for _, child in ipairs({ parent:GetChildren() }) do
+            if Safe(child.IsVisible, child) then
+                local inScroll = scrolled or Safe(child.GetObjectType, child) == "ScrollFrame"
+                local l, r, t, b = Safe(child.GetLeft, child), Safe(child.GetRight, child), Safe(child.GetTop, child), Safe(child.GetBottom, child)
+                if not inScroll and type(l) == "number" and type(r) == "number" and type(t) == "number" and type(b) == "number"
+                        and (l < left - 1 or r > right + 1 or t > top + 1 or b < bottom - 1) then
+                    local label = rawget(child, "label")
+                    Tell("outside", label and Words(label) or "a piece", tab)
+                end
+                Walk(child, inScroll)
+            end
+        end
+    end
+    Walk(frame, false)
+end
+local auditDue = false
+local function AuditSoon()
+    if auditDue or not (C_Timer and C_Timer.After) then return end
+    auditDue = true
+    C_Timer.After(0.6, function()
+        auditDue = false
+        local ok, why = pcall(Audit)
+        if not ok then Log("audit failed", why) end
+    end)
+end
+
+-- Every piece of the addon's work goes through ns.Try: presses, rows, and
+-- anything slow or failed.
+local Try = ns.Try
+function ns.Try(where, fn, ...)
+    local press = type(where) == "string" and (where == "row" or where:find("^press "))
+    if press then
+        local first, second = ...
+        local target = where == "row" and second or first
+        local navigation = type(SmartNavigation) == "table" and SmartNavigation.currentButton
+        Log(where, where == "row" and type(first) == "table" and (first.name or first.label) or "", "tab " .. tostring(H.Current()),
+            navigation ~= nil and navigation == target and "controller cursor on it" or "no controller cursor")
+    end
+    local started = Clock()
+    local results = { Try(where, fn, ...) }
+    local took = Clock() - started
+    if took > SLOW then Log("slow", where, ("%.0f ms"):format(took)) end
+    if results[1] == false then Log("error", where, results[2]) end
+    if press then AuditSoon() end
+    return (table.unpack or unpack)(results, 1, 12)
+end
+
+local function Wrap(name, after)
+    local original = H[name]
+    if type(original) ~= "function" then return end
+    H[name] = function(...)
+        local a, b = original(...)
+        pcall(after, ...)
+        return a, b
+    end
+end
+Wrap("ShowTab", function(key) Log("tab", key); AuditSoon() end)
+Wrap("Say", function(text, bad) if text and text ~= "" then Log(bad and "said (bad)" or "said", text) end end)
+Wrap("Search", function(words) Log("search", words, "filters " .. tostring(H.FiltersSet())) end)
+Wrap("OpenItem", function(entry) Log("open item", entry.itemID, entry.name) end)
+Wrap("PickSell", function(entry) Log("pick to sell", entry and entry.itemID, entry and entry.name, entry and entry.commodity and "stackable" or "not stackable") end)
+Wrap("PadAttach", function() Log("controller", H.padLog) end)
+Wrap("Back", function() Log("back") end)
+Wrap("UseGame", function(yes) Log("game's window", yes) end)
+
+-- What is asked of the auction house. Hooks only watch.
+local LOOKUPS = { SendBrowseQuery = true, SendSearchQuery = true, SendSellSearchQuery = true, QueryOwnedAuctions = true }
+for _, name in ipairs({ "SendBrowseQuery", "SendSearchQuery", "SendSellSearchQuery", "QueryOwnedAuctions", "PostItem", "PostCommodity",
+        "ConfirmPostItem", "ConfirmPostCommodity", "PlaceBid", "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase",
+        "CancelCommoditiesPurchase", "CancelAuction" }) do
+    if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse[name]) == "function" then
+        pcall(hooksecurefunc, C_AuctionHouse, name, function(first, ...)
+            if LOOKUPS[name] then
+                asked = { name, GetTime() }
+                local ready = C_AuctionHouse.IsThrottledMessageSystemReady and Safe(C_AuctionHouse.IsThrottledMessageSystemReady)
+                Log("ask", name, type(first) == "table" and first.itemID or "", "ready after " .. tostring(ready))
+            else
+                local values = {}
+                for index = 1, select("#", ...) do values[#values + 1] = tostring((select(index, ...))) end
+                Log("call", name, type(first) == "table" and "item" or first, table.concat(values, " "))
+            end
+        end)
+    end
+end
+
+-- "Bug" in the header: a screenshot and everything about this moment, for
+-- a controller with no keyboard by it.
+local bugButton
+local function Mark(words)
+    Snapshot("marked: " .. (words and words ~= "" and words or "Bug button"))
+    told = {}
+    pcall(Audit)
+    local target = type(SmartNavigation) == "table" and SmartNavigation.currentButton
+    local label = type(target) == "table" and (target.label or target.name)
+    Log("cursor on", type(label) == "table" and label.GetText and Safe(label.GetText, label) or tostring(label))
+    if Screenshot then pcall(Screenshot) end
+    H.Say("Noted, with a screenshot. /reload or log out to save the notes.")
+end
+Wrap("Open", function()
+    if not bugButton and H.Frame() and H.sizeButton then
+        bugButton = H.Button(H.Frame(), "Bug", 46, function() Mark() end)
+        bugButton:SetPoint("RIGHT", H.sizeButton, "LEFT", -6, 0)
+        if H.sizeButton.GetFrameLevel then bugButton:SetFrameLevel((tonumber(H.sizeButton:GetFrameLevel()) or 1) + 1) end
+        H.Layout()
+    end
+    Snapshot("opened")
+    AuditSoon()
+end)
+
+local slash = SlashCmdList.AUCTIONMATE
+SlashCmdList.AUCTIONMATE = function(text, ...)
+    local command, rest = (text or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    if command == "bug" then
+        Mark(rest)
+    elseif command == "log" and rest == "clear" then
+        ns.db.debugLog = {}
+        ns.Print("The test notes are cleared.")
+    elseif command == "log" then
+        ns.Print(("%d test notes, saved when you /reload or log out. /auctionmate bug <what's wrong> adds one with a screenshot; /auctionmate log clear empties them."):format(#ns.db.debugLog))
+    else
+        return slash(text, ...)
+    end
+end
+
+local events = CreateFrame("Frame")
+for _, event in ipairs({ "PLAYER_LOGIN", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
+        "AUCTION_HOUSE_BROWSE_FAILURE", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "OWNED_AUCTIONS_UPDATED",
+        "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR",
+        "AUCTION_MULTISELL_START", "AUCTION_MULTISELL_UPDATE", "AUCTION_MULTISELL_FAILURE", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_CANCELED",
+        "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED",
+        "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONNECTED",
+        "GAME_PAD_DISCONNECTED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "PLAYER_REGEN_DISABLED", "PLAYER_LOGOUT" }) do
+    pcall(events.RegisterEvent, events, event)
+end
+local ANSWERS = { AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = true, COMMODITY_SEARCH_RESULTS_UPDATED = true, ITEM_SEARCH_RESULTS_UPDATED = true,
+    OWNED_AUCTIONS_UPDATED = true, AUCTION_HOUSE_BROWSE_FAILURE = true }
+local function Note(event, first, second)
+    if event == "PLAYER_LOGIN" then
+        session = date and date("%m%d-%H%M") or "?"
+        local old = type(ns.db.debugLog) == "table" and ns.db.debugLog or {}
+        ns.db.debugLog = old
+        for _, line in ipairs(held) do old[#old + 1] = line end
+        held = {}
+        local _, _, _, toc = Safe(GetBuildInfo)
+        Log("login", "version " .. tostring(C_AddOns and Safe(C_AddOns.GetAddOnMetadata, addonName, "Version")), "toc " .. tostring(toc),
+            "controller on " .. tostring(C_GamePad and Safe(C_GamePad.IsEnabled)), "JunkMate " .. tostring(ns.JunkMateLoaded()),
+            "Auctionator " .. tostring(ns.AuctionatorLoaded()))
+        return
+    end
+    if not session then return end
+    if event == "GAME_PAD_ACTIVE_CHANGED" then padActive = first and true or false end
+    -- Outside the auction house only what's about blocked calls is wanted.
+    local frame = H.Frame()
+    local blocked = event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN"
+    if blocked and first ~= addonName then return end
+    if not blocked and event ~= "AUCTION_HOUSE_SHOW" and event ~= "AUCTION_HOUSE_CLOSED" and not (frame and frame:IsShown()) then return end
+    local extra = ""
+    if ANSWERS[event] and asked then
+        extra = ("%.2f s after %s"):format(GetTime() - asked[2], asked[1])
+        asked = nil
+    end
+    if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+        local list = Safe(C_AuctionHouse.GetBrowseResults)
+        extra = extra .. " | " .. (type(list) == "table" and #list or 0) .. " results"
+    end
+    if event == "AUCTION_HOUSE_CLOSED" then
+        if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
+            Safe(UpdateAddOnMemoryUsage)
+            extra = ("memory %.0f KB"):format(tonumber(Safe(GetAddOnMemoryUsage, addonName)) or 0)
+        end
+    end
+    Log("event " .. event, type(first) == "table" and first.itemID or first, type(second) ~= "table" and second or "", extra)
+end
+events:SetScript("OnEvent", function(_, event, ...) pcall(Note, event, ...) end)
