@@ -783,6 +783,25 @@ do
         check(Used("post").ok > 0 and Used("post").bad == 0, "and whether it worked")
         SlashCmdList.AUCTIONMATE("bug the list jumps")
         check(ns.db.debugLog[#ns.db.debugLog] and table.concat(ns.db.debugLog):find("marked: the list jumps", 1, true), "a bug can be marked with words")
+        local reloads = 0
+        ReloadUI = function() reloads = reloads + 1 end
+        IN_COMBAT = true
+        ns.DebugAskReload()
+        check(not AuctionMateReloadBanner, "no banner in combat")
+        IN_COMBAT = false
+        ns.DebugAskReload()
+        check(AuctionMateReloadBanner:IsShown(), "a marked bug asks for a reload")
+        Click(Button("Later"))
+        ns.DebugAskReload()
+        check(not AuctionMateReloadBanner:IsShown(), "Later puts it off")
+        NOW = NOW + 599
+        ns.DebugAskReload()
+        check(not AuctionMateReloadBanner:IsShown(), "for ten minutes")
+        NOW = NOW + 2
+        ns.DebugAskReload()
+        check(AuctionMateReloadBanner:IsShown(), "and then it asks again")
+        Click(Button("Reload now"))
+        check(reloads == 1, "the button reloads")
         for i = 1, 2000 do ns.DebugLog("filler") end
         check(#ns.db.debugLog <= 1000, "the notes don't grow without end: " .. #ns.db.debugLog)
         SlashCmdList.AUCTIONMATE("log clear")

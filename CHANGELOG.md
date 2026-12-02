@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.0-test6
+
+- Test builds remind you to save the notes: a "Reload now" banner on leaving the auctioneer with a bug marked or plenty noted, and every ten minutes while there is something to save. The window's own Save button turns gold.
+
 ## 1.0.0-test5
 
 - The recorder keeps a running state: what has been used, on which screen, by controller or mouse, and whether it worked.

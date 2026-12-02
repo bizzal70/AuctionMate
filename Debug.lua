@@ -19,7 +19,9 @@ local session
 local asked                  -- { what, when }: the last look-up out
 local padActive = false
 
+local unsaved, marked = 0, false   -- notes since the last /reload, and whether a bug was marked
 local function Log(kind, ...)
+    unsaved = unsaved + 1
     local parts = { kind }
     for index = 1, select("#", ...) do parts[#parts + 1] = tostring((select(index, ...))) end
     local line = ("%s %.2f %s"):format(session or "?", GetTime(), table.concat(parts, " | "))
@@ -223,12 +225,13 @@ end
 
 -- "Bug" in the header: a screenshot and everything about this moment, for
 -- a controller with no keyboard by it.
-local bugButton
+local bugButton, saveButton
 local function Mark(words)
     local state = State()
     state.marks = state.marks or {}
     table.insert(state.marks, { at = time(), version = Version(), tab = H.Current(), words = words and words ~= "" and words or nil })
     while #state.marks > 40 do table.remove(state.marks, 1) end
+    marked = true
     Snapshot("marked: " .. (words and words ~= "" and words or "Bug button"))
     told = {}
     pcall(Audit)
@@ -243,6 +246,9 @@ Wrap("Open", function()
         bugButton = H.Button(H.Frame(), "Bug", 46, function() Mark() end)
         bugButton:SetPoint("RIGHT", H.sizeButton, "LEFT", -6, 0)
         if H.sizeButton.GetFrameLevel then bugButton:SetFrameLevel((tonumber(H.sizeButton:GetFrameLevel()) or 1) + 1) end
+        saveButton = H.Button(H.Frame(), "Save", 50, function() ReloadUI() end)
+        saveButton:SetPoint("RIGHT", bugButton, "LEFT", -6, 0)
+        saveButton:SetFrameLevel((tonumber(H.sizeButton:GetFrameLevel()) or 1) + 1)
         H.Layout()
     end
     for _, name in ipairs({ "AuctionMateHousePrev", "AuctionMateHouseNext" }) do
@@ -256,6 +262,51 @@ Wrap("Open", function()
     Snapshot("opened")
     AuditSoon()
 end)
+
+-- "Reload now": the notes reach the disk only at a /reload or logging out.
+-- It asks on leaving the auctioneer with a bug marked or a good few notes,
+-- and every ten minutes of play while there are any worth saving. Never in
+-- combat, and never over the window (its own Save turns gold instead).
+local EVERY, LEAVING, WORTH = 600, 60, 25
+local banner, bannerText, nextAsk
+local function Due(leaving)
+    if marked then return true end
+    if leaving then return unsaved >= LEAVING end
+    return unsaved >= WORTH and GetTime() >= nextAsk
+end
+local function HideBanner() if banner then banner:Hide() end end
+local function ShowBanner()
+    if not banner then
+        banner = CreateFrame("Frame", "AuctionMateReloadBanner", UIParent)
+        banner:SetFrameStrata("DIALOG")
+        banner:SetSize(460, 92)
+        banner:SetPoint("TOP", 0, -90)
+        banner:EnableMouse(true)
+        ns.Fill(banner, 0.10, 0.07, 0.03, 0.96)
+        ns.Outline(banner, 1)
+        bannerText = H.Text(banner, "GameFontNormalLarge", "CENTER")
+        bannerText:SetPoint("TOPLEFT", 12, -12)
+        bannerText:SetPoint("TOPRIGHT", -12, -12)
+        -- Sized here: not for the window's sizes to change.
+        local reload = H.Button(banner, "Reload now", 180, function() ReloadUI() end, "go")
+        reload:SetPoint("BOTTOMRIGHT", banner, "BOTTOM", -4, 10)
+        local later = H.Button(banner, "Later", 120, function() nextAsk = GetTime() + EVERY; marked = false; HideBanner() end)
+        later:SetPoint("BOTTOMLEFT", banner, "BOTTOM", 4, 10)
+    end
+    bannerText:SetText(("AuctionMate test: %d notes to save"):format(unsaved))
+    banner:Show()
+end
+local function AskReload(leaving)
+    if not (session and nextAsk) then return end
+    local frame = H.Frame()
+    local open = frame and frame:IsShown()
+    local due = Due(leaving)
+    if saveButton then saveButton.label:SetTextColor(1, due and 0.82 or 1, due and 0.2 or 1) end
+    if open or (InCombatLockdown and InCombatLockdown()) then HideBanner(); return end
+    if due and not (banner and banner:IsShown()) then ShowBanner() end
+end
+ns.DebugAskReload = AskReload
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(15, function() pcall(AskReload) end) end
 
 local slash = SlashCmdList.AUCTIONMATE
 SlashCmdList.AUCTIONMATE = function(text, ...)
@@ -302,12 +353,14 @@ local function Note(event, first, second)
         for _, line in ipairs(held) do old[#old + 1] = line end
         held = {}
         local _, _, _, toc = Safe(GetBuildInfo)
+        unsaved, marked, nextAsk = 0, false, GetTime() + EVERY
         Log("login", "version " .. tostring(C_AddOns and Safe(C_AddOns.GetAddOnMetadata, addonName, "Version")), "toc " .. tostring(toc),
             "controller on " .. tostring(C_GamePad and Safe(C_GamePad.IsEnabled)), "JunkMate " .. tostring(ns.JunkMateLoaded()),
             "Auctionator " .. tostring(ns.AuctionatorLoaded()))
         return
     end
     if not session then return end
+    if event == "PLAYER_REGEN_DISABLED" then HideBanner() end
     if event == "GAME_PAD_ACTIVE_CHANGED" then padActive = first and true or false end
     -- Outside the auction house only what's about blocked calls is wanted.
     local frame = H.Frame()
@@ -331,6 +384,7 @@ local function Note(event, first, second)
             extra = ("memory %.0f KB"):format(tonumber(Safe(GetAddOnMemoryUsage, addonName)) or 0)
         end
     end
+    if event == "AUCTION_HOUSE_CLOSED" and C_Timer and C_Timer.After then C_Timer.After(1, function() pcall(AskReload, true) end) end
     Log("event " .. event, type(first) == "table" and first.itemID or first, type(second) ~= "table" and second or "", extra)
 end
 events:SetScript("OnEvent", function(_, event, ...) pcall(Note, event, ...) end)
