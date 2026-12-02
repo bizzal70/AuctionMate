@@ -18,6 +18,9 @@ local minus10, minus1, plus1, plus10
 local open = {}              -- category -> opened out
 local chosenKind             -- the category in force, or nil for everything
 local sortBy = "price"       -- price, name or have
+local atHome = true          -- the starting list is up, not a search
+local drilling = false       -- opening up kinds: leave the controller there
+local filterPanel, filterButton
 local browsing = false       -- waiting for a search's answer
 local lastSearch = ""
 local item                   -- { itemKey, itemID, name, commodity }, while one is open
@@ -27,7 +30,7 @@ local quantity = 1
 local quote                  -- { state = "asking"/"ready"/"paying", total, at }
 
 local SORTS = { "price", "name", "have" }
-local SORT_LABEL = { price = "Cheapest first", name = "By name", have = "Most first" }
+local SORT_LABEL = { price = "Sort: cheapest", name = "Sort: name", have = "Sort: most" }
 
 ----------------------------------------------------------------------------
 -- Searching
@@ -46,6 +49,111 @@ local function ItemSorts()
 end
 H.ItemSorts = ItemSorts
 
+-- The game's own filters, kept as its window keeps them: every quality
+-- unless unticked, and "only" filters when ticked.
+local function Filters()
+    local store = type(ns.db.houseFilters) == "table" and ns.db.houseFilters or {}
+    ns.db.houseFilters = store
+    store.on = type(store.on) == "table" and store.on or {}
+    return store
+end
+local function FilterOn(filter)
+    local on = Filters().on[filter]
+    if on ~= nil then return on end
+    local standard
+    if type(AUCTION_HOUSE_DEFAULT_FILTERS) == "table" then standard = AUCTION_HOUSE_DEFAULT_FILTERS[filter] end
+    if standard ~= nil then return standard end
+    return filter >= 6 and filter <= 12
+end
+local function FilterGroups()
+    local groups = Call(C_AuctionHouse.GetFilterGroups)
+    if type(groups) == "table" and #groups > 0 then return groups end
+    return { { category = 0, filters = { 2 } }, { category = 2, filters = { 6, 7, 8, 9, 10, 11 } } }
+end
+local function FilterList()
+    local list = {}
+    for _, group in ipairs(FilterGroups()) do
+        for _, filter in ipairs(group.filters or {}) do if FilterOn(filter) then list[#list + 1] = filter end end
+    end
+    return list
+end
+-- How many are set away from the usual.
+function H.FiltersSet()
+    local store, count = Filters(), 0
+    for _, group in ipairs(FilterGroups()) do
+        for _, filter in ipairs(group.filters or {}) do
+            local on = store.on[filter]
+            if on ~= nil then
+                store.on[filter] = nil
+                if FilterOn(filter) ~= on then count = count + 1; store.on[filter] = on end
+            end
+        end
+    end
+    if (store.low or 0) > 0 or (store.high or 0) > 0 then count = count + 1 end
+    return count
+end
+function H.RefreshFilters()
+    if not filterButton then return end
+    local count = H.FiltersSet()
+    filterButton:SetLabel(count > 0 and ("Filters (%d)"):format(count) or "Filters")
+    filterButton.label:SetTextColor(1, count > 0 and 0.82 or 1, count > 0 and 0.3 or 1)
+    if filterPanel and filterPanel.Update then filterPanel:Update() end
+end
+
+-- The starting list: what's still to buy on your shopping lists, then
+-- what you looked at lately.
+local function Looked()
+    local key = ns.RealmKey()
+    ns.db.looked = type(ns.db.looked) == "table" and ns.db.looked or {}
+    ns.db.looked[key] = ns.db.looked[key] or {}
+    return ns.db.looked[key]
+end
+local function Remember(entry)
+    local list, key = Looked(), entry.itemKey
+    if not entry.name or entry.name == "..." then return end
+    for index = #list, 1, -1 do if list[index].name == entry.name then table.remove(list, index) end end
+    table.insert(list, 1, { name = entry.name, quality = entry.quality, icon = entry.icon, commodity = entry.commodity,
+        key = { itemID = key.itemID, itemLevel = key.itemLevel, itemSuffix = key.itemSuffix, battlePetSpeciesID = key.battlePetSpeciesID } })
+    while #list > 12 do table.remove(list) end
+end
+function H.HomeList()
+    local list = {}
+    for _, shopping in ipairs(type(ns.db.lists) == "table" and ns.db.lists or {}) do
+        local first = true
+        for _, wanted in ipairs(shopping.items) do
+            local need, _, each = ns.StillNeeded(wanted)
+            if need > 0 then
+                if first then list[#list + 1] = { head = "Still to buy: " .. shopping.name }; first = false end
+                list[#list + 1] = { find = wanted.name, itemID = wanted.id, name = wanted.name, need = need, price = each or 0,
+                    icon = wanted.id and C_Item and Call(C_Item.GetItemIconByID, wanted.id),
+                    quality = wanted.id and C_Item and Call(C_Item.GetItemQualityByID, wanted.id) }
+            end
+        end
+    end
+    for index, seen in ipairs(Looked()) do
+        if index == 1 then list[#list + 1] = { head = "Looked at lately" } end
+        list[#list + 1] = { itemKey = seen.key, itemID = seen.key.itemID, name = seen.name, quality = seen.quality, icon = seen.icon,
+            commodity = seen.commodity, seen = true, price = ns.UsualPrice(seen.key.itemID) or 0 }
+    end
+    return list
+end
+local function ShowHome(keep)
+    local list = H.HomeList()
+    results:SetItems(list, "Type a name and press Search, or choose a kind of thing on the left.\n\nWhat's still to buy on your shopping lists, and what you looked at lately, will show here.", keep)
+    results.heads.price:SetText("Last price, each")
+    results.heads.against:SetText("")
+    results.heads.have:SetText("Need")
+    H.PadRefresh()
+end
+function H.Home()
+    chosenKind, lastSearch, browsing, atHome = nil, "", false, true
+    if searchBox then searchBox:SetText("") end
+    H.RefreshKinds()
+    H.CloseItem(true)
+    H.Say("")
+    ShowHome()
+end
+
 -- Starts a search: words (may be empty) within the chosen kind.
 function H.Search(words)
     if not ns.AuctionOpen() then return false end
@@ -54,12 +162,18 @@ function H.Search(words)
     for _, filter in ipairs(chosenKind and chosenKind.filters or {}) do
         filters[#filters + 1] = { classID = filter.classID, subClassID = filter.subClassID, inventoryType = filter.inventoryType }
     end
-    lastSearch = words
+    lastSearch, atHome = words, false
+    if filterPanel then filterPanel:Hide() end
+    results.heads.price:SetText("From, each")
+    results.heads.against:SetText("Against usual")
+    results.heads.have:SetText("For sale")
     H.CloseItem(true)
     browsing = true
     results:SetItems({}, "Searching...")
+    local set = Filters()
     local ok = pcall(C_AuctionHouse.SendBrowseQuery, {
-        searchString = words, sorts = Sorts(), filters = {}, itemClassFilters = filters,
+        searchString = words, sorts = Sorts(), filters = FilterList(), itemClassFilters = filters,
+        minLevel = set.low or 0, maxLevel = set.high or 0,
     })
     if not ok then
         browsing = false
@@ -102,17 +216,19 @@ end
 
 function H.ShowResults(keep)
     if not results then return end
+    if atHome then ShowHome(keep); return end
     local list = ReadResults()
     local message
     if #list == 0 then
         if browsing then message = "Searching..."
         elseif lastSearch ~= "" then message = ("Nothing called \"%s\" is up for sale."):format(lastSearch)
-        else message = "Type a name and press Search, or choose a kind of thing on the left." end
+        else message = "Nothing like that is up for sale." end
+        if not browsing and H.FiltersSet() > 0 then message = message .. "\n\nYou have filters on: press Filters to change them." end
     end
     results:SetItems(list, message, keep)
     if H.Current() == "buy" and not item then
         if #list > 0 then H.Say(("%d%s kinds of thing found."):format(#list, FullResults() and "" or "+")) end
-        H.PadRefresh(not keep and results.rows[1] and results.rows[1]:IsShown() and results.rows[1] or nil)
+        H.PadRefresh(not keep and not drilling and results.rows[1] and results.rows[1]:IsShown() and results.rows[1] or nil)
     end
 end
 
@@ -146,6 +262,8 @@ local function PressKind(entry)
         open[category] = not (open[category] and chosenKind == category) or nil
     end
     chosenKind = category
+    drilling = entry.subs and true or false
+    if not category and searchBox:GetText() == "" then H.Home(); return end
     H.RefreshKinds()
     H.Search(searchBox:GetText())
 end
@@ -167,6 +285,8 @@ local function QueryItem()
 end
 
 function H.OpenItem(entry)
+    Remember(entry)
+    if filterPanel then filterPanel:Hide() end
     CancelQuote()
     item = { itemKey = entry.itemKey, itemID = entry.itemID, name = entry.name, commodity = entry.commodity,
         quality = entry.quality, icon = entry.icon, waiting = true }
@@ -245,7 +365,9 @@ end
 
 -- "12% under usual", and its colour.
 function ns.AgainstUsual(itemID, price)
-    local usual = ns.UsualPrice(itemID)
+    -- "Usual" takes several days of prices; one read says nothing.
+    local usual, _, days = ns.UsualPrice(itemID)
+    if not (days and days >= 2) then return nil end
     if not (usual and usual > 0 and price and price > 0) then return nil end
     local percent = math.floor((price / usual - 1) * 100 + 0.5)
     if percent == 0 then return "usual", 0.8, 0.8, 0.8 end
@@ -325,9 +447,10 @@ end
 function H.RefreshItem()
     if not buyPanel then return end
     local on = item ~= nil
-    for _, part in ipairs({ kinds.frame, results.frame, searchBox, view.search, sortButton }) do part:SetShown(not on) end
+    for _, part in ipairs({ kinds.frame, results.frame, searchBox, view.search, sortButton, filterButton }) do part:SetShown(not on) end
     for _, part in ipairs({ backButton, title, usualText, itemIcon, listings.frame, buyPanel, view.again }) do part:SetShown(on) end
     if not on then return end
+    filterPanel:Hide()
     title:SetText(item.name or "")
     title:SetTextColor(H.QualityColor(item.quality))
     itemIcon:SetTexture(item.icon)
@@ -384,8 +507,9 @@ function view.build(_, parent)
     searchBox:SetPoint("TOPLEFT", 200, 0)
     ns.Hint(searchBox, "Item name, or part of one")
     searchBox.hint:SetPoint("LEFT", 8, 0)
+    searchBox.hint:SetFontObject("GameFontDisable")
     searchBox:SetScript("OnEnterPressed", function(self) self:ClearFocus(); H.Search(self:GetText()) end)
-    view.search = H.Button(parent, "Search", 90, function() searchBox:ClearFocus(); H.Search(searchBox:GetText()) end, "go")
+    view.search = H.Button(parent, "Search", 90, function() searchBox:ClearFocus(); drilling = false; H.Search(searchBox:GetText()) end, "go")
     view.search:SetPoint("LEFT", searchBox, "RIGHT", 6, 0)
     sortButton = H.Button(parent, SORT_LABEL[sortBy], 130, function()
         for i, key in ipairs(SORTS) do if key == sortBy then sortBy = SORTS[i % #SORTS + 1] break end end
@@ -393,6 +517,11 @@ function view.build(_, parent)
         if sortBy == "have" then H.ShowResults() else H.Search(lastSearch) end
     end)
     sortButton:SetPoint("LEFT", view.search, "RIGHT", 6, 0)
+    filterButton = H.Button(parent, "Filters", 90, function()
+        filterPanel:SetShown(not filterPanel:IsShown())
+        H.PadRefresh(filterPanel:IsShown() and filterPanel.first or filterButton)
+    end)
+    filterButton:SetPoint("LEFT", sortButton, "RIGHT", 6, 0)
 
     kinds = H.List(parent, {
         columns = {}, noHead = true,
@@ -419,14 +548,25 @@ function view.build(_, parent)
             row.icon:SetTexture(entry.icon)
             row.name:SetText(entry.name)
             row.name:SetTextColor(H.QualityColor(entry.quality))
+            if entry.find or entry.seen then
+                row.have:SetText(entry.need and tostring(entry.need) or "")
+                row.price:SetText(entry.price > 0 and ns.MoneyText(entry.price) or "")
+                return
+            end
             row.have:SetText(entry.have > 0 and tostring(entry.have) or "")
             row.price:SetText(entry.price > 0 and ns.MoneyText(entry.price) or "bids only")
             local text, r, g, b = ns.AgainstUsual(entry.itemID, entry.price)
             row.against:SetText(text or "")
             if text then row.against:SetTextColor(r, g, b) end
         end,
-        click = function(entry) H.OpenItem(entry) end,
+        click = function(entry)
+            if entry.find then searchBox:SetText(entry.find); drilling = false; H.Search(entry.find) else H.OpenItem(entry) end
+        end,
         tip = function(entry, row)
+            if not entry.itemKey then
+                if entry.itemID then H.Tip(row, function(tip) tip:SetItemByID(entry.itemID) end) end
+                return
+            end
             H.Tip(row, function(tip)
                 local key = entry.itemKey
                 if tip.SetItemKey then tip:SetItemKey(key.itemID, key.itemLevel or 0, key.itemSuffix or 0) else tip:SetItemByID(key.itemID) end
@@ -434,6 +574,83 @@ function view.build(_, parent)
         end,
     })
     results.frame:SetPoint("BOTTOMRIGHT", 0, 0)
+
+    -- The filters, over the results.
+    filterPanel = H.Panel(parent)
+    filterPanel:SetFrameLevel((tonumber(parent:GetFrameLevel()) or 1) + 30)
+    filterPanel:SetPoint("BOTTOMRIGHT", 0, 0)
+    filterPanel:EnableMouse(true)
+    ns.Fill(filterPanel, 0.07, 0.06, 0.06, 1)
+    filterPanel:Hide()
+    -- The results go while it's up, so the controller can't wander behind it.
+    filterPanel:SetScript("OnShow", function() results.frame:Hide() end)
+    filterPanel:SetScript("OnHide", function() if not item then results.frame:Show() end end)
+    local ticks = {}
+    local names = { [2] = "Only what I can use", [6] = "Poor", [7] = "Common", [8] = "Uncommon", [9] = "Rare", [10] = "Epic", [11] = "Legendary" }
+    for _, group in ipairs(FilterGroups()) do
+        for _, filter in ipairs(group.filters or {}) do
+            local words = type(AUCTION_HOUSE_FILTER_STRINGS) == "table" and AUCTION_HOUSE_FILTER_STRINGS[filter] or names[filter]
+            if type(words) == "string" then
+                local tick = H.Button(filterPanel, words, 206, function()
+                    Filters().on[filter] = not FilterOn(filter)
+                    H.RefreshFilters()
+                end)
+                tick.fixed, tick.filter, tick.words = true, filter, words
+                ticks[#ticks + 1] = tick
+            end
+        end
+    end
+    filterPanel.first = ticks[1]
+    local levelText = H.Text(filterPanel, "GameFontHighlight")
+    levelText:SetText("Level from")
+    local toText = H.Text(filterPanel, "GameFontHighlight")
+    toText:SetText("to")
+    local low, high = H.Box(filterPanel, 56, true, 3), H.Box(filterPanel, 56, true, 3)
+    local function ReadLevels()
+        local set = Filters()
+        set.low, set.high = tonumber(low:GetText()) or 0, tonumber(high:GetText()) or 0
+        H.RefreshFilters()
+    end
+    low:SetScript("OnTextChanged", function(_, byHand) if byHand then ReadLevels() end end)
+    high:SetScript("OnTextChanged", function(_, byHand) if byHand then ReadLevels() end end)
+    low:SetScript("OnTabPressed", function() high:SetFocus() end)
+    local mine = H.Button(filterPanel, "Around my level", 150, function()
+        local level = tonumber(Call(UnitLevel, "player")) or 1
+        local set = Filters()
+        set.low, set.high = math.max(1, level - 5), level
+        H.RefreshFilters()
+    end)
+    local clear = H.Button(filterPanel, "Clear filters", 150, function()
+        ns.db.houseFilters = nil
+        H.RefreshFilters()
+    end)
+    local done = H.Button(filterPanel, "Search with these", 206, function() drilling = false; H.Search(searchBox:GetText()) end, "go")
+    function filterPanel:Update()
+        local set = Filters()
+        for _, tick in ipairs(ticks) do
+            local on = FilterOn(tick.filter)
+            tick:SetLabel((on and "|cff50d050On|r   " or "|cff909090Off|r   ") .. tick.words)
+            tick.fill:SetColorTexture(on and 0.30 or 0.10, on and 0.22 or 0.08, on and 0.12 or 0.07, 1)
+        end
+        for box, value in pairs({ [low] = set.low or 0, [high] = set.high or 0 }) do
+            if not box:HasFocus() then box:SetText(value > 0 and tostring(value) or "") end
+        end
+    end
+    H.OnLayout(function(M)
+        local gap = M.button + 8
+        filterPanel:SetPoint("TOPLEFT", 200, -gap)
+        for index, tick in ipairs(ticks) do
+            tick:SetPoint("TOPLEFT", 14 + ((index - 1) % 3) * 214, -14 - math.floor((index - 1) / 3) * gap)
+        end
+        local y = -22 - math.ceil(#ticks / 3) * gap
+        low:SetPoint("TOPLEFT", 100, y)
+        levelText:SetPoint("RIGHT", low, "LEFT", -10, 0)
+        toText:SetPoint("LEFT", low, "RIGHT", 8, 0)
+        high:SetPoint("LEFT", toText, "RIGHT", 8, 0)
+        mine:SetPoint("LEFT", high, "RIGHT", 12, 0)
+        done:SetPoint("BOTTOMLEFT", 14, 14)
+        clear:SetPoint("LEFT", done, "RIGHT", 8, 0)
+    end)
 
     backButton = H.Button(parent, "< Back", 80, function() H.CloseItem() end)
     backButton:SetPoint("TOPLEFT", 0, 0)
@@ -543,6 +760,7 @@ function view.build(_, parent)
     H.RefreshKinds()
     H.ShowResults()
     H.RefreshItem()
+    H.RefreshFilters()
 end
 
 function view.show()
@@ -552,8 +770,14 @@ end
 function view.leave() CancelQuote(); H.RefreshBuy() end
 function view.back()
     if item then H.CloseItem(); return true end
+    if filterPanel:IsShown() then filterPanel:Hide(); H.PadRefresh(filterButton); return true end
+    if not atHome then H.Home(); H.PadRefresh(kinds.rows[1]); return true end
 end
-function view.hide() CancelQuote(); item = nil end
+function view.hide()
+    CancelQuote()
+    item = nil
+    if results then H.Home() end
+end
 function view.target() return item and backButton or (kinds and kinds.rows[1]) end
 function view.tick()
     -- The game holds a price only so long.
@@ -596,6 +820,7 @@ end
 local function Requested(itemID) return H.Current() == "buy" and item and item.itemID == itemID end
 events:SetScript("OnEvent", function(_, event, arg, arg2)
     if not (ns.db and results and H.Frame() and H.Frame():IsShown()) then return end
+    if atHome and event:find("BROWSE", 1, true) then return end
     if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
         browsing = false
         ns.Try("ShowResults", H.ShowResults, event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
@@ -605,9 +830,9 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
         browsing = false
         results:SetItems({}, "The auction house couldn't search just now. Try again in a moment.")
     elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
-        if not infoPending and not item and C_Timer and C_Timer.After then
+        if not infoPending and not item and not atHome and C_Timer and C_Timer.After then
             infoPending = true
-            C_Timer.After(0.3, function() infoPending = false; if not item then ns.Try("ShowResults", H.ShowResults, true) end end)
+            C_Timer.After(0.3, function() infoPending = false; if not item and not atHome then ns.Try("ShowResults", H.ShowResults, true) end end)
         end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         if Requested(arg) then

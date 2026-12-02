@@ -31,6 +31,7 @@ local TABS = {
     { key = "mine", label = "My auctions" }, { key = "lists", label = "Shopping lists" },
 }
 local ARM_TIME = 4
+local BAR = 22               -- a list's scroll bar: wide enough for a thumb
 local TINY = 0.001
 
 local frame, footer, hintText, moneyText, sizeButton, backButton
@@ -123,12 +124,12 @@ end
 -- dragging the rows, and the game's controller navigation all scroll it.
 function H.List(parent, options)
     local list = { items = {}, rows = {}, shown = 0 }
-    local head = options.columns and not options.noHead and 18 or 0
+    local head = options.columns and not options.noHead and 24 or 0
     local box = H.Panel(parent)
     list.frame = box
     local scroll = CreateFrame("ScrollFrame", nil, box)
     scroll:SetPoint("TOPLEFT", 1, -1 - head)
-    scroll:SetPoint("BOTTOMRIGHT", -7, 1)
+    scroll:SetPoint("BOTTOMRIGHT", -BAR, 1)
     scroll:EnableMouseWheel(true)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(10, 10)
@@ -141,8 +142,8 @@ function H.List(parent, options)
         local column = options.columns[index]
         column.x = x
         if head > 0 then
-            local title = H.Text(box, "GameFontDisableSmall", column.justify or "RIGHT")
-            title:SetPoint("TOPRIGHT", x - 7, -3)
+            local title = H.Text(box, "GameFontNormalSmall", column.justify or "RIGHT")
+            title:SetPoint("TOPRIGHT", x - BAR, -7)
             title:SetWidth(column.width)
             title:SetWordWrap(false)
             title:SetText(column.title or "")
@@ -152,14 +153,29 @@ function H.List(parent, options)
     end
     list.nameRight = x
     if head > 0 and options.nameTitle then
-        local title = H.Text(box, "GameFontDisableSmall")
-        title:SetPoint("TOPLEFT", 8, -3)
+        local title = H.Text(box, "GameFontNormalSmall")
+        title:SetPoint("TOPLEFT", 8, -7)
         title:SetText(options.nameTitle)
     end
 
-    local thumb = box:CreateTexture(nil, "OVERLAY")
-    thumb:SetColorTexture(0.85, 0.63, 0.40, 0.55)
-    thumb:SetWidth(5)
+    -- The scroll bar: grab its handle and slide, or press above or below it.
+    local bar = CreateFrame("Frame", nil, box)
+    bar:SetPoint("TOPRIGHT", -1, -1 - head)
+    bar:SetPoint("BOTTOMRIGHT", -1, 1)
+    bar:SetWidth(BAR - 3)
+    bar:EnableMouse(true)
+    bar:EnableMouseWheel(true)
+    ns.Fill(bar, 0, 0, 0, 0.35)
+    -- Nothing for the controller to stop on.
+    if SmartNavigation_MarkFrameIgnored then pcall(SmartNavigation_MarkFrameIgnored, bar) end
+    local thumb = bar:CreateTexture(nil, "OVERLAY")
+    thumb:SetWidth(BAR - 7)
+    list.bar = bar
+    local held, over = nil, false   -- held: how far down the handle it was grabbed
+    local function Tint()
+        thumb:SetColorTexture(0.85, 0.63, 0.40, held and 1 or (over and 0.85 or 0.6))
+    end
+    Tint()
     list.empty = H.Text(box, "GameFontHighlight", "CENTER")
     list.empty:SetPoint("TOPLEFT", 24, -44)
     list.empty:SetPoint("TOPRIGHT", -24, -44)
@@ -170,13 +186,14 @@ function H.List(parent, options)
     end
     local function PlaceThumb()
         local range, view = Range(), tonumber(scroll:GetHeight()) or 1
-        thumb:SetShown(range > 0)
+        bar:SetShown(range > 0)
         if range > 0 then
-            local size = math.max(24, view * view / (view + range))
+            local size = math.max(44, view * view / (view + range))
             local at = (tonumber(list.at) or 0) / range * (view - size)
             thumb:SetHeight(size)
             thumb:ClearAllPoints()
-            thumb:SetPoint("TOPRIGHT", box, "TOPRIGHT", -1, -1 - head - at)
+            thumb:SetPoint("TOP", bar, "TOP", 0, -at)
+            list.thumbSize, list.thumbAt = size, at
         end
     end
     function list:ScrollTo(offset)
@@ -192,6 +209,41 @@ function H.List(parent, options)
         if type(offset) == "number" then list.at = offset; PlaceThumb() end
     end)
     scroll:SetScript("OnSizeChanged", function() list:Refresh() end)
+
+    bar:SetScript("OnMouseWheel", function(_, delta) list:ScrollTo((list.at or 0) - delta * H.M.row * 2) end)
+    -- How far down the bar the pointer is.
+    local function Pointer()
+        local _, y = GetCursorPosition()
+        local top = tonumber(bar:GetTop())
+        return top and top - y / (bar:GetEffectiveScale() or 1)
+    end
+    local function SlideTo(at)
+        local room = (tonumber(scroll:GetHeight()) or 1) - (list.thumbSize or 44)
+        if room > 0 then list:ScrollTo(at / room * Range()) end
+    end
+    local function Let() held = nil; bar:SetScript("OnUpdate", nil); Tint() end
+    bar:SetScript("OnMouseDown", function(_, button)
+        local at = button == "LeftButton" and Range() > 0 and Pointer()
+        if not at then return end
+        local from, size = list.thumbAt or 0, list.thumbSize or 44
+        if at >= from and at <= from + size then
+            held = at - from
+        else
+            -- Off the handle: bring its middle here and hold it there.
+            held = size / 2
+            SlideTo(at - held)
+        end
+        Tint()
+        bar:SetScript("OnUpdate", function()
+            if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then Let(); return end
+            local now = Pointer()
+            if now and held then SlideTo(now - held) end
+        end)
+    end)
+    bar:SetScript("OnMouseUp", Let)
+    bar:SetScript("OnHide", Let)
+    bar:SetScript("OnEnter", function() over = true; Tint() end)
+    bar:SetScript("OnLeave", function() over = false; Tint() end)
 
     local dragFrom, dragAt
     local drag = CreateFrame("Frame", nil, box)
@@ -236,10 +288,10 @@ function H.List(parent, options)
         row:SetScript("OnDragStop", StopDrag)
         row:SetScript("OnClick", function(self)
             if self.more then list.shown = list.shown + 60; list:Refresh(); H.PadRefresh()
-            elseif self.item and options.click then ns.Try("row", options.click, self.item, self) end
+            elseif self.item and not self.item.head and options.click then ns.Try("row", options.click, self.item, self) end
         end)
         row:SetScript("OnEnter", function(self)
-            if self.item and options.tip then ns.Try("tip", options.tip, self.item, self) end
+            if self.item and not self.item.head and options.tip then ns.Try("tip", options.tip, self.item, self) end
         end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         list.rows[index] = row
@@ -259,15 +311,22 @@ function H.List(parent, options)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -(index - 1) * height)
                 row.icon:SetSize(height - 8, height - 8)
-                row.name:ClearAllPoints()
-                row.name:SetPoint("LEFT", options.icon and height or 8, 0)
-                row.name:SetPoint("RIGHT", row, "RIGHT", self.nameRight, 0)
                 row.more = index > count
                 row.item = not row.more and self.items[index] or nil
-                row.icon:SetShown((options.icon and not row.more) and true or false)
+                -- A heading among the items: { head = "its words" }.
+                local head = row.item and row.item.head
+                row:SetEnabled(not head)
+                row.icon:SetShown((options.icon and not row.more and not head) and true or false)
+                row.name:ClearAllPoints()
+                row.name:SetPoint("LEFT", (options.icon and not head) and height or 8, 0)
+                row.name:SetPoint("RIGHT", row, "RIGHT", self.nameRight, 0)
                 for _, column in ipairs(options.columns or {}) do row[column.key]:SetText("") end
                 if row.more then
                     row.name:SetText(("Show more (%d)"):format(#self.items - count))
+                    row.name:SetTextColor(1, 0.82, 0.3)
+                    row.chosen:Hide()
+                elseif head then
+                    row.name:SetText(head)
                     row.name:SetTextColor(1, 0.82, 0.3)
                     row.chosen:Hide()
                 else
@@ -446,6 +505,9 @@ local function Place()
     local saved = ns.db.housePoint
     if type(saved) == "table" and saved[1] then
         frame:SetPoint(saved[1], UIParent, saved[2], saved[3], saved[4])
+    elseif H.PadUI() then
+        -- Up out of the way of the controller's action buttons.
+        frame:SetPoint("TOP", -60, -16)
     else
         frame:SetPoint("CENTER", -60, 10)
     end
@@ -580,7 +642,7 @@ local function Create()
     ns.Fill(foot, 0.10, 0.08, 0.06, 1)
     moneyText = H.Text(foot, "GameFontHighlight", "RIGHT")
     moneyText:SetPoint("RIGHT", -12, 0)
-    hintText = H.Text(foot, "GameFontDisableSmall", "RIGHT")
+    hintText = H.Text(foot, "GameFontHighlightSmall", "RIGHT")
     hintText:SetPoint("RIGHT", moneyText, "LEFT", -18, 0)
     footer = H.Text(foot, "GameFontHighlight")
     footer:SetPoint("LEFT", 12, 0)

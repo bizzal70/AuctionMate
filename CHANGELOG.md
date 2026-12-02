@@ -1,5 +1,13 @@
 # AuctionMate
 
+## 1.0.0-test2
+
+- **Buy opens on a starting list:** what's still to buy on your shopping lists, and what you looked at lately. Back (or B) returns to it from a search.
+- **The bar at the right of every list can be grabbed** and slid with a finger or the mouse, or pressed to jump; it is wide enough for a thumb.
+- **Filters**, as the game has them: only what you can use, quality, and a level range, with "Around my level". They are remembered, and the button says how many are on.
+- "Against usual" only shows when several days of prices back it up.
+- Larger column headings and hints; opening up a kind of thing leaves the controller there; the window starts higher with a controller, clear of the action buttons.
+
 ## 1.0.0-test1
 
 A test version, not on CurseForge.

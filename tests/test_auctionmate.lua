@@ -622,6 +622,48 @@ do
     check(H.Current() == "buy", "on Buy")
     check(not (AuctionMateShopping and AuctionMateShopping:IsShown()), "and the side panels stay away")
 
+    ns.db.lists = { { name = "Bags", items = { { id = 2589, name = "Linen Cloth", want = 900 } } } }
+    do
+        -- The scroll bar: 140 tall in the stub, so 40 rows overflow it.
+        local list = H.List(AuctionMateHouse, { fill = function() end, nameTitle = "x", columns = {} })
+        local items = {}
+        for i = 1, 40 do items[i] = {} end
+        list:SetItems(items)
+        local y, cursor = 0, GetCursorPosition
+        GetCursorPosition = function() return 0, y end
+        list.bar.GetTop = function() return 1000 end
+        y = 1000 - 10
+        list.bar.__scripts.OnMouseDown(list.bar, "LeftButton")
+        y = 1000 - 10 - 48
+        list.bar.__scripts.OnUpdate(list.bar)
+        local most = 40 * H.M.row - 140
+        check(math.abs(list.at - most / 2) < 1, "dragging the scroll bar halfway scrolls halfway: " .. list.at .. " of " .. most)
+        y = -5000
+        list.bar.__scripts.OnUpdate(list.bar)
+        check(list.at == most, "and no further than the end")
+        list.bar.__scripts.OnMouseUp(list.bar)
+        check(not list.bar.__scripts.OnUpdate, "letting go lets go")
+        GetCursorPosition = cursor
+    end
+    H.Home()
+    check(H.HomeList()[1].head == "Still to buy: Bags" and H.HomeList()[2].need > 0, "it starts with what's still to buy")
+    Click(Row("Linen Cloth"))
+    check(Last("SendBrowseQuery")[2].searchString == "Linen Cloth", "pressing one searches for it")
+    check(H.Back() and AuctionMateHouse:IsShown() and Said("Still to buy: Bags"), "back goes to the starting list")
+    check(H.FiltersSet() == 0, "no filters to begin with")
+    Click(Button("Filters"))
+    Click(ByLabel("|cff909090Off|r   Only what I can use"))
+    Click(ByLabel("|cff50d050On|r   Poor"))
+    Click(Button("Around my level"))
+    check(ByLabel("Filters (3)"), "the button says how many filters are on")
+    Click(Button("Search with these"))
+    local sent = Last("SendBrowseQuery")[2]
+    local has = {}
+    for _, f in ipairs(sent.filters) do has[f] = true end
+    check(has[2] and not has[6] and has[7] and sent.minLevel == 17 and sent.maxLevel == 22, "and the search uses them")
+    Click(Button("Clear filters"))
+    check(H.FiltersSet() == 0, "Clear puts them back")
+    check(ns.AgainstUsual(424242, 5) == nil, "no usual price, nothing said about it")
     check(H.Search("linen"), "a search goes out")
     check(Last("SendBrowseQuery")[2].searchString == "linen", "for the words typed")
     Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
