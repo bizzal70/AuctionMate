@@ -11,7 +11,7 @@ local addonName, ns = ...
 -- calls, slow work, and words that don't fit. No other players' names.
 
 local H = ns.H
-local KEEP = 800
+local KEEP = 8000
 local SLOW = 15              -- milliseconds
 
 local held = {}              -- before the saved data is there
@@ -29,7 +29,7 @@ local function Log(kind, ...)
     if type(store) ~= "table" then held[#held + 1] = line; return end
     store[#store + 1] = line
     -- Trimmed a lot at a time, not on every line.
-    if #store > KEEP + 200 then
+    if #store > KEEP + 1000 then
         local kept = {}
         for index = #store - KEEP + 1, #store do kept[#kept + 1] = store[index] end
         ns.db.debugLog = kept
@@ -109,7 +109,7 @@ local function Audit()
         seen = seen + 1
         if seen > 2500 then return end
         for _, region in ipairs({ parent:GetRegions() }) do
-            if region.IsTruncated and Safe(region.IsVisible, region) and Safe(region.IsTruncated, region) then
+            if region ~= rawget(parent, "who") and region.IsTruncated and Safe(region.IsVisible, region) and Safe(region.IsTruncated, region) then
                 local text = Words(region)
                 if type(text) == "string" then Tell("cut short", text, tab .. (H.IsRoomy() and " large" or " small")) end
             end
@@ -267,7 +267,7 @@ end)
 -- It asks on leaving the auctioneer with a bug marked or a good few notes,
 -- and every ten minutes of play while there are any worth saving. Never in
 -- combat, and never over the window (its own Save turns gold instead).
-local EVERY, LEAVING, WORTH = 600, 60, 25
+local EVERY, LEAVING, WORTH = 600, 100, 400
 local banner, bannerText, nextAsk
 local function Due(leaving)
     if marked then return true end
@@ -388,3 +388,290 @@ local function Note(event, first, second)
     Log("event " .. event, type(first) == "table" and first.itemID or first, type(second) ~= "table" and second or "", extra)
 end
 events:SetScript("OnEvent", function(_, event, ...) pcall(Note, event, ...) end)
+
+----------------------------------------------------------------------------
+-- Everything, without being asked
+----------------------------------------------------------------------------
+
+-- A value in a few words. Never a seller's name: only these fields of a
+-- table are read.
+local function Brief(value)
+    local kind = type(value)
+    if kind == "string" then return #value > 160 and value:sub(1, 160) .. "..." or value end
+    if kind ~= "table" then return tostring(value) end
+    if type(rawget(value, 0)) == "userdata" then
+        local label = rawget(value, "label")
+        local words = type(label) == "table" and label.GetText and Safe(label.GetText, label)
+        return "<" .. tostring(words or Safe(value.GetName, value) or "piece") .. ">"
+    end
+    local parts = {}
+    for _, key in ipairs({ "name", "label", "head", "find", "itemID", "searchString", "price", "bid", "quantity", "count", "want", "need", "have",
+            "mine", "commodity", "auctionID", "sold", "minLevel", "maxLevel" }) do
+        local field = rawget(value, key)
+        if field ~= nil and type(field) ~= "table" and type(field) ~= "function" then parts[#parts + 1] = key .. "=" .. tostring(field) end
+    end
+    if #value > 0 then parts[#parts + 1] = "#" .. #value end
+    return "{" .. table.concat(parts, " ") .. "}"
+end
+local function BriefAll(...)
+    local parts = {}
+    for index = 1, math.min(8, select("#", ...)) do parts[index] = Brief((select(index, ...))) end
+    return table.concat(parts, ", ")
+end
+
+-- Every function of the addon's: what it was given and what it gave back,
+-- when that differs from the last time. Left out: the building pieces, the
+-- ones asked every frame, and this file's own.
+local QUIET = {}
+for name in ([[Call Text Button Box Panel Fill Outline MoneyText TextWidth Usable Try Conceal Current Frame Info Armed PadUI IsRoomy OnLayout
+    AddView View KeyInfo QualityColor Tip Hint RealmKey LatestStore AuctionOpen Active JunkMateLoaded AuctionatorLoaded Wanted PumpChecks Pump
+    UsualPrice NotePrice NoteBrowse AgainstUsual AuctionState StillNeeded HaveCount ResolveItem PriceWord PriceState UndercutText ScanStatus
+    SellItemID GetSellPrice SellNote SetStatusText ScanTooltipLines CanReadNow ScansItself Auctions NextUndercut
+    Queued List Say DebugLog DebugFeature DebugAskReload LogError ErrorText StyleWindow Fit AddTabs PlaceDocked ShowItemTip]]):gmatch("%S+") do QUIET[name] = true end
+local RATE = 25              -- notes a second from any one function
+local function Trace(owner, prefix, name, original)
+    local lastIn, lastSecond, inSecond, skipped = nil, 0, 0, 0
+    local function Done(signature, started, ...)
+        local took = Clock() - started
+        local line = signature .. " -> " .. BriefAll(...)
+        if line ~= lastIn then
+            lastIn = line
+            local second = math.floor(GetTime())
+            if second ~= lastSecond then
+                if skipped > 0 then Log("fn", prefix .. name, skipped .. " more that second") end
+                lastSecond, inSecond, skipped = second, 0, 0
+            end
+            inSecond = inSecond + 1
+            if inSecond <= RATE then
+                Log("fn", prefix .. name, "(" .. line .. ")", took > 2 and ("%.1f ms"):format(took) or "")
+            else
+                skipped = skipped + 1
+            end
+        end
+        return ...
+    end
+    owner[name] = function(...)
+        if not session then return original(...) end
+        local ok, signature = pcall(BriefAll, ...)
+        return Done(ok and signature or "?", Clock(), original(...))
+    end
+end
+
+-- What the window says, whenever it says something else (no sellers).
+local lastScreen
+local function ReadScreen()
+    local frame = H.Frame()
+    if not (frame and frame:IsShown()) then return end
+    local words, seen = {}, 0
+    local function Walk(parent)
+        seen = seen + 1
+        if seen > 2500 or #words > 220 then return end
+        for _, region in ipairs({ parent:GetRegions() }) do
+            if region ~= rawget(parent, "who") and region.GetText and Safe(region.IsVisible, region) then
+                local text = Safe(region.GetText, region)
+                if type(text) == "string" and text ~= "" then
+                    words[#words + 1] = (text:gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+                end
+            end
+        end
+        for _, child in ipairs({ parent:GetChildren() }) do if Safe(child.IsVisible, child) then Walk(child) end end
+    end
+    Walk(frame)
+    local all = table.concat(words, " ; "):sub(1, 3500)
+    if all ~= lastScreen then lastScreen = all; Log("screen", tostring(H.Current()), all) end
+end
+
+-- Other windows over or under this one, each once a session.
+local function Overlaps()
+    local frame = H.Frame()
+    if not (frame and frame:IsShown()) then return end
+    local scale = Safe(frame.GetEffectiveScale, frame) or 1
+    local l, r, t, b = Safe(frame.GetLeft, frame), Safe(frame.GetRight, frame), Safe(frame.GetTop, frame), Safe(frame.GetBottom, frame)
+    if not (l and r and t and b) then return end
+    l, r, t, b = l * scale, r * scale, t * scale, b * scale
+    for _, other in ipairs({ UIParent:GetChildren() }) do
+        local forbidden = other.IsForbidden and Safe(other.IsForbidden, other)
+        if other ~= frame and not forbidden and Safe(other.IsVisible, other) then
+            local s = Safe(other.GetEffectiveScale, other)
+            local ol, oright, ot, ob = Safe(other.GetLeft, other), Safe(other.GetRight, other), Safe(other.GetTop, other), Safe(other.GetBottom, other)
+            if type(s) == "number" and type(ol) == "number" and type(oright) == "number" and type(ot) == "number" and type(ob) == "number" then
+                local name = Safe(other.GetName, other)
+                local wide, high = (oright - ol) * s, (ot - ob) * s
+                -- Full-screen holders overlap everything and mean nothing.
+                if name and wide < 1500 * s and wide > 8 and high > 8 and ol * s < r and oright * s > l and ob * s < t and ot * s > b then
+                    Tell("overlaps", name, "strata " .. tostring(Safe(other.GetFrameStrata, other)) .. (" %dx%d"):format(wide, high))
+                end
+            end
+        end
+    end
+end
+
+-- A picture of each screen of the window, once per version and device, and
+-- of the first few errors.
+local shots = 0
+local lastState
+local function Picture(what)
+    if not (Screenshot and C_Timer and C_Timer.After) then return end
+    lastState = what
+    local device = State()
+    device.pictures = type(device.pictures) == "table" and device.pictures or {}
+    local key = Version() .. " " .. what .. (H.IsRoomy() and " large" or " small")
+    if device.pictures[key] then return end
+    C_Timer.After(1.8, function()
+        local frame = H.Frame()
+        if device.pictures[key] or lastState ~= what or not (frame and frame:IsShown()) then return end
+        device.pictures[key] = time()
+        Log("screenshot", what)
+        pcall(Screenshot)
+    end)
+end
+local function Trouble(what)
+    shots = shots + 1
+    if shots > 4 or not (Screenshot and C_Timer and C_Timer.After) then return end
+    C_Timer.After(0.3, function() Log("screenshot", what); pcall(Screenshot) end)
+end
+Wrap("ShowTab", function(key) Picture("tab " .. tostring(key)) end)
+Wrap("Home", function() if H.Current() == "buy" then Picture("buy start") end end)
+Wrap("Search", function() Picture("buy results") end)
+Wrap("OpenItem", function() Picture("buy item") end)
+Wrap("PickSell", function(entry) if entry then Picture("sell item") end end)
+
+-- Typing.
+local Box = H.Box
+function H.Box(parent, width, ...)
+    local box = Box(parent, width, ...)
+    local function Say(what) return function() Log("box", what, tostring(H.Current()), Brief(box:GetText())) end end
+    box:HookScript("OnEditFocusGained", Say("entered"))
+    box:HookScript("OnEditFocusLost", Say("left with"))
+    box:HookScript("OnEnterPressed", Say("enter"))
+    return box
+end
+
+-- Cursor, scrolling, stutters and how the game is running, while it's open.
+local watch = CreateFrame("Frame")
+local since, beat, screenAt, lastCursor, lastFocus = 0, 0, 0, nil, nil
+local function Name(thing)
+    if thing == nil then return "nothing" end
+    local label = type(thing) == "table" and (rawget(thing, "label") or rawget(thing, "name"))
+    local words = type(label) == "table" and label.GetText and Safe(label.GetText, label)
+    return tostring(words or (type(thing) == "table" and Safe(thing.GetDebugName, thing)) or "?")
+end
+local function Watch(elapsed)
+    local frame = H.Frame()
+    if not (session and frame and frame:IsShown()) then return end
+    if elapsed > 0.1 then Log("stutter", ("%.0f ms"):format(elapsed * 1000), tostring(H.Current())) end
+    since, beat = since + elapsed, beat + elapsed
+    if since < 0.25 then return end
+    since = 0
+    local cursor = type(SmartNavigation) == "table" and SmartNavigation.currentButton or nil
+    if cursor ~= lastCursor then lastCursor = cursor; Log("cursor", Name(cursor)) end
+    local focus = GetCurrentKeyBoardFocus and Safe(GetCurrentKeyBoardFocus) or nil
+    if focus ~= lastFocus then lastFocus = focus; Log("keyboard in", focus and Name(focus) or "nothing") end
+    -- Reading every word costs a little: once a second is plenty.
+    if GetTime() - screenAt >= 1 then screenAt = GetTime(); ReadScreen() end
+    if beat >= 20 then
+        beat = 0
+        if UpdateAddOnMemoryUsage then Safe(UpdateAddOnMemoryUsage) end
+        Log("running", ("fps %.0f"):format(tonumber(Safe(GetFramerate)) or 0),
+            ("memory %.0f KB"):format(GetAddOnMemoryUsage and tonumber(Safe(GetAddOnMemoryUsage, addonName)) or 0),
+            "money " .. tostring(GetMoney and Safe(GetMoney)))
+        Overlaps()
+        AuditSoon()
+    end
+end
+watch:SetScript("OnUpdate", function(_, elapsed) pcall(Watch, elapsed) end)
+
+-- Taps and clicks, what was under them, and how far they slid: shows the
+-- ones that hit nothing.
+local down
+local function Pointer(event, button)
+    local frame = H.Frame()
+    if not (session and frame and frame:IsShown()) then return end
+    local x, y = GetCursorPosition()
+    if event == "GLOBAL_MOUSE_DOWN" then
+        local foci = GetMouseFoci and Safe(GetMouseFoci)
+        local under = type(foci) == "table" and foci[1] or nil
+        down = { x = x, y = y, at = GetTime(), under = Name(under) }
+    elseif down then
+        Log("tap", button, "on " .. down.under, ("at %.0f,%.0f"):format(down.x, down.y),
+            ("slid %.0f,%.0f in %.2f s"):format(x - down.x, y - down.y, GetTime() - down.at))
+        down = nil
+    end
+end
+
+-- What the auction house answered, in numbers.
+local function Answers(event, first)
+    local lines = {}
+    if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+        for index, result in ipairs(Safe(C_AuctionHouse.GetBrowseResults) or {}) do
+            if index > 12 then break end
+            lines[index] = ("%s x%s at %s"):format(tostring(result.itemKey and result.itemKey.itemID), tostring(result.totalQuantity), tostring(result.minPrice))
+        end
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        for index = 1, math.min(8, tonumber(Safe(C_AuctionHouse.GetNumCommoditySearchResults, first)) or 0) do
+            local info = Safe(C_AuctionHouse.GetCommoditySearchResultInfo, first, index)
+            if type(info) == "table" then lines[index] = ("%s x%s%s"):format(tostring(info.unitPrice), tostring(info.quantity), info.containsOwnerItem and " mine" or "") end
+        end
+    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        for index = 1, math.min(8, tonumber(Safe(C_AuctionHouse.GetNumItemSearchResults, first)) or 0) do
+            local info = Safe(C_AuctionHouse.GetItemSearchResultInfo, first, index)
+            if type(info) == "table" then
+                lines[index] = ("buyout %s bid %s%s"):format(tostring(info.buyoutAmount), tostring(info.minBid), info.containsOwnerItem and " mine" or "")
+            end
+        end
+    elseif event == "OWNED_AUCTIONS_UPDATED" then
+        for index, auction in ipairs(ns.Auctions() or {}) do
+            lines[index] = ("%s x%s at %s%s"):format(tostring(auction.itemID), tostring(auction.quantity), tostring(auction.price), auction.sold and " sold" or "")
+        end
+    else
+        return
+    end
+    Log("answer", event, table.concat(lines, "; "))
+end
+
+local more = CreateFrame("Frame")
+for _, event in ipairs({ "GLOBAL_MOUSE_DOWN", "GLOBAL_MOUSE_UP", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_UPDATED",
+        "ITEM_SEARCH_RESULTS_UPDATED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT",
+        "AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED", "AUCTION_HOUSE_NEW_RESULTS_RECEIVED", "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+        "AUCTION_HOUSE_SHOW_NOTIFICATION", "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "DISPLAY_SIZE_CHANGED",
+        "UI_SCALE_CHANGED", "CVAR_UPDATE", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "PLAYER_LOGIN" }) do
+    pcall(more.RegisterEvent, more, event)
+end
+local OUTSIDE = { TRADE_SKILL_SHOW = true, TRADE_SKILL_CLOSE = true, DISPLAY_SIZE_CHANGED = true, UI_SCALE_CHANGED = true }
+local function More(event, ...)
+    if event == "PLAYER_LOGIN" then
+        local settings = {}
+        for _, name in ipairs({ "uiScale", "useUiScale", "GamePadEnable", "gxFullscreenResolution", "gxWindowedResolution", "auctionHouseDurationDropdown",
+                "GamePadEmulateClick", "ActionButtonUseKeyDown" }) do
+            settings[#settings + 1] = name .. "=" .. tostring(C_CVar and Safe(C_CVar.GetCVar, name))
+        end
+        Log("settings", table.concat(settings, " "), "language " .. tostring(Safe(GetLocale)))
+        local mine = {}
+        for key, value in pairs(ns.db) do if type(value) ~= "table" then mine[#mine + 1] = key .. "=" .. tostring(value) end end
+        table.sort(mine)
+        Log("options", table.concat(mine, " "))
+        local names = {}
+        for index = 1, tonumber(C_AddOns and Safe(C_AddOns.GetNumAddOns)) or 0 do
+            local name = Safe(C_AddOns.GetAddOnInfo, index)
+            if name and Safe(C_AddOns.IsAddOnLoaded, index) then names[#names + 1] = name .. " " .. tostring(Safe(C_AddOns.GetAddOnMetadata, index, "Version")) end
+        end
+        Log("addons", table.concat(names, ", "))
+        return
+    end
+    if event == "GLOBAL_MOUSE_DOWN" or event == "GLOBAL_MOUSE_UP" then Pointer(event, ...); return end
+    local frame = H.Frame()
+    if event:find("^ADDON_ACTION") then
+        if (...) == addonName then Trouble(event) end
+        return
+    end
+    if not OUTSIDE[event] and not (frame and frame:IsShown()) then return end
+    if event:find("RESULTS_UPDATED") or event == "OWNED_AUCTIONS_UPDATED" then Answers(event, ...) else Log("event " .. event, BriefAll(...)) end
+end
+more:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_LOGIN" or session then pcall(More, event, ...) end
+end)
+
+-- Last, so it goes round everything above too.
+for name, fn in pairs(H) do if type(fn) == "function" and not QUIET[name] then Trace(H, "H.", name, fn) end end
+for name, fn in pairs(ns) do if type(fn) == "function" and not QUIET[name] then Trace(ns, "ns.", name, fn) end end
+ns.DebugBrief = Brief

@@ -55,7 +55,13 @@ def main(source, target):
         marks = list((device.get("marks") or {}).values())
         if marks:
             out += ["Bugs marked:", ""] + [f"- {when(m.get('at'))}, {m.get('version')}, tab {m.get('tab')}: {m.get('words') or '(no words; see the screenshot)'}" for m in marks] + [""]
-    trouble = [line for line in log if any(f" {word}" in line for word in ("error |", "slow |", "cut short |", "outside |", "said (bad) |", "marked:", "audit failed"))
+    counts = {}
+    for line in log:
+        kind = line.split(" | ")[0].split(" ", 2)[-1]
+        counts[kind] = counts.get(kind, 0) + 1
+    out += ["## What the notes hold", "", ", ".join(f"{kind} {n}" for kind, n in sorted(counts.items(), key=lambda kv: -kv[1])), ""]
+    pathlib.Path(target).with_name("AuctionMate Test Log.txt").write_text("\n".join(map(str, log)), encoding="utf-8")
+    trouble = [line for line in log if any(f" {word}" in line for word in ("error |", "slow |", "stutter |", "overlaps |", "cut short |", "outside |", "said (bad) |", "marked:", "audit failed"))
                or "BLOCKED" in line or "FORBIDDEN" in line or "DROPPED" in line]
     out += ["## Trouble in the notes", ""] + ([f"- `{line}`" for line in trouble[-80:]] or ["None."])
     out += ["", "## Blocked calls", ""] + ([f"- {list(entry.values())}" for entry in (db.get("blocked") or {}).values()] or ["None."])

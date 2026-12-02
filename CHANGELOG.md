@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.0-test7
+
+- The recorder notes everything by itself: every call with what went in and came out, what the window says, taps and slides and what was under them, the controller cursor, typing, what the auction house answered, stutters, other windows in the way, and a screenshot of each screen once per version and device.
+
 ## 1.0.0-test6
 
 - Test builds remind you to save the notes: a "Reload now" banner on leaving the auctioneer with a bug marked or plenty noted, and every ten minutes while there is something to save. The window's own Save button turns gold.
