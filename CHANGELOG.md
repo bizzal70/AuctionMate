@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.0.0-test11
+
+- Buying gear: Buy says Buying... until the game answers, and says so if the game didn't send it, so nothing is asked for twice.
+- Two days of prices that don't agree no longer count as usual; the newer is shown as last seen.
+- Going back to the start shows the top of the kinds list, folded up.
+
 ## 1.0.0-test10
 
 - Item tips open beside the window instead of over its buttons and prices.

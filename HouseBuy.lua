@@ -147,9 +147,11 @@ local function ShowHome(keep)
 end
 function H.Home()
     chosenKind, lastSearch, browsing, atHome = nil, "", false, true
+    open = {}
     H.DropSearch()
     if searchBox then searchBox:SetText("") end
     H.RefreshKinds()
+    if kinds then kinds:ScrollTo(0) end
     H.CloseItem(true)
     H.Say("")
     ShowHome()
@@ -410,6 +412,10 @@ function ns.AgainstUsual(itemID, price, itemKey)
     return ("%d%% over"):format(percent), percent > 25 and 1 or 0.9, percent > 25 and 0.45 or 0.75, percent > 25 and 0.4 or 0.4
 end
 
+-- A buyout or bid on its way: the game says when it has sent it on, and when
+-- it went through. Until then Buy is greyed, so nothing is asked for twice.
+local buying
+
 function H.RefreshBuy()
     if not item then return end
     local money = tonumber(GetMoney and Call(GetMoney)) or 0
@@ -464,6 +470,11 @@ function H.RefreshBuy()
         buyButton:Allow(false)
         return
     end
+    if buying then
+        buyButton:SetLabel("Buying...")
+        buyButton:Allow(false)
+        return
+    end
     if H.Armed(buyButton, picked.auctionID) then
         buyButton:SetLabel("Sure? Pay " .. ns.MoneyText(picked.price))
     else
@@ -512,11 +523,13 @@ local function PressBuy()
         H.RefreshBuy()
         return
     end
-    if not (picked and picked.price) then return end
+    if not (picked and picked.price) or buying then return end
     if H.Arm(buyButton, picked.auctionID, "Sure? Pay " .. ns.MoneyText(picked.price), H.RefreshBuy) then
+        buying = { id = picked.auctionID, at = GetTime() }
         if pcall(C_AuctionHouse.PlaceBid, picked.auctionID, picked.price) then
             H.Say("Buying " .. item.name .. "...")
         else
+            buying = nil
             H.Say("The game didn't take that. Nothing was bought.", true)
         end
         H.RefreshBuy()
@@ -830,6 +843,12 @@ function view.target()
 end
 function view.tick()
     SendHeld()
+    if buying and GetTime() - buying.at > (buying.sent and 8 or 2) then
+        H.Say(buying.sent and "The auction house didn't answer. Check your mail before buying again."
+            or "The game didn't send that. Press Buy again.", true)
+        buying = nil
+        H.RefreshBuy()
+    end
     -- A dropped question gets asked again.
     if browsing and sentQuery and GetTime() - sentAt > 4 and GameReady() then
         resent = resent + 1
@@ -879,11 +898,24 @@ local events = CreateFrame("Frame")
 for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
         "ITEM_KEY_ITEM_INFO_RECEIVED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_PRICE_UPDATED",
         "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
-        "PLAYER_MONEY", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" }) do
+        "PLAYER_MONEY", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
+        "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_CLOSED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 local function Requested(itemID) return H.Current() == "buy" and item and item.itemID == itemID end
 events:SetScript("OnEvent", function(_, event, arg, arg2)
+    if event == "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" or event == "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" then
+        if buying then buying.sent = true end
+        return
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        buying = nil
+        return
+    elseif event == "AUCTION_HOUSE_SHOW_ERROR" then
+        if buying then buying = nil; H.RefreshBuy() end
+        return
+    elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+        buying = nil
+    end
     if not (ns.db and results and H.Frame() and H.Frame():IsShown()) then return end
     if event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then ns.Try("SendHeld", SendHeld); return end
     if atHome and event:find("BROWSE", 1, true) then return end

@@ -212,6 +212,7 @@ for _, name in ipairs({ "SendBrowseQuery", "SendSearchQuery", "SendSellSearchQue
         "CancelCommoditiesPurchase", "CancelAuction" }) do
     if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse[name]) == "function" then
         pcall(hooksecurefunc, C_AuctionHouse, name, function(first, ...)
+            if name == "CancelAuction" then Feature("cancel an auction") end
             if LOOKUPS[name] then
                 asked = { name, GetTime() }
                 local ready = C_AuctionHouse.IsThrottledMessageSystemReady and Safe(C_AuctionHouse.IsThrottledMessageSystemReady)
@@ -344,7 +345,7 @@ local RESULTS = {
     AUCTION_MULTISELL_START = { "post several" }, AUCTION_HOUSE_POST_WARNING = { "game's low price warning" },
     COMMODITY_PURCHASE_SUCCEEDED = { "buy stackable goods" }, COMMODITY_PURCHASE_FAILED = { "buy stackable goods", true },
     COMMODITY_PRICE_UNAVAILABLE = { "buy stackable goods", true }, AUCTION_HOUSE_PURCHASE_COMPLETED = { "buy gear" },
-    AUCTION_CANCELED = { "cancel an auction" }, AUCTION_HOUSE_SHOW_ERROR = { "auction house error", true },
+    AUCTION_HOUSE_SHOW_ERROR = { "auction house error", true },
     AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = { "look-up dropped", true }, AUCTION_HOUSE_BROWSE_FAILURE = { "search", true },
     ADDON_ACTION_BLOCKED = { "blocked", true }, ADDON_ACTION_FORBIDDEN = { "blocked", true },
 }

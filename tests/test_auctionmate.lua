@@ -664,6 +664,8 @@ do
     Click(Button("Clear filters"))
     check(H.FiltersSet() == 0, "Clear puts them back")
     ns.db.history[ns.RealmKey()][515151] = { { math.floor(time() / 86400) - 1, 100 }, { math.floor(time() / 86400), 100 } }
+    ns.db.history[ns.RealmKey()][616161] = { { math.floor(time() / 86400) - 1, 40 }, { math.floor(time() / 86400), 249 } }
+    check(ns.UsualPrice(616161) == 249 and ns.AgainstUsual(616161, 250) == nil, "two days that disagree aren't a usual price")
     check(ns.AgainstUsual(515151, 50) == "50% under", "several days of prices: says how it compares")
     check(ns.AgainstUsual(515151, 50, { itemID = 515151, itemSuffix = 9 }) == nil, "but not for an ending that shares its price with others")
     check(ns.AgainstUsual(424242, 5) == nil, "no usual price, nothing said about it")
@@ -709,6 +711,7 @@ do
     check(not Last("PlaceBid"), "one press on Buy doesn't buy gear")
     Click(ByLabel("Sure? Pay"))
     check(Last("PlaceBid")[2] == 41 and Last("PlaceBid")[3] == 5000, "the second does")
+    check(Said("Buying..."), "Buy waits for the answer")
     Click(Row(ns.MoneyText(6000)))
     check(ByLabel("Yours").allowed == false, "your own can't be bought")
     H.Back()

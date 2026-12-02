@@ -163,6 +163,10 @@ function ns.UsualPrice(itemID)
         local junkDay = junkSeen and math.floor(junkSeen / 86400)
         -- A JunkMate read days newer than anything searched here wins.
         if not (junkDay and newest < Today() - STALE_DAYS and junkDay > newest) then
+            -- Two days that don't agree don't make a usual price: the newer
+            -- is only the last one seen.
+            local one, two = days[1][2], days[2] and days[2][2]
+            if #days == 2 and math.max(one, two) > 1.5 * math.min(one, two) then return two, "AuctionMate", 1 end
             local sorted = {}
             for i, day in ipairs(days) do sorted[i] = day[2] end
             table.sort(sorted)
