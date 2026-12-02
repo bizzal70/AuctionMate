@@ -9,7 +9,7 @@ local addonName, ns = ...
 -- Saved account-wide: AuctionMateDB.lists = { { name =, items = { { id =
 -- (item ID or nil), name =, want = } } } } and AuctionMateDB.listIndex.
 
-local WIDTH, ROW_HEIGHT, ROWS = 360, 20, 9
+local WIDTH, ROW_HEIGHT, ROWS = 400, 20, 9
 local ARM_TIME = 4
 
 local panel, rows, nameLabel, addBox, totalLabel, deleteButton, searchNext, newBox
@@ -423,6 +423,9 @@ local function CreatePanel()
     new:SetPoint("LEFT", newBox, "RIGHT", 6, 0)
     searchNext = Button(panel, "Search next", 74, function() ns.SearchNext() end)
     searchNext:SetPoint("BOTTOMRIGHT", -10, 10)
+    -- The boxes take what the buttons leave, so nothing runs off the edge.
+    addBox:SetWidth(WIDTH - 16 - 6 - add:GetWidth() - 12)
+    newBox:SetWidth(math.max(100, WIDTH - 16 - 6 - new:GetWidth() - 10 - searchNext:GetWidth() - 10))
 
     panel:SetScript("OnShow", function(self) ns.PlaceDocked(self); ns.RefreshShopping() end)
     ns.Fit(panel, WIDTH, height)

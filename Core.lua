@@ -209,6 +209,14 @@ function ns.Outline(frame, alpha)
     Edge("TOPRIGHT", "BOTTOMRIGHT", true)
 end
 
+-- A label's drawn width, or nil when the game can't say yet.
+function ns.TextWidth(label)
+    local ok, width = pcall(label.GetStringWidth, label)
+    return ok and type(width) == "number" and width > 0 and width or nil
+end
+
+-- A button at least `width` wide, wider when its text needs it (a
+-- handheld's larger text: "Search next" ran past the panel's edge).
 function ns.Button(parent, text, width, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, 20)
@@ -220,6 +228,8 @@ function ns.Button(parent, text, width, onClick)
     button.label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     button.label:SetPoint("CENTER")
     button.label:SetText(text)
+    local needed = ns.TextWidth(button.label)
+    if needed and needed + 16 > width then button:SetWidth(math.ceil(needed + 16)) end
     button:SetScript("OnClick", function() onClick(button) end)
     return button
 end
@@ -310,7 +320,7 @@ events:SetScript("OnEvent", function(_, event, name)
             if ns.AuctionatorLoaded() then
                 ns.Print("Auctionator is installed, so AuctionMate stays out of its way. Type /auctionmate for settings.")
             else
-                ns.Print("Prices what you sell at the auction house just under the lowest listing. Type /auctionmate for settings.")
+                ns.Print("Suggests a price for what you sell at the auction house, just under the lowest listing. Type /auctionmate for settings.")
             end
         end
     end
@@ -323,11 +333,11 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.OpenOptions()
     elseif command == "on" or command == "off" then
         ns.db.enabled = command == "on"
-        ns.Print(ns.db.enabled and "On: it prices what you sell, and shows your shopping lists, your auctions and crafting costs."
+        ns.Print(ns.db.enabled and "On: it suggests prices for what you sell, and shows your shopping lists, your auctions and crafting costs."
             or "Off: no pricing, shopping lists, auction checks or crafting costs until /auctionmate on.")
     elseif command == "undercut" then
         ns.NextUndercut()
-        ns.Print("Prices what you sell at " .. ns.UndercutText() .. " listing.")
+        ns.Print("Suggests " .. ns.UndercutText() .. " listing.")
     elseif command == "warn" then
         ns.db.warn = not ns.db.warn
         ns.Print(ns.db.warn and "Warns when a price is far below the usual." or "No more warnings about low prices.")

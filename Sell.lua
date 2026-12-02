@@ -2,16 +2,17 @@ local addonName, ns = ...
 
 -- The posting helper, on the game's own Sell tab. When you put an item in
 -- the sell slot, the game looks up its current listings; once they arrive,
--- AuctionMate sets the price just under the lowest (never under your own
--- listing), once per item, so a price you type yourself is left alone. A
--- line above the Post button says what the lowest listing and the usual
--- price are, and warns when the price is far below the usual or below what
--- a vendor pays. It never posts anything itself.
+-- AuctionMate suggests a price just under the lowest (never under your own
+-- listing), under the Post button, with the lowest listing and the usual
+-- price, and warns when the price you type is far below the usual or below
+-- what a vendor pays. It never touches the game's price box or posts:
+-- typing into the game's own sell window from an addon taints it, and the
+-- game then blocks its own windows ("AuctionMate has been blocked from an
+-- action only available to the Blizzard UI").
 
 local FAR_BELOW = 0.5       -- warn under half the usual price
 
-local priced = {}           -- sell frame -> the item ID it last priced
-local notes = {}            -- sell frame -> its line of text
+local notes = {}            -- sell frame -> { big, small } lines of text
 local lowestSeen = {}       -- item ID -> { each, own } from the latest look-up
 
 local function SellFrames()
@@ -46,17 +47,6 @@ function ns.GetSellPrice(frame)
     end
 end
 
--- Types the price into the game's price box, then lets the frame update
--- its total and deposit as it does when you type.
-local function SetSellPrice(frame, copper)
-    local input = PriceInput(frame)
-    if not (input and input.SetAmount and pcall(input.SetAmount, input, copper)) then return false end
-    for _, method in ipairs({ "UpdateTotalPrice", "UpdatePostState" }) do
-        if frame[method] then pcall(frame[method], frame) end
-    end
-    return true
-end
-
 -- The lowest current listing of an item, from the game's look-up: copper
 -- each and whether it's your own. Commodities (stackable goods) are listed
 -- by unit price, other items by buyout.
@@ -88,7 +78,25 @@ function ns.ReadLowest(itemID, itemKey)
     return cheapest, own
 end
 
--- What the line above the Post button says for a price: text and colour
+-- The suggested price for an item from the latest look-up, or nil.
+function ns.SuggestedPrice(itemID)
+    local seen = lowestSeen[itemID]
+    return seen and ns.PostPrice(seen[1], seen[2]) or nil
+end
+
+-- The big line under the Post button: the price to type, or that you have.
+-- Text and colour (r, g, b), or nil when there's nothing to go by.
+function ns.SuggestLine(itemID, price)
+    local suggested = ns.SuggestedPrice(itemID)
+    if not suggested then return nil end
+    if price == suggested then
+        return "Priced at the suggestion: " .. ns.MoneyText(suggested), 0.35, 0.85, 0.35
+    end
+    local why = lowestSeen[itemID][2] and "the same as your own listing" or (ns.UndercutText() .. " listing")
+    return "Price it at " .. ns.MoneyText(suggested) .. "\n|cffbbbbbb(" .. why .. ")|r", 1, 0.82, 0.2
+end
+
+-- What the smaller lines under it say for a price: text and colour
 -- (r, g, b), or nil.
 function ns.SellNote(itemID, price)
     local parts, r, g, b = {}, 0.8, 0.8, 0.8
@@ -118,37 +126,49 @@ function ns.SellNote(itemID, price)
     return text, r, g, b
 end
 
+-- Under the Post button, where Forever's sell window has room (above it
+-- are the game's own Deposit and Total Price lines).
 local function Note(frame)
-    local label = notes[frame]
-    if label then return label end
-    label = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetWidth(260)
-    label:SetJustifyH("CENTER")
-    label:SetWordWrap(true)
-    if frame.PostButton then
-        label:SetPoint("BOTTOM", frame.PostButton, "TOP", 0, 6)
-    else
-        label:SetPoint("BOTTOM", frame, "BOTTOM", 0, 50)
+    local note = notes[frame]
+    if note then return note end
+    note = {}
+    for i, font in ipairs({ "GameFontNormalLarge", "GameFontHighlightSmall" }) do
+        local label = frame:CreateFontString(nil, "OVERLAY", font)
+        label:SetWidth(320)
+        label:SetJustifyH("CENTER")
+        label:SetWordWrap(true)
+        note[i] = label
     end
-    notes[frame] = label
-    return label
+    if frame.PostButton then
+        note[1]:SetPoint("TOP", frame.PostButton, "BOTTOM", 0, -12)
+    else
+        note[1]:SetPoint("BOTTOM", frame, "BOTTOM", 0, 90)
+    end
+    note[2]:SetPoint("TOP", note[1], "BOTTOM", 0, -8)
+    notes[frame] = note
+    return note
+end
+
+local function HideNote(note)
+    if note then note[1]:Hide(); note[2]:Hide() end
 end
 
 local function RefreshNote(frame)
     local itemID = ns.SellItemID(frame)
-    local label = notes[frame]
-    if not itemID or not ns.Active() then
-        if label then label:Hide() end
-        return
-    end
-    label = Note(frame)
-    local text, r, g, b = ns.SellNote(itemID, ns.GetSellPrice(frame))
-    label:SetText(text)
-    label:SetTextColor(r, g, b)
-    label:Show()
+    if not itemID or not ns.Active() then HideNote(notes[frame]); return end
+    local note = Note(frame)
+    local price = ns.GetSellPrice(frame)
+    local big, r, g, b = ns.SuggestLine(itemID, price)
+    note[1]:SetText(big or " ")
+    if big then note[1]:SetTextColor(r, g, b) end
+    note[1]:Show()
+    local text, r2, g2, b2 = ns.SellNote(itemID, price)
+    note[2]:SetText(text)
+    note[2]:SetTextColor(r2, g2, b2)
+    note[2]:Show()
 end
 
--- The game's look-up has answered: price the item, once per item placed.
+-- The game's look-up has answered: what to suggest for the item.
 function ns.OnSearchResults(itemID, itemKey)
     if not ns.Active() then return end
     for _, frame in ipairs(SellFrames()) do
@@ -161,32 +181,19 @@ function ns.OnSearchResults(itemID, itemKey)
             else
                 lowestSeen[itemID] = nil
             end
-            if priced[frame] ~= itemID then
-                priced[frame] = itemID
-                local price = lowest and ns.PostPrice(lowest, own)
-                if price then
-                    -- After the game's own default price, which it sets on the same answer.
-                    C_Timer.After(0.1, function()
-                        if ns.SellItemID(frame) == itemID then SetSellPrice(frame, price); RefreshNote(frame) end
-                    end)
-                end
-            end
             RefreshNote(frame)
         end
     end
 end
 
 -- Every quarter second while a sell frame is shown: the note follows the
--- price you type, and a new item gets priced afresh.
+-- price you type.
 local watcher = CreateFrame("Frame")
 local elapsedTotal = 0
 watcher:SetScript("OnUpdate", function(_, elapsed)
     elapsedTotal = elapsedTotal + elapsed
     if elapsedTotal < 0.25 then return end
     elapsedTotal = 0
-    for frame in pairs(priced) do
-        if not (frame:IsShown() and ns.SellItemID(frame)) then priced[frame] = nil end
-    end
     for _, frame in ipairs(SellFrames()) do ns.Try("RefreshNote", RefreshNote, frame) end
 end)
 watcher:Hide()
@@ -200,9 +207,8 @@ events:SetScript("OnEvent", function(_, event, arg)
         if ns.Active() then watcher:Show() end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         watcher:Hide()
-        priced = {}
         lowestSeen = {}
-        for _, label in pairs(notes) do label:Hide() end
+        for _, note in pairs(notes) do HideNote(note) end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         ns.Try("OnSearchResults", ns.OnSearchResults, arg)
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then

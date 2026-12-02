@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 0.11.0
+
+- **Suggests the price instead of typing it in.** AuctionMate typing your price into the game's own sell window made the game block its windows afterwards ("AuctionMate has been blocked from an action only available to the Blizzard UI", seen at the profession window). Now it says the price in large letters under the Post button ("Price it at 9s 74c", 1 copper under the lowest listing) and you type it; the line turns green when you have.
+- **The price note sits under the Post button,** clear of the game's Deposit and Total Price lines (it was printed on top of them).
+- **The Shopping lists and Your auctions window is wider,** its tabs as wide as their names, and its buttons as wide as their words: on a handheld's larger text the tabs ran together and "Search next" ran off the edge.
+
 ## 0.10.3
 
 - **Clearer crafting buttons:** "Buy these: add to shopping list" and "Get these from my alts: plan it here", each explained when you hover it. The one that helps most lights up: green on "Get these from my alts" when your other characters hold enough to make more than you can alone, gold on "Buy these" when nobody has the reagents.

@@ -42,6 +42,13 @@ local function NoteText()
     end
     return ""
 end
+local function BigText()
+    for _, f in ipairs(Frames()) do
+        local text = rawget(f, "__text")
+        if text and (text:find("Price it at", 1, true) or text:find("Priced at the suggestion", 1, true)) and f.__shown then return text end
+    end
+    return ""
+end
 local function Put(itemID, listings)
     sell.slot = { itemID = itemID }
     sell.PriceInput.amount = 9999   -- the game's own default
@@ -53,7 +60,7 @@ end
 Fire("ADDON_LOADED", "AuctionMate")
 check(ns.db.enabled and ns.db.undercut == "copper" and ns.db.warn, "settings start with their defaults")
 Fire("PLAYER_LOGIN")
-check(PRINTED[#PRINTED]:find("just under the lowest listing", 1, true), "a new install gets one welcome line")
+check(PRINTED[#PRINTED]:find("Suggests a price", 1, true), "a new install gets one welcome line")
 Fire("AUCTION_HOUSE_SHOW")
 
 -- Pricing.
@@ -65,16 +72,18 @@ check(ns.PostPrice(1000) == 1000, "or the same as the lowest")
 ns.db.undercut = "copper"
 
 Put(2589, { { unitPrice = 120, quantity = 5 }, { unitPrice = 100, quantity = 20 }, { unitPrice = 300, quantity = 1 } })
-check(sell.PriceInput.amount == 99, "putting an item in the sell slot prices it 1c under the lowest listing: " .. sell.PriceInput.amount)
+check(sell.PriceInput.amount == 9999, "it never types into the game's price box (that taints the sell window)")
+check(ns.SuggestedPrice(2589) == 99 and BigText():find("Price it at", 1, true) and BigText():find("1 copper under the lowest listing", 1, true),
+    "it suggests 1c under the lowest listing, in large text under Post: " .. BigText())
 check(NoteText():find("Lowest listed: 1c 0c", 1, true) or NoteText():find("Lowest listed: 1s", 1, true) or NoteText():find("Lowest listed: 100c", 1, true) or NoteText():find("Lowest listed:", 1, true),
     "a line above Post says the lowest listing: " .. NoteText())
 check(ns.UsualPrice(2589) == 100, "and the lowest is remembered as today's price")
 
--- A price you type is left alone; a fresh look-up for the same item doesn't overwrite it.
-sell.PriceInput.amount = 150
+-- Type the suggestion and the line says so.
+sell.PriceInput.amount = 99
 Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
 RunAfters()
-check(sell.PriceInput.amount == 150, "a price you type is left alone")
+check(sell.PriceInput.amount == 99 and BigText():find("Priced at the suggestion", 1, true), "typing the suggested price turns the line green: " .. BigText())
 
 -- Your own listing is the lowest: match it.
 sell.slot = nil
@@ -84,7 +93,7 @@ local watcher
 for _, f in ipairs(Frames()) do if f.__scripts.OnUpdate and f ~= ns.rereadFrame and not watcher then watcher = f end end
 watcher.__scripts.OnUpdate(watcher, 1)
 Put(2589, { { unitPrice = 90, quantity = 5, containsOwnerItem = true }, { unitPrice = 100, quantity = 20 } })
-check(sell.PriceInput.amount == 90, "when the lowest listing is yours, it matches it rather than undercutting you")
+check(ns.SuggestedPrice(2589) == 90 and BigText():find("the same as your own listing", 1, true), "when the lowest listing is yours, it suggests matching it rather than undercutting you")
 
 -- Warnings: far below the usual, and below what a vendor pays.
 sell.slot = nil
@@ -94,7 +103,9 @@ for day = 1, 3 do
     ns.NotePrice(2592, 20000)
 end
 Put(2592, { { unitPrice = 5201, quantity = 1 } })
-check(sell.PriceInput.amount == 5200 and NoteText():find("A vendor pays more", 1, true), "it warns when a vendor pays more than the auction would: " .. NoteText())
+sell.PriceInput.amount = 5200
+watcher.__scripts.OnUpdate(watcher, 1)
+check(NoteText():find("A vendor pays more", 1, true), "it warns when a vendor pays more than the auction would: " .. NoteText())
 VENDOR[2592] = 100
 watcher.__scripts.OnUpdate(watcher, 1)
 check(NoteText():find("under half the usual price", 1, true), "and when the price is under half the usual: " .. NoteText())
@@ -120,7 +131,7 @@ ns.db.enabled = false
 sell.slot = nil
 watcher.__scripts.OnUpdate(watcher, 1)
 Put(4306, { { unitPrice = 500, quantity = 1 } })
-check(sell.PriceInput.amount == 9999, "switched off, it leaves the game's price")
+check(sell.PriceInput.amount == 9999 and BigText() == "", "switched off, it suggests nothing")
 ns.db.enabled = true
 Auctionator = {}
 sell.slot = nil

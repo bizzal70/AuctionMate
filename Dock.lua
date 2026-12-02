@@ -68,10 +68,16 @@ function ns.AddTabs(header, current)
         button.label:SetPoint("CENTER")
         button.label:SetText(tab.label)
         if not on then button.label:SetTextColor(0.75, 0.75, 0.75) end
+        -- As wide as its name needs, with room either side.
+        local needed = ns.TextWidth(button.label)
+        local width = math.max(94, needed and math.ceil(needed + 18) or 94)
+        button:SetWidth(width)
         button:SetScript("OnClick", function() ns.ShowAuctionTab(tab.key) end)
         header[tab.key .. "Tab"] = button
-        x = x + 98
+        x = x + width + 4
     end
+    -- The price status takes what's left after the tabs.
+    header.status:SetPoint("LEFT", header, "LEFT", x + 6, 0)
 end
 
 function ns.SetStatusText(header)

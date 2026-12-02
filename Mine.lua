@@ -8,7 +8,7 @@ local addonName, ns = ...
 -- deposit is lost. Cancelling happens in the click itself, as the game
 -- only allows it from a real button press.
 
-local WIDTH, ROW_HEIGHT, ROWS = 360, 20, 12
+local WIDTH, ROW_HEIGHT, ROWS = 400, 20, 12
 local WAIT = 4               -- seconds to wait for one look-up's answer
 local ARM_TIME = 4
 
