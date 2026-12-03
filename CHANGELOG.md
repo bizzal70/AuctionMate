@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.0.0-test19
+
+- The window is the size of the game's own windows; "Size: large" is there for touch.
+- Test builds: where the time goes when the window opens.
+
 ## 1.0.0-test18
 
 - My auctions says "Loading your auctions..." until the game has answered, rather than that you have nothing up.
