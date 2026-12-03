@@ -84,9 +84,13 @@ Row(panel, -260, function() return "AuctionMate's own auction house window, in p
     function() return ns.db.house ~= false end,
     function() ns.db.house = ns.db.house == false end)
 
+Row(panel, -290, function() return "Close the bags when that window opens (its Sell tab lists what is in them)" end,
+    function() return ns.db.hideBags end,
+    function() ns.db.hideBags = not ns.db.hideBags end)
+
 local openLists = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 openLists:SetSize(200, 24)
-openLists:SetPoint("TOPLEFT", 16, -296)
+openLists:SetPoint("TOPLEFT", 16, -326)
 openLists:SetText("Open shopping lists")
 openLists:SetScript("OnClick", function()
     if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end

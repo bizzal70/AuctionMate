@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.0-test15
+
+- The bags close when AuctionMate's window opens, as the Sell tab lists what is in them. They can still be opened by hand, and a setting (Options > AddOns > AuctionMate) keeps them open.
+
 ## 1.0.0-test14
 
 - Check for undercuts: an item the game hasn't loaded yet is waited for, and one that gets no answer is asked again, so one press is enough.

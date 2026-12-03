@@ -145,7 +145,7 @@ Auctionator = nil
 
 -- Settings rows and commands.
 local rows = ns.OptionRows()
-check(#rows == 6, "the settings have six rows")
+check(#rows == 7, "the settings have seven rows")
 rows[2].__scripts.OnClick(rows[2])
 check(ns.db.undercut == "percent", "the price row cycles the undercut")
 SlashCmdList.AUCTIONMATE("undercut")
@@ -582,6 +582,31 @@ do
     ns.db.house, ns.db.enabled = true, true
     ns.db.undercut, ns.db.warn = "copper", true
     local H = ns.H
+    do
+        local closed, realAfter, realClose, realBag = 0, C_Timer.After, CloseBackpack, CloseBag
+        CloseBackpack = function() closed = closed + 1 end
+        CloseBag = function() closed = closed + 1 end
+        NUM_TOTAL_BAG_FRAMES = 5
+        C_Timer.After = function(_, f) f() end
+        ns.AuctionHouseWas = AuctionHouseFrame:IsShown()
+        AuctionHouseFrame:Show()
+        ns.db.hideBags = false
+        H.Open()
+        check(closed == 0, "the bags stay open with the setting off")
+        ns.db.hideBags = true
+        H.Open()
+        check(closed == 6, "the bags close with AuctionMate's window: " .. closed)
+        IN_COMBAT = true
+        H.HideBags()
+        check(closed == 6 or not InCombatLockdown, "but not in combat")
+        IN_COMBAT = false
+        Fire("AUCTION_HOUSE_CLOSED")
+        H.HideBags()
+        check(closed == 6, "nor with the window closed")
+        if not ns.AuctionHouseWas then AuctionHouseFrame:Hide() end
+        ns.AuctionHouseWas = nil
+        C_Timer.After, CloseBackpack, CloseBag = realAfter, realClose, realBag
+    end
     local function Click(button) assert(button.allowed ~= false, "pressed a greyed-out button"); button.__scripts.OnClick(button) end
     local function Button(words)
         local found

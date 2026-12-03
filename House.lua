@@ -532,7 +532,7 @@ function H.Layout()
     for _, layout in ipairs(layouts) do ns.Try("layout", layout, M) end
     if sizeButton then sizeButton:SetLabel(SIZE_LABEL[ns.db.houseSize] or SIZE_LABEL.auto) end
     if hintText then
-        hintText:SetText(H.PadUI() and "LB RB tabs   A choose   B back   LT RT bags" or "")
+        hintText:SetText(H.PadUI() and "LB RB tabs   A choose   B back" .. (ns.db.hideBags and "" or "   LT RT bags") or "")
     end
 end
 function H.OnLayout(fn) layouts[#layouts + 1] = fn end
@@ -772,6 +772,17 @@ local function HookGame()
     end
 end
 
+-- The game opens the bags with its auction house. Closed one by one:
+-- CloseAllBags would leave the game's note of what opened them written by an
+-- addon, and using things from the bags could then be refused. The bags can
+-- still be opened by hand.
+function H.HideBags()
+    if not (frame and frame:IsShown() and ns.db.hideBags) or (InCombatLockdown and InCombatLockdown()) then return end
+    if not (CloseBackpack and CloseBag) then return end
+    pcall(CloseBackpack)
+    for bag = 1, tonumber(NUM_TOTAL_BAG_FRAMES) or 5 do pcall(CloseBag, bag) end
+end
+
 function H.Open(tab)
     if not frame then Create() end
     backButton:Hide()
@@ -782,7 +793,8 @@ function H.Open(tab)
     H.Layout()
     H.Say("")
     H.ShowTab(tab or ns.db.houseTab or "buy")
-    if C_Timer and C_Timer.After then C_Timer.After(0, function() ns.Try("PadAttach", H.PadAttach) end) end
+    -- The game's window opens them after this.
+    if C_Timer and C_Timer.After then C_Timer.After(0, function() ns.Try("HideBags", H.HideBags); ns.Try("PadAttach", H.PadAttach) end) end
 end
 
 -- Swaps to the game's window and back, for this visit.

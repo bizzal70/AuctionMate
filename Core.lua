@@ -27,6 +27,9 @@ local DEFAULTS = {
     -- game's; its size: "auto", "compact" or "roomy".
     house = true,
     houseSize = "auto",
+    -- Close the bags the game opens with the auction house: the Sell tab
+    -- lists what is in them.
+    hideBags = true,
 }
 local KEEP_DAYS = 14
 ns.ISSUES = "github.com/bizzal70/AuctionMate/issues"
