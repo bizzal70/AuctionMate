@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.0-test17
+
+- Test builds: a picture of every screen and every press.
+
 ## 1.0.0-test16
 
 - JunkMate's panel and the bags are put away before they are drawn, so nothing flashes up.
