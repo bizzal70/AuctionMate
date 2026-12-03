@@ -717,7 +717,7 @@ function view.build(_, parent)
     listings = H.List(parent, {
         nameTitle = "Price each",
         columns = {
-            { key = "count", title = "How many", width = 70 },
+            { key = "count", title = "How many", width = 86 },
             { key = "against", title = "Against usual", width = 100 },
             { key = "who", title = "Seller", width = 150, justify = "RIGHT" },
         },

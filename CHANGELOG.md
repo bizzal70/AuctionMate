@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.0.0-test14
+
+- Check for undercuts: an item the game hasn't loaded yet is waited for, and one that gets no answer is asked again, so one press is enough.
+- My auctions: names come from the auction house itself and appear as they load, instead of "item 4240".
+- Buy: the whole "How many" heading shows.
+- Passing quickly over the My auctions tab no longer asks the game for anything.
+
 ## 1.0.0-test13
 
 - Selling gear: looks up what others ask the way that works on Forever. Test 12 said "Nobody else is selling this" when others were; it now only says so when the game says so.

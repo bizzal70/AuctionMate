@@ -452,9 +452,32 @@ LISTINGS[2589] = {}
 ns.CheckAuctions()
 clock = clock + 10
 mine.__scripts.OnUpdate(mine, 1)
-check(ns.AuctionState(Find(2589)) == "unknown" and SEARCHED[#SEARCHED] == 2320, "an unanswered look-up is given up and the next one goes")
+check(ns.AuctionState(Find(2589)) == "checking" and SEARCHED[#SEARCHED] == 2320, "an unanswered look-up goes to the back and the next one goes")
 Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2320)
 Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 4306)
+check(SEARCHED[#SEARCHED] == 2589, "then it is asked once more")
+clock = clock + 10
+mine.__scripts.OnUpdate(mine, 1)
+check(ns.AuctionState(Find(2589)) == "unknown", "and given up after that")
+do
+    -- Details not loaded: waited for, not asked too soon.
+    local realInfo, loaded = C_AuctionHouse.GetItemKeyInfo, false
+    C_AuctionHouse.GetItemKeyInfo = function(key) return (loaded or key.itemID ~= 2589) and { itemName = "Linen Cloth" } or nil end
+    local count = #SEARCHED
+    ns.CheckAuctions()
+    check(#SEARCHED == count, "a look-up waits for the item's details")
+    loaded = true
+    Fire("ITEM_KEY_ITEM_INFO_RECEIVED", 2589)
+    check(#SEARCHED == count + 1 and SEARCHED[#SEARCHED] == 2589, "and goes when they arrive")
+    Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2320)
+    clock = clock + 10
+    mine.__scripts.OnUpdate(mine, 1)
+    Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2320)
+    Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 4306)
+    clock = clock + 10
+    mine.__scripts.OnUpdate(mine, 1)
+    C_AuctionHouse.GetItemKeyInfo = realInfo
+end
 ns.RefreshMine()
 check(MineText():find("1 not checked yet", 1, true) and not MineText():find("None of your auctions is undercut", 1, true),
     "an auction that wasn't checked isn't called safe: " .. MineText())

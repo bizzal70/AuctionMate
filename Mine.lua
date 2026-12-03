@@ -17,6 +17,7 @@ local offset = 0
 local auctions = {}          -- { auctionID, itemID, itemKey, name, quantity, price (each), sold }
 local results = {}           -- itemID -> { lowest = copper each not yours, or false when none }
 local queue, waitingFor, waitingSince = {}, nil, nil
+local waitingEntry          -- the queue's entry for waitingFor
 local checkPending = false   -- Check was pressed: look up what arrives later too
 local armedID, armedAt
 
@@ -50,6 +51,12 @@ function ns.ReadOwned()
                 local okName, found = pcall(C_Item.GetItemNameByID, itemID)
                 name = okName and found ~= "" and found or nil
             end
+            -- The auction house's own name for it (asking also loads it).
+            if not name and api.GetItemKeyInfo then
+                local okKey, key = pcall(api.GetItemKeyInfo, info.itemKey)
+                name = okKey and type(key) == "table" and key.itemName ~= "" and key.itemName or nil
+            end
+            if not name and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
             if not name and not namesAsked and C_Timer and C_Timer.After then
                 namesAsked = true
                 C_Timer.After(1, function()
@@ -60,7 +67,7 @@ function ns.ReadOwned()
             end
             auctions[#auctions + 1] = {
                 auctionID = info.auctionID, itemID = itemID, itemKey = info.itemKey,
-                name = name or ("item " .. itemID), quantity = tonumber(info.quantity) or 1,
+                name = name or "Loading...", quantity = tonumber(info.quantity) or 1,
                 -- The buyout per item (for stackable goods the game gives it per item).
                 price = tonumber(info.buyoutAmount), sold = info.status == sold,
             }
@@ -114,8 +121,14 @@ end
 local function Pump()
     if waitingFor then
         if time() - waitingSince < WAIT then return end
-        results[waitingFor] = results[waitingFor] or { failed = true, lowest = nil }
-        waitingFor = nil
+        -- Asked once more, after the others, before giving up on it.
+        if waitingEntry and not waitingEntry.again then
+            waitingEntry.again = true
+            queue[#queue + 1] = waitingEntry
+        else
+            results[waitingFor] = results[waitingFor] or { failed = true, lowest = nil }
+        end
+        waitingFor, waitingEntry = nil, nil
     end
     local api = C_AuctionHouse
     if #queue == 0 then return end
@@ -123,9 +136,18 @@ local function Pump()
         local ok, ready = pcall(api.IsThrottledMessageSystemReady)
         if ok and ready == false then return end
     end
+    -- The game ignores a look-up for an item whose details it hasn't loaded.
+    local first = queue[1]
+    if api.GetItemKeyInfo then
+        local ok, key = pcall(api.GetItemKeyInfo, first.itemKey)
+        if ok and key == nil then
+            first.infoAsked = first.infoAsked or time()
+            if time() - first.infoAsked < WAIT then return end
+        end
+    end
     local entry = table.remove(queue, 1)
     if pcall(api.SendSearchQuery, entry.itemKey, Sorts(), true) then
-        waitingFor, waitingSince = entry.itemID, time()
+        waitingFor, waitingSince, waitingEntry = entry.itemID, time(), entry
     end
 end
 
@@ -355,7 +377,7 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED",
-        "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_CANCELED" }) do
+        "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_CANCELED", "ITEM_KEY_ITEM_INFO_RECEIVED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, arg)
@@ -368,6 +390,17 @@ events:SetScript("OnEvent", function(_, event, arg)
             ns.ReadOwned()
             if checkPending then ns.QueueUnchecked(); Pump() end
             ns.RefreshMine()
+        end
+    elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
+        if #queue > 0 then ns.Try("PumpChecks", Pump) end
+        -- A name that wasn't there yet.
+        local missing = false
+        for _, auction in ipairs(auctions) do
+            if auction.itemID == arg and auction.name == "Loading..." then missing = true end
+        end
+        if missing then
+            ns.Try("ReadOwned", ns.ReadOwned)
+            ns.Try("RefreshMine", ns.RefreshMine)
         end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         ns.Try("OnCompetition", ns.OnCompetition, arg)

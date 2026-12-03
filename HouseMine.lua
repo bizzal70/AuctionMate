@@ -119,7 +119,12 @@ do
         end)
     end
     function view.show()
-        ns.AskOwned()
+        -- Not for a tab only passed through: the game drops questions asked too fast.
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0.3, function() if H.Current() == "mine" then ns.AskOwned() end end)
+        else
+            ns.AskOwned()
+        end
         ns.ReadOwned()
         H.RefreshMine()
         H.PadJump(list.rows[1], "UP", checkButton)
