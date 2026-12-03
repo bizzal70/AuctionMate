@@ -19,6 +19,8 @@ local quantity, price = 1, nil
 local typed = false          -- the price was changed by hand: leave it be
 local lowest, lowestOwn      -- its lowest listing, when known
 local waiting, asked = nil, 0  -- when the look-up went out (nil: none), and how many tries
+local unsent                 -- the game ignored the look-up: when to ask again
+local unloaded, readAgain = false, 0  -- things whose details the game was still loading, and looks since
 local pending                -- waiting for the game's "sure?" answer: what to confirm
 local posted                 -- { name, quantity, price, at } until the game says it's up
 local dirty = false
@@ -34,9 +36,11 @@ local function Locate(bag, slot)
     if location and Call(C_Item.DoesItemExist, location) then return location end
 end
 
+local lookedAt
 -- Everything in the bags that can be put up, one line per kind.
 function ns.Sellable()
     local list, seen = {}, {}
+    unloaded = false
     if not (C_Container and C_AuctionHouse and C_AuctionHouse.IsSellItemValid) then return list end
     for bag = 0, 5 do
         for slot = 1, tonumber(Call(C_Container.GetContainerNumSlots, bag)) or 0 do
@@ -44,6 +48,11 @@ function ns.Sellable()
             local itemID = type(info) == "table" and info.itemID
             if itemID and not info.isBound then
                 local location = Locate(bag, slot)
+                -- The game calls a thing it hasn't loaded unsellable.
+                if C_Item and C_Item.IsItemDataCachedByID and Call(C_Item.IsItemDataCachedByID, itemID) == false then
+                    unloaded = true
+                    if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+                end
                 if location and Call(C_AuctionHouse.IsSellItemValid, location, false) then
                     local status = Call(C_AuctionHouse.GetItemCommodityStatus, location)
                     local commodity = status == (Enum and Enum.ItemCommodityStatus and Enum.ItemCommodityStatus.Commodity or 2)
@@ -129,20 +138,24 @@ local function Deposit()
     return tonumber(cost) or 0
 end
 
+local early = 0              -- quick tries after an ignored look-up
 local function Query()
     local itemKey = Call(C_AuctionHouse.GetItemKeyFromItem, entry.location)
     if type(itemKey) ~= "table" then waiting = nil; return end
     waiting = GetTime()
     -- Not SendSellSearchQuery for gear: on Forever its results can't be read
     -- (seen 2026-12-02: no ITEM_SEARCH_RESULTS_UPDATED, with plenty for sale).
+    if C_AuctionHouse.GetItemKeyInfo then pcall(C_AuctionHouse.GetItemKeyInfo, itemKey) end
+    local before = H.sentCount
     pcall(C_AuctionHouse.SendSearchQuery, itemKey, entry.commodity and {} or H.ItemSorts(), true)
+    unsent = H.sentCount == before and early < 6 and GetTime() + 0.5 or nil
 end
 
 function H.PickSell(chosen)
     entry, typed, lowest, lowestOwn, pending = chosen, false, nil, nil, nil
     H.Disarm()
     price = nil
-    waiting, asked = nil, 0
+    waiting, asked, unsent, early = nil, 0, nil, 0
     if entry then
         quantity = entry.commodity and math.min(entry.count, Most()) or 1
         qtyBox:SetText(tostring(quantity))
@@ -277,6 +290,9 @@ function H.RefreshBags()
     elseif key then
         entry = nil
         competition:SetItems({}, "")
+        H.RefreshSell()
+        H.PadRefresh(bags.rows[1])
+        return
     end
     H.RefreshSell()
     H.PadRefresh()
@@ -501,7 +517,7 @@ function view.build(_, parent)
     end)
 end
 
-function view.show() H.RefreshBags() end
+function view.show() readAgain = 0; H.RefreshBags() end
 function view.target() return bags and bags.rows[1] end
 function view.back()
     if entry then H.PickSell(nil); H.PadRefresh(bags.rows[1]); return true end
@@ -509,8 +525,18 @@ end
 function view.hide() entry, posted, pending = nil, nil, nil end
 function view.tick()
     if dirty and not posted then H.RefreshBags() end
+    -- Things that weren't loaded when the list was read: look again, for a while.
+    if unloaded and not posted and readAgain < 20 and GetTime() - (lookedAt or 0) > 0.5 then
+        readAgain, lookedAt = readAgain + 1, GetTime()
+        local was = #bags.items
+        local list = ns.Sellable()
+        if #list ~= was or not unloaded then H.RefreshBags() end
+    end
     -- The game drops a look-up now and then (too many at once): ask again.
-    if waiting and entry and GetTime() - waiting > 4 then
+    if waiting and entry and unsent and GetTime() >= unsent then
+        early = early + 1
+        Query()
+    elseif waiting and entry and GetTime() - waiting > 4 then
         asked = asked + 1
         if asked <= 3 then
             Query()

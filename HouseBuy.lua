@@ -190,6 +190,7 @@ function H.Search(words)
     H.CloseItem(true)
     browsing = true
     results:SetItems({}, "Searching...")
+    H.Say("")
     local set = Filters()
     sentQuery, resent = nil, 0
     held = {
@@ -302,7 +303,13 @@ end
 local function QueryItem()
     if not item then return end
     item.askedAt = GetTime()
+    local before = H.sentCount
     pcall(C_AuctionHouse.SendSearchQuery, item.itemKey, item.commodity and {} or ItemSorts(), false)
+    -- Ignored (its details aren't loaded yet): ask again soon.
+    if H.sentCount == before and C_AuctionHouse.GetItemKeyInfo then
+        pcall(C_AuctionHouse.GetItemKeyInfo, item.itemKey)
+        item.askedAt = item.askedAt - 2.4
+    end
 end
 
 function H.OpenItem(entry)

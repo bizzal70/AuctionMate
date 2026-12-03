@@ -618,6 +618,22 @@ function H.Close()
     if frame then frame:Hide() end
 end
 
+-- Panels that dock beside the game's window and would land on this one. Put
+-- away the moment they show, before they are ever drawn.
+local watched = {}
+function H.HideOthers()
+    for _, name in ipairs({ "JunkMateAuctionHelp" }) do
+        local other = _G[name]
+        if type(other) == "table" and other.IsShown then
+            if not watched[other] and other.HookScript then
+                watched[other] = true
+                pcall(other.HookScript, other, "OnShow", function(self) if frame and frame:IsShown() then self:Hide() end end)
+            end
+            if other:IsShown() then other:Hide() end
+        end
+    end
+end
+
 local function Create()
     frame = CreateFrame("Frame", "AuctionMateHouse", UIParent)
     frame:SetFrameStrata("HIGH")
@@ -702,13 +718,11 @@ local function Create()
     frame:SetScript("OnUpdate", function(_, elapsed)
         -- The game's window may open a moment after ours.
         H.Conceal()
+        H.HideOthers()
+        H.HideBags()
         since = since + elapsed
         if since < 0.4 then return end
         since = 0
-        -- JunkMate's "to sell here" list docks beside the game's window, so
-        -- it would land on this one; the Sell tab has the same things.
-        local other = JunkMateAuctionHelp
-        if other and other:IsShown() then other:Hide() end
         local view = views[H.tab]
         if view and view.tick then ns.Try("tick " .. H.tab, view.tick) end
     end)
@@ -731,6 +745,19 @@ function H.Frame() return frame end
 ----------------------------------------------------------------------------
 -- Standing in for the game's window
 ----------------------------------------------------------------------------
+
+-- The game opens the bags with its window. Closed one by one: CloseAllBags
+-- would leave the game's note of what opened them written by an addon, and
+-- using things from the bags could then be refused. Only as the window opens:
+-- the bags can still be opened by hand.
+local bagsUntil = 0
+function H.HideBags()
+    if not (frame and frame:IsShown() and ns.db.hideBags ~= false) or (InCombatLockdown and InCombatLockdown()) then return end
+    if GetTime() > bagsUntil or not (CloseBackpack and CloseBag and IsAnyBagOpen) or not IsAnyBagOpen() then return end
+    bagsUntil = 0
+    pcall(CloseBackpack)
+    for bag = 1, tonumber(NUM_TOTAL_BAG_FRAMES) or 5 do pcall(CloseBag, bag) end
+end
 
 -- Whether this window should be the one showing.
 function H.Wanted()
@@ -772,21 +799,20 @@ local function HookGame()
     end
 end
 
--- The game opens the bags with its auction house. Closed one by one:
--- CloseAllBags would leave the game's note of what opened them written by an
--- addon, and using things from the bags could then be refused. The bags can
--- still be opened by hand.
-function H.HideBags()
-    if not (frame and frame:IsShown() and ns.db.hideBags) or (InCombatLockdown and InCombatLockdown()) then return end
-    if not (CloseBackpack and CloseBag) then return end
-    pcall(CloseBackpack)
-    for bag = 1, tonumber(NUM_TOTAL_BAG_FRAMES) or 5 do pcall(CloseBag, bag) end
-end
+-- How many questions the game has passed on or queued. It ignores a look-up
+-- for an item whose details it hasn't loaded, without a word: then this
+-- doesn't move during the call.
+H.sentCount = 0
+local sent = CreateFrame("Frame")
+pcall(sent.RegisterEvent, sent, "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
+pcall(sent.RegisterEvent, sent, "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
+sent:SetScript("OnEvent", function() H.sentCount = H.sentCount + 1 end)
 
 function H.Open(tab)
     if not frame then Create() end
     backButton:Hide()
     HookGame()
+    bagsUntil = GetTime() + 1
     frame:Show()
     H.Conceal()
     RefreshMoney()
@@ -794,7 +820,7 @@ function H.Open(tab)
     H.Say("")
     H.ShowTab(tab or ns.db.houseTab or "buy")
     -- The game's window opens them after this.
-    if C_Timer and C_Timer.After then C_Timer.After(0, function() ns.Try("HideBags", H.HideBags); ns.Try("PadAttach", H.PadAttach) end) end
+    if C_Timer and C_Timer.After then C_Timer.After(0, function() ns.Try("PadAttach", H.PadAttach) end) end
 end
 
 -- Swaps to the game's window and back, for this visit.

@@ -1,5 +1,13 @@
 # AuctionMate
 
+## 1.0.0-test16
+
+- JunkMate's panel and the bags are put away before they are drawn, so nothing flashes up.
+- A look-up the game ignored is asked again at once, instead of after 4 seconds: the first thing you choose to sell shows its prices sooner.
+- Sell: things the game was still loading are no longer missing from the list until the bags change.
+- After the last of something is put up, the controller goes to the top of the bags list.
+- A new search clears the count of the one before.
+
 ## 1.0.0-test15
 
 - The bags close when AuctionMate's window opens, as the Sell tab lists what is in them. They can still be opened by hand, and a setting (Options > AddOns > AuctionMate) keeps them open.

@@ -120,7 +120,7 @@ end
 -- The next look-up, when the game is ready for one.
 local function Pump()
     if waitingFor then
-        if time() - waitingSince < WAIT then return end
+        if time() - waitingSince < (waitingEntry and waitingEntry.unsent and 1 or WAIT) then return end
         -- Asked once more, after the others, before giving up on it.
         if waitingEntry and not waitingEntry.again then
             waitingEntry.again = true
@@ -146,7 +146,9 @@ local function Pump()
         end
     end
     local entry = table.remove(queue, 1)
+    local before = ns.H and ns.H.sentCount
     if pcall(api.SendSearchQuery, entry.itemKey, Sorts(), true) then
+        entry.unsent = before ~= nil and ns.H.sentCount == before
         waitingFor, waitingSince, waitingEntry = entry.itemID, time(), entry
     end
 end

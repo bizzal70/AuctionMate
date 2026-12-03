@@ -584,6 +584,7 @@ do
     local H = ns.H
     do
         local closed, realAfter, realClose, realBag = 0, C_Timer.After, CloseBackpack, CloseBag
+        IsAnyBagOpen = function() return true end
         CloseBackpack = function() closed = closed + 1 end
         CloseBag = function() closed = closed + 1 end
         NUM_TOTAL_BAG_FRAMES = 5
@@ -592,9 +593,11 @@ do
         AuctionHouseFrame:Show()
         ns.db.hideBags = false
         H.Open()
+        H.HideBags()
         check(closed == 0, "the bags stay open with the setting off")
         ns.db.hideBags = true
         H.Open()
+        H.HideBags()
         check(closed == 6, "the bags close with AuctionMate's window: " .. closed)
         IN_COMBAT = true
         H.HideBags()
