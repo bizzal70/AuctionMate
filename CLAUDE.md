@@ -20,15 +20,14 @@ Auction house helper for WoW Forever (1.60.x, Retail API). One addon, one reposi
 - `Options.lua`: Settings canvas "AuctionMate" with three rows; `/auctionmate` opens it (`Settings.OpenToCategory`).
 - **Not yet seen in game:** all of it. The sell frame field names (`PriceInput`, `PostButton`, `GetItem`) are Retail's Blizzard_AuctionHouseUI; the user says Forever's AH looks modern (Buy/Sell/Auctions tabs).
 
-## The window (1.0, branch v1-window)
+## The window (1.0)
 
 `House.lua` is the shell (frame, tabs, widgets, sizes, controller, swapping
 with the game's window), `HouseBuy/HouseSell/HouseMine.lua` the tabs. The
 game's window must stay shown (hiding it ends the visit), so it is scaled to
 nothing; never call its methods (taint). Post, buy, bid and cancel only inside
 a press. `/auctionmate debug` prints `H.Info()` and blocked calls. A `v*` tag
-uploads to CurseForge: test builds get no tag.
+uploads to CurseForge.
 
-`Debug.lua` is the test builds' recorder (`db.debugLog`): it wraps and hooks
-from outside, nothing calls it. For a public release put `#` before it in the
-TOC; `tests/run.py` fails a version without "test" in it that still lists it.
+The test builds' recorder (Debug.lua, tools/state.py) is on the branch
+`test-recorder`; `tests/run.py` fails when any of it is here.

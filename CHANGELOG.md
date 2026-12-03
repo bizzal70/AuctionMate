@@ -1,113 +1,13 @@
 # AuctionMate
 
-## 1.0.0-test19
-
-- The window is the size of the game's own windows; "Size: large" is there for touch.
-- Test builds: where the time goes when the window opens.
-
-## 1.0.0-test18
-
-- My auctions says "Loading your auctions..." until the game has answered, rather than that you have nothing up.
-- Search results whose names are still on their way say "Loading...".
-
-## 1.0.0-test17
-
-- Test builds: a picture of every screen and every press.
-
-## 1.0.0-test16
-
-- JunkMate's panel and the bags are put away before they are drawn, so nothing flashes up.
-- A look-up the game ignored is asked again at once, instead of after 4 seconds: the first thing you choose to sell shows its prices sooner.
-- Sell: things the game was still loading are no longer missing from the list until the bags change.
-- After the last of something is put up, the controller goes to the top of the bags list.
-- A new search clears the count of the one before.
-
-## 1.0.0-test15
-
-- The bags close when AuctionMate's window opens, as the Sell tab lists what is in them. They can still be opened by hand, and a setting (Options > AddOns > AuctionMate) keeps them open.
-
-## 1.0.0-test14
-
-- Check for undercuts: an item the game hasn't loaded yet is waited for, and one that gets no answer is asked again, so one press is enough.
-- My auctions: names come from the auction house itself and appear as they load, instead of "item 4240".
-- Buy: the whole "How many" heading shows.
-- Passing quickly over the My auctions tab no longer asks the game for anything.
-
-## 1.0.0-test13
-
-- Selling gear: looks up what others ask the way that works on Forever. Test 12 said "Nobody else is selling this" when others were; it now only says so when the game says so.
-- My auctions: names that weren't loaded yet no longer stay blank.
-
-## 1.0.0-test12
-
-- Selling something nobody else has up: it says so at once, instead of "The auction house isn't answering".
-- Sell: "How many, of 3" no longer runs under the buttons. My auctions: the whole heading shows.
-- Controller: the cursor no longer stops on headings.
-
-## 1.0.0-test11
-
-- Buying gear: Buy says Buying... until the game answers, and says so if the game didn't send it, so nothing is asked for twice.
-- Two days of prices that don't agree no longer count as usual; the newer is shown as last seen.
-- Going back to the start shows the top of the kinds list, folded up.
-
-## 1.0.0-test10
-
-- Item tips open beside the window instead of over its buttons and prices.
-- Controller: Up from an item's first listing goes to Back, choosing a listing goes to Buy, and Back returns to the line it was opened from. Coming back to Buy starts in the results.
-- Gear listings: the column with the time left says so.
-
-## 1.0.0-test9
-
-- Choosing kinds quickly showed the wrong list: the auction house drops a search sent too soon after the last, and the older answer showed under the newer name. The latest search now waits its turn, and one that gets no answer is asked again. So is an opened item.
-- Sell: the price column says Usual, which is what it is, and updates when the price is looked up.
-- Shopping lists: the controller starts on Add when the list is empty.
-- The recorder tells the mouse from the controller.
-
-## 1.0.0-test8
-
-- Controller: the cursor starts in the list on opening, and Down from the top buttons and from Check for undercuts reaches the list. Before, the game's cursor found nothing there and stayed on the top row.
-- What a search found no longer stays at the bottom of the other tabs.
-- Sell: more room for item names.
-- The recorder skips windows that are underneath this one.
-
-## 1.0.0-test7
-
-- The recorder notes everything by itself: every call with what went in and came out, what the window says, taps and slides and what was under them, the controller cursor, typing, what the auction house answered, stutters, other windows in the way, and a screenshot of each screen once per version and device.
-
-## 1.0.0-test6
-
-- Test builds remind you to save the notes: a "Reload now" banner on leaving the auctioneer with a bug marked or plenty noted, and every ten minutes while there is something to save. The window's own Save button turns gold.
-
-## 1.0.0-test5
-
-- The recorder keeps a running state: what has been used, on which screen, by controller or mouse, and whether it worked.
-
-## 1.0.0-test4
-
-- Test builds record what the window does (Debug.lua, left out of public releases). **Bug** in the header, or `/auctionmate bug what's wrong`, marks the moment with a screenshot; `/auctionmate log` says how many notes there are. No other players' names are kept.
-
-## 1.0.0-test3
-
-- An open item on Buy has **Add to shopping list**.
-- "Against usual" leaves out items with endings ("of the Falcon"): every ending shares one price, so it read "567% over".
-- Sell asks again when the game drops a price look-up, and says "Last price" or "Last seen" when only one price backs it up.
-- My auctions says "none undercut" after a check finds none. The window is solid, so names behind it don't show through.
-
-## 1.0.0-test2
-
-- **Buy opens on a starting list:** what's still to buy on your shopping lists, and what you looked at lately. Back (or B) returns to it from a search.
-- **The bar at the right of every list can be grabbed** and slid with a finger or the mouse, or pressed to jump; it is wide enough for a thumb.
-- **Filters**, as the game has them: only what you can use, quality, and a level range, with "Around my level". They are remembered, and the button says how many are on.
-- "Against usual" only shows when several days of prices back it up.
-- Larger column headings and hints; opening up a kind of thing leaves the controller there; the window starts higher with a controller, clear of the action buttons.
-
-## 1.0.0-test1
-
-A test version, not on CurseForge.
+## 1.0.0
 
 - **AuctionMate's own auction house window,** in place of the game's and of the panels beside it: Buy, Sell, My auctions and Shopping lists, one tab each.
-- **For a controller, a touchscreen, or a keyboard and mouse.** Rows and buttons are large with a controller and small without (or pick with the Size button); lists scroll by wheel, finger or stick.
-- **The price is filled in again** on the Sell tab: it's AuctionMate's own box, so nothing of the game's is touched.
+- **For a controller, a touchscreen, or a keyboard and mouse.** Rows and buttons are large for a thumb or small for a mouse (the Size button); lists scroll by wheel, finger, stick or the bar at the right. LB and RB change tabs.
+- **Buy** opens on what's still to buy on your shopping lists and what you looked at lately. Filters as the game has them, and "Against usual" says how a price compares when several days of prices back it up.
+- **Sell** lists what's in your bags and fills the price in for you: it's AuctionMate's own box, so nothing of the game's is touched. You still press Post.
+- **My auctions** checks every one for undercuts in one press, and can take one down.
+- The bags close when the window opens, as Sell lists what is in them (a setting keeps them open).
 - "Game's window" swaps to the game's for a visit; `/auctionmate window` turns AuctionMate's off.
 
 ## 0.11.0

@@ -4,15 +4,15 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 
 ## What it does
 
-- **Suggests a price for what you sell.** On the auction house's Sell tab, put an item in the slot: once the game has looked up the current listings, AuctionMate says in large letters under the Post button what to price it at: 1 copper under the lowest listing (or 5% under, or the same: your choice). If the lowest listing is your own, it suggests matching it instead of undercutting you. Type that price and the line turns green. AuctionMate never types into the game's price box itself: an addon doing that makes the game block its own windows ("blocked from an action only available to the Blizzard UI").
-- **Says what the item usually goes for.** A line under the suggestion shows the lowest listing right now and the usual price: the middle of the lowest prices AuctionMate has seen on each of the last 14 days, with how many days it rests on. With only one price to go on it says "last seen" instead of "usual". For items it hasn't seen lately, JunkMate's auction prices (from the last 30 days) stand in when JunkMate is installed.
-- **Warns before you post too low.** The line turns red when your price is under half the usual, or when a vendor would pay more than the auction would after the auction house's 5% cut.
-- **Shows what a craft costs and makes.** Beside the profession window, for the recipe you've picked: each reagent's auction price, the whole craft's cost, what the result sells for after the auction house's 5% cut, and the profit or loss. Reagents without a price yet are named rather than guessed.
-- **Shopping lists.** Named lists of things to buy, with how many you want. They show how many you already have in your bags, what's still to buy and roughly what it costs. At the auction house, **Search** runs the game's own search for an item and **Search next** steps through what's still needed; you buy in the game's Buy tab as usual. The crafting panel's "Add the reagents to a shopping list" fills a list from a recipe. Add items by typing a name or shift-clicking an item into the box.
-- **Says which of your auctions are undercut.** The Your auctions panel lists what you have up; **Check** looks up each item's listings and marks each as the lowest, the only one, sold, or undercut and by how much. **Cancel** (press twice; it says what deposit you lose) takes one down so you can post it again lower.
-- **Learns prices as you go.** Every search you make at the auction house is remembered. Without JunkMate, AuctionMate also reads the whole auction house when you open it (the game allows that once every 15 minutes); with JunkMate installed, JunkMate does that read and AuctionMate uses its prices.
-- **Never posts anything itself.** You still press Post.
-- **Stays out of Auctionator's way.** With Auctionator installed, AuctionMate does nothing at all (Auctionator has its own selling and crafting views), so the two never fight.
+- **Its own auction house window,** in place of the game's, for keyboard and mouse, controller, or touch. "Game's window" swaps to the game's for a visit.
+- **Buy:** opens on what's still to buy on your shopping lists and what you looked at lately. Search, browse by kind, filter, and see how a price compares with the usual one.
+- **Sell:** what's in your bags, with the price filled in: 1 copper under the lowest listing (or 5% under, or the same: your choice). If the lowest is your own, it matches it. It warns you when the price is far under the usual, or when a vendor would pay more.
+- **My auctions:** what you have up, sold, or undercut and by how much, in one check. **Cancel** (press twice; it says what deposit you lose) takes one down.
+- **Shopping lists:** named lists of things to buy, with how many you have and what's still to buy.
+- **Shows what a craft costs and makes,** beside the profession window: each reagent's auction price, the whole cost, what the result sells for after the auction house's 5% cut, and the profit or loss.
+- **Learns prices as you go.** The usual price is the middle of the lowest prices seen on each of the last 14 days. With JunkMate installed, its prices stand in for what AuctionMate hasn't seen.
+- **Never posts, buys or cancels anything by itself.**
+- **Stays out of Auctionator's way.** With Auctionator installed, AuctionMate does nothing at all.
 
 ## Settings
 
@@ -25,6 +25,7 @@ Esc > Options > AddOns > AuctionMate, or type:
 | `/auctionmate undercut` | 1 copper under, 5% under, or the same as the lowest listing |
 | `/auctionmate warn` | The warning about low prices on or off |
 | `/auctionmate check` | Your auctions, and which are undercut (at the auction house) |
+| `/auctionmate window` | AuctionMate's own auction house window, or the game's |
 | `/auctionmate lists` | Your shopping lists (they also open with the auction house) |
 | `/auctionmate craft` | Cost and profit beside the profession window on or off |
 | `/auctionmate scan` | Read the open auction house's prices now (once every 15 minutes; JunkMate's read when it's installed) |

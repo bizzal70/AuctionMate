@@ -321,6 +321,7 @@ events:SetScript("OnEvent", function(_, event, name)
         local newInstall = AuctionMateDB == nil
         AuctionMateDB = AuctionMateDB or {}
         ns.db = AuctionMateDB
+        ns.db.debugLog, ns.db.debugState = nil, nil   -- left by the test versions
         for key, value in pairs(DEFAULTS) do
             if ns.db[key] == nil then ns.db[key] = value end
         end

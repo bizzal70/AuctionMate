@@ -848,47 +848,7 @@ do
     check(AuctionMateHouse:IsShown(), "and so is the way back")
     Fire("AUCTION_HOUSE_CLOSED")
     check(not AuctionMateHouse:IsShown(), "leaving the auctioneer closes it")
-    if ns.DebugLog then
-        local log = table.concat(ns.db.debugLog, string.char(10))
-        for _, words in ipairs({ "login | version", "state | opened", "tab | sell", "search | linen", "open item | 2589", "press Post",
-                "event AUCTION_HOUSE_AUCTION_CREATED",
-                "fn | ns.PostPrice", "answer | COMMODITY_SEARCH_RESULTS_UPDATED | 100 x10", "settings | ", "options | " }) do
-            check(log:find(words, 1, true), "the recorder noted: " .. words)
-        end
-        check(not ns.DebugBrief({ seller = "Somebody", price = 5 }):find("Somebody"), "sellers' names stay out")
-        local _, device = next(ns.db.debugState)
-        local function Used(name) for key, entry in pairs(device.features) do if key:find(name, 1, true) == 1 then return entry end end end
-        for _, name in ipairs({ "open the window", "search with filters", "post", "buy stackable goods", "check for" }) do
-            check(Used(name) or name == "check for", "the state has: " .. name)
-        end
-        check(Used("post").ok > 0 and Used("post").bad == 0, "and whether it worked")
-        SlashCmdList.AUCTIONMATE("bug the list jumps")
-        check(ns.db.debugLog[#ns.db.debugLog] and table.concat(ns.db.debugLog):find("marked: the list jumps", 1, true), "a bug can be marked with words")
-        local reloads = 0
-        ReloadUI = function() reloads = reloads + 1 end
-        IN_COMBAT = true
-        ns.DebugAskReload()
-        check(not (AuctionMateReloadBanner and AuctionMateReloadBanner:IsShown()), "no banner in combat")
-        IN_COMBAT = false
-        ns.DebugAskReload()
-        check(AuctionMateReloadBanner:IsShown(), "a marked bug asks for a reload")
-        Click(Button("Later"))
-        ns.DebugAskReload()
-        check(not AuctionMateReloadBanner:IsShown(), "Later puts it off")
-        NOW = NOW + 599
-        ns.DebugAskReload()
-        check(not AuctionMateReloadBanner:IsShown(), "for ten minutes")
-        NOW = NOW + 2
-        for i = 1, 400 do ns.DebugLog("more") end
-        ns.DebugAskReload()
-        check(AuctionMateReloadBanner:IsShown(), "and then it asks again")
-        Click(Button("Reload now"))
-        check(reloads == 1, "the button reloads")
-        for i = 1, 20000 do ns.DebugLog("filler") end
-        check(#ns.db.debugLog <= 9000, "the notes don't grow without end: " .. #ns.db.debugLog)
-        SlashCmdList.AUCTIONMATE("log clear")
-        check(#ns.db.debugLog <= 2, "and can be emptied")
-    end
+    check(ns.db.debugLog == nil and ns.db.debugState == nil, "no test notes are kept")
     local noted = ns.ErrorText()
     check(noted:find(": 0 errors", 1, true), "nothing went wrong on the way: " .. noted)
 end
