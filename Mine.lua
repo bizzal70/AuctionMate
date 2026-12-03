@@ -155,8 +155,19 @@ end
 
 function ns.PumpChecks() Pump() end
 function ns.Auctions() return auctions end
+-- Whether the game has told, this visit, what is up; taken as told after a
+-- while, so nothing says "Loading" for good.
+local ownedKnown = false
+function ns.OwnedKnown() return ownedKnown end
 function ns.AskOwned()
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions and ns.AuctionOpen() then
+        if not ownedKnown and C_Timer and C_Timer.After then
+            C_Timer.After(6, function()
+                if ownedKnown or not ns.AuctionOpen() then return end
+                ownedKnown = true
+                if ns.H then ns.Try("RefreshMine", ns.H.RefreshMine) end
+            end)
+        end
         pcall(C_AuctionHouse.QueryOwnedAuctions, Sorts())
     end
 end
@@ -387,7 +398,9 @@ events:SetScript("OnEvent", function(_, event, arg)
         -- The docked window (Dock.lua) opens on the tab last used.
     elseif event == "AUCTION_HOUSE_CLOSED" then
         queue, waitingFor, checkPending = {}, nil, false
+        ownedKnown = false
     elseif event == "OWNED_AUCTIONS_UPDATED" or event == "AUCTION_CANCELED" then
+        if event == "OWNED_AUCTIONS_UPDATED" then ownedKnown = true end
         if (panel and panel:IsShown()) or (ns.H and ns.H.Current() == "mine") then
             ns.ReadOwned()
             if checkPending then ns.QueueUnchecked(); Pump() end

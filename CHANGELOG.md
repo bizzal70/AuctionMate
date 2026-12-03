@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.0.0-test18
+
+- My auctions says "Loading your auctions..." until the game has answered, rather than that you have nothing up.
+- Search results whose names are still on their way say "Loading...".
+
 ## 1.0.0-test17
 
 - Test builds: a picture of every screen and every press.

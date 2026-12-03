@@ -110,7 +110,7 @@ local function Looked()
 end
 local function Remember(entry)
     local list, key = Looked(), entry.itemKey
-    if not entry.name or entry.name == "..." then return end
+    if not entry.name or entry.name == "Loading..." then return end
     for index = #list, 1, -1 do if list[index].name == entry.name then table.remove(list, index) end end
     table.insert(list, 1, { name = entry.name, quality = entry.quality, icon = entry.icon, commodity = entry.commodity,
         key = { itemID = key.itemID, itemLevel = key.itemLevel, itemSuffix = key.itemSuffix, battlePetSpeciesID = key.battlePetSpeciesID } })
@@ -220,7 +220,7 @@ local function ReadResults()
             list[#list + 1] = {
                 itemKey = key, itemID = key.itemID, price = tonumber(result.minPrice) or 0,
                 have = tonumber(result.totalQuantity) or 0, mine = result.containsOwnerItem,
-                name = info and info.itemName or (C_Item and Call(C_Item.GetItemNameByID, key.itemID)) or "...",
+                name = info and info.itemName or (C_Item and Call(C_Item.GetItemNameByID, key.itemID)) or "Loading...",
                 quality = info and info.quality, icon = info and info.iconFileID,
                 commodity = info and info.isCommodity,
             }

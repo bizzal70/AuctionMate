@@ -35,7 +35,8 @@ do
     function H.RefreshMine()
         if H.Current() ~= "mine" or not list then return end
         local sorted = Sorted()
-        list:SetItems(sorted, "You have nothing up for auction.", true)
+        local loading = #sorted == 0 and not ns.OwnedKnown()
+        list:SetItems(sorted, loading and "Loading your auctions..." or "You have nothing up for auction.", true)
         local undercut, unchecked, checking, worth, sold = 0, 0, 0, 0, 0
         for _, auction in ipairs(sorted) do
             local state = ns.AuctionState(auction)
@@ -51,7 +52,7 @@ do
         elseif undercut > 0 then parts[#parts + 1] = ("|cffff6060%d undercut|r"):format(undercut)
         elseif unchecked == 0 and #sorted > sold then parts[#parts + 1] = "|cff50d050none undercut|r"
         elseif unchecked > 0 then parts[#parts + 1] = "press Check to see which are undercut" end
-        summary:SetText(table.concat(parts, "   "))
+        summary:SetText(loading and "" or table.concat(parts, "   "))
         local auction = Chosen()
         cancelButton:Allow(auction ~= nil and not auction.sold)
         if auction and H.Armed(cancelButton, auction.auctionID) then
