@@ -33,6 +33,7 @@ end
 -- Reading your auctions and the competition
 ----------------------------------------------------------------------------
 
+local namesAsked = false     -- looking again for names that weren't loaded
 function ns.ReadOwned()
     auctions = {}
     local api = C_AuctionHouse
@@ -44,9 +45,18 @@ function ns.ReadOwned()
         if okInfo and type(info) == "table" and type(info.itemKey) == "table" and Usable(info.itemKey.itemID) then
             local itemID = info.itemKey.itemID
             local name = info.itemLink and info.itemLink:match("%[(.-)%]")
+            if name == "" then name = nil end   -- the game hasn't loaded it yet
             if not name and C_Item and C_Item.GetItemNameByID then
                 local okName, found = pcall(C_Item.GetItemNameByID, itemID)
-                name = okName and found or nil
+                name = okName and found ~= "" and found or nil
+            end
+            if not name and not namesAsked and C_Timer and C_Timer.After then
+                namesAsked = true
+                C_Timer.After(1, function()
+                    ns.Try("ReadOwned", ns.ReadOwned)
+                    ns.Try("RefreshMine", ns.RefreshMine)
+                    namesAsked = false
+                end)
             end
             auctions[#auctions + 1] = {
                 auctionID = info.auctionID, itemID = itemID, itemKey = info.itemKey,

@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.0.0-test13
+
+- Selling gear: looks up what others ask the way that works on Forever. Test 12 said "Nobody else is selling this" when others were; it now only says so when the game says so.
+- My auctions: names that weren't loaded yet no longer stay blank.
+
 ## 1.0.0-test12
 
 - Selling something nobody else has up: it says so at once, instead of "The auction house isn't answering".

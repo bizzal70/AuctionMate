@@ -133,13 +133,9 @@ local function Query()
     local itemKey = Call(C_AuctionHouse.GetItemKeyFromItem, entry.location)
     if type(itemKey) ~= "table" then waiting = nil; return end
     waiting = GetTime()
-    local info = H.KeyInfo(itemKey)
-    if info and info.isEquipment and C_AuctionHouse.SendSellSearchQuery then
-        -- Gear: everything of that name, whatever its suffix.
-        pcall(C_AuctionHouse.SendSellSearchQuery, itemKey, H.ItemSorts(), true)
-    else
-        pcall(C_AuctionHouse.SendSearchQuery, itemKey, entry.commodity and {} or H.ItemSorts(), true)
-    end
+    -- Not SendSellSearchQuery for gear: on Forever its results can't be read
+    -- (seen 2026-12-02: no ITEM_SEARCH_RESULTS_UPDATED, with plenty for sale).
+    pcall(C_AuctionHouse.SendSearchQuery, itemKey, entry.commodity and {} or H.ItemSorts(), true)
 end
 
 function H.PickSell(chosen)
@@ -520,7 +516,7 @@ function view.tick()
             Query()
         else
             waiting = nil
-            competition:SetItems({}, "The auction house isn't answering for this one. Choose it again to retry.")
+            competition:SetItems({}, "The auction house isn't answering for this one, so others may be selling it for less. Choose it again to retry.")
             H.RefreshSell()
         end
     end
@@ -550,10 +546,13 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
         if type(arg) == "table" then ns.Try("SellAnswer", Answer, arg.itemID, arg) end
     elseif event == "AUCTION_HOUSE_NEW_RESULTS_RECEIVED" then
-        -- With none of it for sale, this is all the game answers.
+        -- Maybe all the game answers with none of it for sale. Only when it
+        -- says it has the results: "nobody else" must never be a guess.
         local of = waiting
         if of and entry and type(arg) == "table" and arg.itemID == entry.itemID and C_Timer and C_Timer.After then
-            C_Timer.After(0.7, function() if waiting == of then ns.Try("SellAnswer", Answer, arg.itemID, arg) end end)
+            C_Timer.After(0.7, function()
+                if waiting == of and Call(C_AuctionHouse.HasSearchResults, arg) then ns.Try("SellAnswer", Answer, arg.itemID, arg) end
+            end)
         end
     elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
         -- Several of one item go up one at a time (the multisell events).

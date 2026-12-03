@@ -740,6 +740,11 @@ do
         local had = LISTINGS[2589]
         LISTINGS[2589] = {}
         AFTERS = {}
+        C_AuctionHouse.HasSearchResults = function() return false end
+        Fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", LINEN)
+        RunAfters()
+        check(not Said("Nobody else is selling this right now."), "it never guesses that nobody else is selling")
+        C_AuctionHouse.HasSearchResults = function() return true end
         Fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", LINEN)
         RunAfters()
         check(Said("Nobody else is selling this right now."), "with none for sale it says so")

@@ -955,11 +955,12 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
             H.PadRefresh(listings.rows[1])
         end
     elseif event == "AUCTION_HOUSE_NEW_RESULTS_RECEIVED" then
-        -- With none of it for sale, this is all the game answers.
+        -- Maybe all the game answers with none of it for sale; believed only
+        -- when it says it has the results.
         local of = item
         if of and of.waiting and type(arg) == "table" and Requested(arg.itemID) and C_Timer and C_Timer.After then
             C_Timer.After(0.7, function()
-                if item ~= of or not of.waiting then return end
+                if item ~= of or not of.waiting or not Call(C_AuctionHouse.HasSearchResults, arg) then return end
                 of.waiting = false
                 ns.Try("ReadListings", ReadListings)
                 H.RefreshItem()
