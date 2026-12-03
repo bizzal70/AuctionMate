@@ -896,7 +896,7 @@ end
 local infoPending = false
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
-        "ITEM_KEY_ITEM_INFO_RECEIVED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_PRICE_UPDATED",
+        "ITEM_KEY_ITEM_INFO_RECEIVED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_NEW_RESULTS_RECEIVED", "COMMODITY_PRICE_UPDATED",
         "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
         "PLAYER_MONEY", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
         "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_CLOSED" }) do
@@ -953,6 +953,18 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
             for _, entry in ipairs(listed) do if before and entry.auctionID == before then picked = entry end end
             H.RefreshItem()
             H.PadRefresh(listings.rows[1])
+        end
+    elseif event == "AUCTION_HOUSE_NEW_RESULTS_RECEIVED" then
+        -- With none of it for sale, this is all the game answers.
+        local of = item
+        if of and of.waiting and type(arg) == "table" and Requested(arg.itemID) and C_Timer and C_Timer.After then
+            C_Timer.After(0.7, function()
+                if item ~= of or not of.waiting then return end
+                of.waiting = false
+                ns.Try("ReadListings", ReadListings)
+                H.RefreshItem()
+                H.PadRefresh()
+            end)
         end
     elseif event == "COMMODITY_PRICE_UPDATED" then
         if quote and quote.state == "asking" and item then

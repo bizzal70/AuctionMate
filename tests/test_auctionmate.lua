@@ -735,6 +735,16 @@ do
     check(H.Current() == "sell", "right-clicking something in the bags opens Sell")
     local list = ns.Sellable()
     check(#list == 1 and list[1].count == 25, "stacks of one thing are one line, bound things are left out")
+    do
+        -- None for sale: the game only says it has new results.
+        local had = LISTINGS[2589]
+        LISTINGS[2589] = {}
+        AFTERS = {}
+        Fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", LINEN)
+        RunAfters()
+        check(Said("Nobody else is selling this right now."), "with none for sale it says so")
+        LISTINGS[2589] = had
+    end
     Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
     check(ByLabel("Post 25 at 99c each"), "the price starts just under the lowest, for all of them")
     Click(ByLabel("Post 25 at 99c each"))

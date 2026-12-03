@@ -469,7 +469,7 @@ function view.build(_, parent)
             for _, part in ipairs(parts) do
                 part:ClearAllPoints()
                 if last then part:SetPoint("LEFT", last, "RIGHT", spacing(last), 0)
-                else part:SetPoint("TOPLEFT", body, "TOPLEFT", 118, y) end
+                else part:SetPoint("TOPLEFT", body, "TOPLEFT", 134, y) end
                 last = part
             end
             y = y - gap
@@ -480,7 +480,7 @@ function view.build(_, parent)
         priceButtons.suggest:ClearAllPoints()
         priceButtons.suggest:SetPoint("LEFT", copper, "RIGHT", 20, 0)
         priceButtons.usual:ClearAllPoints()
-        priceButtons.usual:SetPoint("TOPLEFT", body, "TOPLEFT", 118, y)
+        priceButtons.usual:SetPoint("TOPLEFT", body, "TOPLEFT", 134, y)
         priceButtons.down:ClearAllPoints()
         priceButtons.down:SetPoint("LEFT", priceButtons.usual, "RIGHT", 4, 0)
         priceButtons.up:ClearAllPoints()
@@ -537,7 +537,7 @@ do
 end
 
 local events = CreateFrame("Frame")
-for _, event in ipairs({ "BAG_UPDATE_DELAYED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED",
+for _, event in ipairs({ "BAG_UPDATE_DELAYED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_NEW_RESULTS_RECEIVED", "AUCTION_HOUSE_AUCTION_CREATED",
         "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_MULTISELL_START", "AUCTION_MULTISELL_UPDATE", "AUCTION_MULTISELL_FAILURE" }) do
     pcall(events.RegisterEvent, events, event)
 end
@@ -549,6 +549,12 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
         ns.Try("SellAnswer", Answer, arg)
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
         if type(arg) == "table" then ns.Try("SellAnswer", Answer, arg.itemID, arg) end
+    elseif event == "AUCTION_HOUSE_NEW_RESULTS_RECEIVED" then
+        -- With none of it for sale, this is all the game answers.
+        local of = waiting
+        if of and entry and type(arg) == "table" and arg.itemID == entry.itemID and C_Timer and C_Timer.After then
+            C_Timer.After(0.7, function() if waiting == of then ns.Try("SellAnswer", Answer, arg.itemID, arg) end end)
+        end
     elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
         -- Several of one item go up one at a time (the multisell events).
         if posted and not posted.multi then Done() end

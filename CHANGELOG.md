@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.0.0-test12
+
+- Selling something nobody else has up: it says so at once, instead of "The auction house isn't answering".
+- Sell: "How many, of 3" no longer runs under the buttons. My auctions: the whole heading shows.
+- Controller: the cursor no longer stops on headings.
+
 ## 1.0.0-test11
 
 - Buying gear: Buy says Buying... until the game answers, and says so if the game didn't send it, so nothing is asked for twice.

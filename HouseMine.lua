@@ -72,7 +72,7 @@ do
         list = H.List(parent, {
             icon = true, nameTitle = "Item",
             columns = {
-                { key = "count", title = "How many", width = 70 },
+                { key = "count", title = "How many", width = 86 },
                 { key = "price", title = "Yours, each", width = 150 },
                 { key = "state", title = "Against others", width = 190 },
             },
