@@ -635,6 +635,7 @@ function view.build(_, parent)
 
     -- The filters, over the results.
     filterPanel = H.Panel(parent)
+    filterPanel.padCover = true   -- over the results: the controller stays on it
     filterPanel:SetFrameLevel((tonumber(parent:GetFrameLevel()) or 1) + 30)
     filterPanel:SetPoint("BOTTOMRIGHT", 0, 0)
     filterPanel:EnableMouse(true)

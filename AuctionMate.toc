@@ -17,6 +17,7 @@ Shopping.lua
 Mine.lua
 Dock.lua
 House.lua
+Pad.lua
 HouseBuy.lua
 HouseSell.lua
 HouseMine.lua
