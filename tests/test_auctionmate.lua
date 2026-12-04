@@ -846,6 +846,24 @@ do
     check(not AuctionMateHouse:IsShown() and Button("AuctionMate's window"), "the game's window is one press away")
     H.UseGame(false)
     check(AuctionMateHouse:IsShown(), "and so is the way back")
+    check(H.GoTarget() and H.GoTarget().glyph, "a green button carries the controller's Y")
+    check(H.glyphFrom ~= nil, "and the Y is drawn one way or the other: " .. tostring(H.glyphFrom))
+    -- Y while the game's controller menus hold it: bound back to the green button.
+    do
+        local bound = {}
+        SetOverrideBindingClick = function(owner, _, key, name) bound[owner] = bound[owner] or {}; bound[owner][key] = name end
+        ClearOverrideBindings = function(owner) bound[owner] = nil end
+        GetBindingAction = function() return "CLICK SomeoneElse:LeftButton" end
+        for _, f in ipairs(Frames()) do
+            local s = f.__scripts
+            if s.OnUpdate and s.OnEvent and s.OnHide and f ~= AuctionMateHouse then s.OnUpdate(f, 1) end
+        end
+        local y
+        for _, keys in pairs(bound) do y = y or keys.PAD4 end
+        check(y == "AuctionMateHouseGo" and _G.AuctionMateHouseGo, "when the game takes Y, it is bound back to the green button")
+        check(rawget(AuctionMateHouse, "FocusGamepad") and rawget(AuctionMateHouse, "UnfocusGamepad") == nil, "and nothing of the game's own controller tables is touched")
+        SetOverrideBindingClick, ClearOverrideBindings, GetBindingAction = nil, nil, nil
+    end
     Fire("AUCTION_HOUSE_CLOSED")
     check(not AuctionMateHouse:IsShown(), "leaving the auctioneer closes it")
     check(ns.db.debugLog == nil and ns.db.debugState == nil, "no test notes are kept")

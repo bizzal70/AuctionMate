@@ -9,6 +9,7 @@
 - **My auctions** checks every one for undercuts in one press, and can take one down.
 - The bags close when the window opens, as Sell lists what is in them (a setting keeps them open).
 - "Game's window" swaps to the game's for a visit; `/auctionmate window` turns AuctionMate's off.
+- **Y presses the green button** (Post, Buy, Search, Check for undercuts, Find it) from anywhere in the window. With a controller, the button Y will press shows a Y.
 - **The D-pad goes where you look:** Up and Down keep to the same column, Left and Right to the same row, back the way you came returns you, and lists scroll row by row.
 
 ## 0.11.0

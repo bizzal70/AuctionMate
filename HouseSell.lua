@@ -453,6 +453,7 @@ function view.build(_, parent)
     warning:SetTextColor(1, 0.4, 0.35)
     warning:SetWordWrap(false)
     postButton = H.Button(body, "Post", 300, function() H.PressPost() end, "go")
+    H.PadGlyph(postButton, 1)
     postButton.tall, postButton.fixed = true, true
 
     competition = H.List(body, {

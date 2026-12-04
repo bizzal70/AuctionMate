@@ -68,6 +68,7 @@ do
         summary = H.Text(parent, "GameFontHighlight")
         summary:SetPoint("LEFT", parent, "TOPLEFT", 4, -14)
         checkButton = H.Button(parent, "Check for undercuts", 170, function() ns.CheckAuctions(); H.RefreshMine() end, "go")
+        H.PadGlyph(checkButton, 1)
         checkButton:SetPoint("TOPRIGHT", 0, 0)
         H.PadWide(checkButton)
         list = H.List(parent, {
@@ -225,6 +226,7 @@ do
         lessButton = H.Button(side, "Want fewer", 110, function() if chosen then chosen.want = math.max(1, chosen.want - 1); H.RefreshLists() end end)
         moreButton = H.Button(side, "Want more", 110, function() if chosen then chosen.want = chosen.want + 1; H.RefreshLists() end end)
         searchButton = H.Button(side, "Find it", 226, function() if chosen then H.SearchFor(chosen.name, chosen.id) end end, "go")
+        H.PadGlyph(searchButton, 1)
         searchButton.tall, searchButton.fixed = true, true
         removeButton = H.Button(side, "Take off the list", 226, function()
             if chosen then ns.RemoveFromList(ns.CurrentList(), Stand(chosen)); chosen = nil; H.RefreshLists(); H.PadRefresh(list.rows[1]) end
