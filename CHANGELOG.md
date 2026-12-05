@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.0.1
+
+- **Closed in a fight:** the game is told the window has gone as soon as the fight is over, which frees the controller's buttons and the X prompt (before, the screen had to be tapped).
+- **The game's yellow pointer** is put away if it stays on screen after the window closes.
+- Y passes over a greyed-out green button.
+
 ## 1.0.0
 
 - **AuctionMate's own auction house window,** in place of the game's and of the panels beside it: Buy, Sell, My auctions and Shopping lists, one tab each.
