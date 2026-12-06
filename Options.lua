@@ -1,5 +1,28 @@
 local addonName, ns = ...
 
+-- A button on the game's Settings page that closes the Settings window and
+-- then does `after`. It presses the Settings window's own Close button as a
+-- secure click, so the close is the player's own, as if they had pressed it.
+-- Closing it from addon code (HideUIPanel) can leave the controller stuck.
+local function CloseSettingsThen(button, after)
+    button:RegisterForClicks("AnyUp", "AnyDown")
+    local function Arm()
+        if InCombatLockdown and InCombatLockdown() then return end
+        local close = SettingsPanel and SettingsPanel.CloseButton
+        button:SetAttribute("type", close and "click" or nil)
+        button:SetAttribute("clickbutton", close)
+    end
+    Arm()
+    button:HookScript("OnShow", Arm)
+    local last = -1
+    button:SetScript("PostClick", function(...)
+        local now = GetTime and GetTime() or 0
+        if now - last < 0.3 then return end
+        last = now
+        after(...)
+    end)
+end
+
 -- Settings, in the game's own Options > AddOns > AuctionMate: three rows,
 -- drawn from plain colours. Everything here can also be set with
 -- /auctionmate.
@@ -88,21 +111,19 @@ Row(panel, -290, function() return "Close the bags when that window opens (its S
     function() return ns.db.hideBags end,
     function() ns.db.hideBags = not ns.db.hideBags end)
 
-local openLists = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+local openLists = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate,SecureActionButtonTemplate")
 openLists:SetSize(200, 24)
 openLists:SetPoint("TOPLEFT", 16, -326)
 openLists:SetText("Open shopping lists")
-openLists:SetScript("OnClick", function()
-    if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end
+CloseSettingsThen(openLists, function()
     ns.ShowShopping(true)
 end)
 
-local openMine = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+local openMine = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate,SecureActionButtonTemplate")
 openMine:SetSize(200, 24)
 openMine:SetPoint("LEFT", openLists, "RIGHT", 8, 0)
 openMine:SetText("Open your auctions")
-openMine:SetScript("OnClick", function()
-    if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end
+CloseSettingsThen(openMine, function()
     ns.ShowMine(true)
 end)
 
