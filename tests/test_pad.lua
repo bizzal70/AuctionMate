@@ -81,4 +81,46 @@ do
     check(Go(put, all, "LEFT", false) == "kind12", "deposit: Left from the button goes to the kind level with it")
 end
 
+-- The Buy page with its filters open (a cover over the results): from the
+-- category list on the left the cursor can go into the filters.
+do
+    local function F(name, l, t, w, h, parent, kind)
+        local f = { name = name, children = {}, kind = kind or "Button", parent = parent }
+        if parent then parent.children[#parent.children + 1] = f end
+        function f:IsVisible() return true end
+        function f:IsObjectType(k) return k == self.kind end
+        function f:GetScript() return nil end
+        function f:GetChildren() return unpack(self.children) end
+        function f:GetParent() return self.parent end
+        function f:GetRect() if not w then return nil end return l, t - h, w, h end
+        return f
+    end
+    local root = F("window", 0, 700, 800, 500, nil, "Frame")
+    local page = F("page", 0, 650, 800, 450, root, "Frame")
+    local weapons = F("weapons", 10, 600, 140, 30, page)
+    local armor = F("armor", 10, 400, 140, 30, page)
+    local search = F("search", 170, 640, 300, 30, page)
+    local result = F("result", 170, 560, 600, 30, page)
+    local panel = F("filters", 165, 600, 630, 420, page, "Frame")
+    panel.padCover = true
+    local common = F("common", 180, 595, 170, 30, panel)
+    local level = F("level", 180, 450, 60, 30, panel)
+    local go = F("go", 180, 230, 200, 30, panel)
+    local sets = {}
+    SMART_NAV_INPUT_DIRECTION = { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4 }
+    SmartNavigation_AddJumpNavigationOverride = function(button, way, to) sets[button.name .. way] = to and to.name end
+    Pad.Work(weapons, root)
+    check(sets["weapons3"] == nil and sets["weapons4"] == "common",
+        "buy filters: Right from the category list goes into the open filters, not past them")
+    Pad.Work(common, root)
+    check(sets["common2"] == "level", "buy filters: Down inside the filters goes to the next filter")
+    Pad.Work(level, root)
+    check(sets["level2"] == "go", "buy filters: and on down to Search with these")
+    check(sets["common3"] == "weapons", "buy filters: Left from the filters goes back to the category list")
+    local hidden = false
+    for _, to in pairs(sets) do if to == "result" then hidden = true end end
+    check(not hidden, "buy filters: the results under the filters can't be reached")
+    SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride = nil, nil
+end
+
 if failed > 0 then error(failed .. " D-pad test(s) failed") end

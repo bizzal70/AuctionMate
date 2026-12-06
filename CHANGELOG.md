@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.7
+
+- **The D-pad reaches the Buy filters:** with the filters open, the D-pad goes into them from the category list or the top bar, instead of skipping between the two. From the filters, Left goes back to the category list.
+
 ## 1.0.6
 
 - **Smaller saved data:** at login, prices older than two weeks are forgotten even for items you never searched again, and so are the records kept under an empty realm name from before AuctionMate worked the name out. Recent prices stay.

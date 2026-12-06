@@ -176,14 +176,19 @@ function Pad.Work(button, root)
     for _, box in ipairs(boxes) do if box.frame == button then from = box end end
     from = from or Pad.Box(button)
     if not from then return end
-    if not from.cover then
-        -- On a cover, stay on it; elsewhere, keep off covers.
-        local open = {}
-        for _, box in ipairs(boxes) do if not box.cover then open[#open + 1] = box end end
-        boxes = open
-    else
+    -- On a cover, stay on it. From elsewhere, a shown cover can be gone
+    -- into (what it hides is already left out): the cursor may sit on the
+    -- category list or the top bar while the Buy filters are open.
+    -- On a cover, its own buttons first; out to the rest of the window only
+    -- where the cover has nothing more that way.
+    local outside
+    if from.cover then
         local mine = {}
-        for _, box in ipairs(boxes) do if box.cover and box.cover.frame == from.cover.frame then mine[#mine + 1] = box end end
+        outside = {}
+        for _, box in ipairs(boxes) do
+            if box.cover and box.cover.frame == from.cover.frame then mine[#mine + 1] = box
+            elseif not box.cover then outside[#outside + 1] = box end
+        end
         boxes = mine
     end
     for _, way in ipairs(WAYS) do
@@ -193,7 +198,7 @@ function Pad.Work(button, root)
         if not to and cameBack and cameBack.button == button and cameBack.way == way and cameBack.to:IsVisible() then to = cameBack.to end
         if not to and button.padList and (way == "UP" or way == "DOWN") then to = NextRow(button, way == "UP" and -1 or 1) end
         if not to then
-            local best = Pad.Best(from, boxes, way)
+            local best = Pad.Best(from, boxes, way) or (outside and Pad.Best(from, outside, way))
             to = best and best.frame
         end
         Set(button, way, to)
