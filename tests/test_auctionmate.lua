@@ -342,6 +342,20 @@ GetTradeSkillReagentItemLink = function(_, i) return i == 1 and "|Hitem:2589::|h
 recipe = ns.SelectedRecipe()
 check(recipe and recipe.out == 2996 and recipe.reagents[1].id == 2589 and recipe.reagents[1].n == 2, "the older profession window is read too")
 
+-- 1.0.7: the level an item needs, for the Buy results' Level column.
+do
+    local saved = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(id)
+        if id == 15 then return "Edged Bastard Sword", "link", 2, 20, 15 end
+        if id == 16 then return nil end
+        return "Linen Cloth", "link", 1, 5, 0
+    end
+    check(ns.H.NeedsLevel(15) == 15, "a sword that needs level 15 says 15")
+    check(ns.H.NeedsLevel(2589) == nil and ns.H.NeedsLevel(16) == nil and ns.H.NeedsLevel(nil) == nil,
+        "nothing is shown for an item anyone can use, or one the game hasn't loaded")
+    C_Item.GetItemInfo = saved
+end
+
 -- 0.3.0: shopping lists.
 BAG = { [2589] = 3 }
 C_Item.GetItemCount = function(id) return BAG[id] or 0 end

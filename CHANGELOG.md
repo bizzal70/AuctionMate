@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.8
+
+- **A Level column in the Buy results:** the level a character needs to use each item, in red when it's above your level. It's left blank for items anyone can use.
+
 ## 1.0.7
 
 - **The D-pad reaches the Buy filters:** with the filters open, the D-pad goes into them from the category list or the top bar, instead of skipping between the two. From the filters, Left goes back to the category list.

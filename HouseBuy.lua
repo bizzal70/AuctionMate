@@ -174,6 +174,15 @@ local function SendHeld()
     return false
 end
 
+-- The level a character needs to use an item, or nil (none, or the game
+-- hasn't loaded the item yet).
+function H.NeedsLevel(itemID)
+    if not (itemID and C_Item and C_Item.GetItemInfo) then return nil end
+    local ok, name, _, _, _, minLevel = pcall(C_Item.GetItemInfo, itemID)
+    minLevel = ok and name and tonumber(minLevel)
+    if minLevel and minLevel > 1 then return minLevel end
+end
+
 -- Starts a search: words (may be empty) within the chosen kind.
 function H.Search(words)
     if not ns.AuctionOpen() then return false end
@@ -616,6 +625,7 @@ function view.build(_, parent)
     results = H.List(parent, {
         icon = true, nameTitle = "Item",
         columns = {
+            { key = "level", title = "Level", width = 50 },
             { key = "have", title = "For sale", width = 70 },
             { key = "price", title = "From, each", width = 150 },
             { key = "against", title = "Against usual", width = 110 },
@@ -624,6 +634,12 @@ function view.build(_, parent)
             row.icon:SetTexture(entry.icon)
             row.name:SetText(entry.name)
             row.name:SetTextColor(H.QualityColor(entry.quality))
+            local need = H.NeedsLevel(entry.itemKey and entry.itemKey.itemID or entry.itemID)
+            row.level:SetText(need or "")
+            if need then
+                local mine = tonumber(UnitLevel and UnitLevel("player")) or 0
+                if need > mine then row.level:SetTextColor(1, 0.3, 0.3) else row.level:SetTextColor(0.85, 0.85, 0.85) end
+            end
             if entry.find or entry.seen then
                 row.have:SetText(entry.need and tostring(entry.need) or "")
                 row.price:SetText(entry.price > 0 and ns.MoneyText(entry.price) or "")
