@@ -344,22 +344,32 @@ do
         "the bags are 1 linen and 1 thread short of a craft, and the bank has both")
     ns.RefreshCraft()
     check(panel.bank:IsShown() and panel.bank.label:GetText() == "Get these from my bank", "the panel offers to get them from the bank")
-    ns.db.bankFetch = nil
+    check(ns.db.recipes and ns.db.recipes[1].name == recipe.name, "a recipe looked at is remembered for the bank")
     panel.bank.__scripts.OnClick(panel.bank)
-    check(ns.db.bankFetch and ns.db.bankFetch[2589] == 1 and ns.db.bankFetch[2320] == 1
-        and PRINTED[#PRINTED]:find("Next time you open your bank", 1, true), "away from the bank, it's remembered for next time")
+    check(ns.db.recipes[1].asked and Total(2589, false) == 1
+        and PRINTED[#PRINTED]:find("on AuctionMate's list beside your bank", 1, true), "away from the bank, it's marked for the bank's list, nothing moves: " .. PRINTED[#PRINTED])
+    ns.db.recipes[#ns.db.recipes + 1] = { name = "Other Thing", reagents = { { id = 9999, n = 1 } }, seen = 1 }
     ns.BankOpenChanged(true)
     local timers = AFTERS; AFTERS = {}
     for _, fn in ipairs(timers) do fn() end
+    local bp = ns.BankRecipesPanel()
+    check(bp and bp:IsShown() and bp.rows[1].recipe.name == recipe.name and bp.rows[2]:IsShown() and Total(2589, false) == 1,
+        "opening the bank shows the list, the asked-for recipe first, and takes nothing by itself")
+    check(bp.rows[1].name:GetText():find("you asked for this", 1, true) and bp.rows[1].detail:GetText():find("(bank 9)", 1, true),
+        "each row says what it takes and what the bank has: " .. tostring(bp.rows[1].detail:GetText()))
+    check(bp.rows[2].detail:GetText() == "Your bank has none of what's missing.", "and says so when the bank can't help")
+    bp.rows[1].__scripts.OnClick(bp.rows[1])
     Run()
-    check(Total(2589, false) == 2 and Total(2320, false) == 1 and Total(2589, true) == 10 and ns.db.bankFetch == nil
-        and PRINTED[#PRINTED]:find("Took out of the bank", 1, true), "at the bank, just what's short comes out: " .. PRINTED[#PRINTED])
+    check(Total(2589, false) == 2 and Total(2320, false) == 1 and Total(2589, true) == 10 and not ns.db.recipes[1].asked
+        and PRINTED[#PRINTED]:find("Took out of the bank", 1, true), "pressing a recipe there takes just what's short: " .. PRINTED[#PRINTED])
     plan = ns.BankFetchPlan(recipe)
     check(#plan == 2 and plan[1].take == 2 and plan[2].take == 1, "pressing again would get the next craft's worth")
     panel.bank.__scripts.OnClick(panel.bank)
     Run()
     check(Total(2589, false) == 4 and Total(2320, false) == 2, "and at the bank it happens straight away")
     ns.BankOpenChanged(false)
+    check(not bp:IsShown(), "closing the bank hides the list")
+    ns.db.recipes = nil
     SLOTS[-1] = {}
     ns.RefreshCraft()
     check(not panel.bank:IsShown(), "with nothing useful in the bank, no button")

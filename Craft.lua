@@ -429,6 +429,7 @@ local function Stop(text)
     if fetching then fetching:Cancel(); fetching = nil end
     if text then ns.Print(text) end
     if ns.RefreshCraft then ns.Try("RefreshCraft", ns.RefreshCraft) end
+    if ns.RefreshBankRecipes then ns.Try("RefreshBankRecipes", ns.RefreshBankRecipes) end
 end
 
 -- Takes `wanted` ({ [itemID] = how many }) out of the bank, one move at a
@@ -519,21 +520,43 @@ function ns.FetchRecipeFromBank(recipe)
         ns.TakeFromBank(wanted)
         return "now"
     end
-    ns.db.bankFetch = type(ns.db.bankFetch) == "table" and ns.db.bankFetch or {}
-    for id, n in pairs(wanted) do ns.db.bankFetch[id] = (ns.db.bankFetch[id] or 0) + n end
-    ns.Print("Next time you open your bank, AuctionMate takes out " .. table.concat(names, ", ") .. ".")
+    ns.RememberRecipe(recipe, true)
+    ns.Print(("%s is on AuctionMate's list beside your bank: next time you open it, press it there to take %s."):format(recipe.name or "This recipe", table.concat(names, ", ")))
     return "later"
+end
+
+-- The recipes you looked at lately (and the ones you asked for), so the
+-- bank can offer their reagents: { name, reagents, seen, asked }.
+local MAX_RECIPES = 8
+function ns.RememberRecipe(recipe, asked)
+    if not (ns.db and recipe and recipe.name and recipe.reagents and #recipe.reagents > 0) then return end
+    local list = type(ns.db.recipes) == "table" and ns.db.recipes or {}
+    ns.db.recipes = list
+    local found
+    for i, entry in ipairs(list) do if entry.name == recipe.name then found = table.remove(list, i); break end end
+    local reagents = {}
+    for _, reagent in ipairs(recipe.reagents) do reagents[#reagents + 1] = { id = reagent.id, n = reagent.n } end
+    table.insert(list, 1, { name = recipe.name, reagents = reagents, seen = time(),
+        asked = asked or (found and found.asked) or nil })
+    while #list > MAX_RECIPES do table.remove(list) end
+end
+function ns.ForgetAsked(name)
+    for _, entry in ipairs(ns.db and type(ns.db.recipes) == "table" and ns.db.recipes or {}) do
+        if entry.name == name then entry.asked = nil end
+    end
 end
 
 function ns.BankOpenChanged(open)
     bankOpen = open and true or false
-    if not bankOpen then return end
-    local wanted = ns.db and type(ns.db.bankFetch) == "table" and ns.db.bankFetch
-    if wanted and next(wanted) then
-        -- A moment for the bank's contents to arrive.
-        C_Timer.After(0.5, function()
-            if bankOpen then ns.TakeFromBank(wanted) end
-        end)
+    -- 1.0.11 took them out by itself; now the list beside the bank does.
+    if ns.db and type(ns.db.bankFetch) == "table" then ns.db.bankFetch = nil end
+    if ns.ShowBankRecipes then
+        if bankOpen and C_Timer and C_Timer.After then
+            -- A moment for the bank's contents to arrive.
+            C_Timer.After(0.5, function() if bankOpen then ns.Try("ShowBankRecipes", ns.ShowBankRecipes, true) end end)
+        else
+            ns.Try("ShowBankRecipes", ns.ShowBankRecipes, bankOpen)
+        end
     end
 end
 function ns.BankIsOpen() return bankOpen end
@@ -554,7 +577,7 @@ end
 panel.bank:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Get these from my bank")
-    GameTooltip:AddLine("Takes one craft's reagents out of this character's bank into your bags (a press each). At the bank it happens straight away; anywhere else, it's done the next time you open your bank.", 1, 1, 1, true)
+    GameTooltip:AddLine("Takes one craft's reagents out of this character's bank into your bags (a press each). At the bank it happens straight away. Anywhere else, the recipe goes to the top of AuctionMate's list beside your bank: press it there.", 1, 1, 1, true)
     for _, step in ipairs(ns.BankFetchPlan(ns.SelectedRecipe())) do
         GameTooltip:AddDoubleLine(ItemName(step.id), ("take %d (bank has %d)"):format(step.take, step.bank), 1, 1, 1, 0.6, 0.9, 0.6)
     end
@@ -628,6 +651,7 @@ function ns.RefreshCraft()
     if not (window and ns.Active() and ns.db.craft) then panel:Hide(); return end
     local recipe = ns.SelectedRecipe()
     if not recipe then panel:Hide(); return end
+    ns.RememberRecipe(recipe)
     local figures = ns.CraftNumbers(recipe)
     panel.title:SetText("Cost and profit" .. (recipe.name and (": " .. recipe.name) or ""))
     local shown = math.min(#figures.rows, MAX_ROWS)
@@ -851,6 +875,7 @@ events:SetScript("OnEvent", function(_, event, kind)
     end
     if event == "BAG_UPDATE_DELAYED" then
         bagsChanged = bagsChanged + 1
+        if ns.RefreshBankRecipes then ns.Try("RefreshBankRecipes", ns.RefreshBankRecipes) end
         return
     end
     if event == "TRADE_SKILL_CLOSE" then
@@ -874,3 +899,118 @@ if EventRegistry and EventRegistry.RegisterCallback then
 end
 
 function ns.CraftPanel() return panel end
+
+----------------------------------------------------------------------------
+-- Beside the bank: your recent recipes, each pressed to take one craft's
+-- reagents out of the bank (the ones you asked for at the crafting panel
+-- first).
+----------------------------------------------------------------------------
+
+local bankPanel
+local BANK_ROWS = 6
+local function BankPanel()
+    if bankPanel then return bankPanel end
+    bankPanel = CreateFrame("Frame", "AuctionMateBankRecipes", UIParent)
+    bankPanel:SetSize(330, 60)
+    bankPanel:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -140)
+    bankPanel:SetFrameStrata("HIGH")
+    bankPanel:EnableMouse(true)
+    local bg = bankPanel:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.06, 0.06, 0.07, 0.94)
+    bankPanel.title = bankPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    bankPanel.title:SetPoint("TOPLEFT", 10, -8)
+    bankPanel.title:SetText("Recipe reagents from your bank")
+    bankPanel.hint = bankPanel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    bankPanel.hint:SetPoint("TOPLEFT", 10, -24)
+    bankPanel.hint:SetText("Press a recipe to take what one more craft needs.")
+    bankPanel.close = CreateFrame("Button", nil, bankPanel)
+    bankPanel.close:SetSize(22, 22)
+    bankPanel.close:SetPoint("TOPRIGHT", -4, -4)
+    bankPanel.close.label = bankPanel.close:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    bankPanel.close.label:SetPoint("CENTER")
+    bankPanel.close.label:SetText("X")
+    bankPanel.close:SetScript("OnClick", function() bankPanel:Hide() end)
+    bankPanel.rows = {}
+    for i = 1, BANK_ROWS do
+        local row = CreateFrame("Button", nil, bankPanel)
+        row:SetSize(310, 38)
+        row:SetPoint("TOPLEFT", 10, -40 - (i - 1) * 42)
+        local rowBg = row:CreateTexture(nil, "BACKGROUND")
+        rowBg:SetAllPoints()
+        rowBg:SetColorTexture(1, 1, 1, 0.06)
+        local hover = row:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAllPoints()
+        hover:SetColorTexture(1, 1, 1, 0.12)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.name:SetPoint("TOPLEFT", 6, -4)
+        row.name:SetPoint("RIGHT", -6, 0)
+        row.name:SetJustifyH("LEFT")
+        row.detail = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.detail:SetPoint("TOPLEFT", 6, -20)
+        row.detail:SetPoint("RIGHT", -6, 0)
+        row.detail:SetJustifyH("LEFT")
+        row:SetScript("OnClick", function(self)
+            if not self.recipe then return end
+            local how = ns.FetchRecipeFromBank(self.recipe)
+            if how == "now" then ns.ForgetAsked(self.recipe.name) end
+            ns.RefreshBankRecipes()
+        end)
+        bankPanel.rows[i] = row
+    end
+    if ns.DPad and ns.DPad.Window then pcall(ns.DPad.Window, bankPanel) end
+    bankPanel:Hide()
+    return bankPanel
+end
+
+-- What one row says: the recipe, and each reagent's take and bank count.
+function ns.BankRecipeLine(entry)
+    local plan, enough = ns.BankFetchPlan(entry)
+    local parts = {}
+    for _, step in ipairs(plan) do
+        parts[#parts + 1] = ("%s x%d (bank %d)"):format(ItemName(step.id), step.take, step.bank)
+    end
+    local name = entry.name .. (entry.asked and "  |cff50d050you asked for this|r" or "")
+    if #plan == 0 then return name, "Your bank has none of what's missing.", false end
+    return name, "Takes " .. table.concat(parts, ", ") .. (enough and "" or "; not enough for a whole craft"), enough
+end
+
+function ns.RefreshBankRecipes()
+    if not (bankPanel and bankPanel:IsShown()) then return end
+    local list = ns.db and type(ns.db.recipes) == "table" and ns.db.recipes or {}
+    -- The ones you asked for first, then the most recently looked at.
+    local order = {}
+    for _, entry in ipairs(list) do if entry.asked then order[#order + 1] = entry end end
+    for _, entry in ipairs(list) do if not entry.asked then order[#order + 1] = entry end end
+    local shown = 0
+    for i = 1, BANK_ROWS do
+        local row, entry = bankPanel.rows[i], order[i]
+        if entry then
+            local name, detail, enough = ns.BankRecipeLine(entry)
+            row.recipe = entry
+            row.name:SetText(name)
+            row.detail:SetText(detail)
+            row.detail:SetTextColor(enough and 0.45 or 0.6, enough and 0.9 or 0.6, enough and 0.45 or 0.6)
+            row:Show()
+            shown = i
+        else
+            row.recipe = nil
+            row:Hide()
+        end
+    end
+    bankPanel:SetHeight(48 + shown * 42)
+end
+
+-- Shown at the bank when there are recipes to offer; gone when it closes.
+function ns.ShowBankRecipes(open)
+    if not open then
+        if bankPanel then bankPanel:Hide() end
+        return
+    end
+    if not (ns.db and ns.db.craft ~= false) then return end
+    local list = type(ns.db.recipes) == "table" and ns.db.recipes or {}
+    if #list == 0 then return end
+    BankPanel():Show()
+    ns.RefreshBankRecipes()
+end
+function ns.BankRecipesPanel() return bankPanel end

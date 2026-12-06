@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.3.0
+
+- **Recipe reagents at the bank.** When you open your bank, a list beside it shows your recent recipes (the last 8 you looked at in a profession window). Press one to take what one more craft needs out of the bank. Each row says what it takes and how many the bank has.
+- **"Get these from my bank" away from the bank** now puts that recipe at the top of the bank's list (marked "you asked for this") instead of taking things out by itself when the bank opens.
+
 ## 1.2.0
 
 - **What a piece of gear would change for each of your characters.** Under "Usable by", each of your other characters who can use it gets a line like "Bizzal: +3.1 damage per second, -2 Strength, +6 Stamina", against what they wear in that slot (the weaker ring or trinket; both hands for a two-hander). Green is all better, red all worse, yellow mixed. Handy before buying on a bank alt.
