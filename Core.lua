@@ -14,6 +14,8 @@ local addonName, ns = ...
 
 local DEFAULTS = {
     enabled = true,
+    -- "Usable by" lines on gear tooltips: which of your characters can use it.
+    usableBy = true,
     -- How far under the lowest listing to price: "copper" (1c under),
     -- "percent" (5% under) or "match" (the same price).
     undercut = "copper",
@@ -344,9 +346,147 @@ function ns.PostPrice(lowest, ownLowest)
     return math.max(1, lowest - 1)
 end
 
+----------------------------------------------------------------------------
+-- Which of your characters can use a piece of gear (for the tooltip)
+----------------------------------------------------------------------------
+
+local function Set(list) local set = {} for _, v in ipairs(list) do set[v] = true end return set end
+-- The heaviest armour a class wears: from level 40, and before (the same
+-- rules as JunkMate's).
+local ARMOR_TYPES = {
+    WARRIOR = { 4, 3 }, PALADIN = { 4, 3 }, HUNTER = { 3, 2 }, SHAMAN = { 3, 2 },
+    ROGUE = { 2, 2 }, DRUID = { 2, 2 }, MAGE = { 1, 1 }, PRIEST = { 1, 1 }, WARLOCK = { 1, 1 },
+}
+local SHIELDS = Set({ "WARRIOR", "PALADIN", "SHAMAN" })
+local RELICS = { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
+-- Weapon kinds each class can learn: axes 0/1, bow 2, gun 3, maces 4/5,
+-- polearm 6, swords 7/8, staff 10, fist 13, dagger 15, thrown 16,
+-- crossbow 18, wand 19.
+local WEAPONS = {
+    WARRIOR = Set({ 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18 }),
+    PALADIN = Set({ 0, 1, 4, 5, 6, 7, 8 }),
+    HUNTER = Set({ 0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18 }),
+    ROGUE = Set({ 2, 3, 4, 7, 13, 15, 16, 18 }),
+    PRIEST = Set({ 4, 10, 15, 19 }),
+    SHAMAN = Set({ 0, 1, 4, 5, 10, 13, 15 }),
+    MAGE = Set({ 7, 10, 15, 19 }),
+    WARLOCK = Set({ 7, 10, 15, 19 }),
+    DRUID = Set({ 4, 5, 10, 13, 15 }),
+}
+
+-- The level a class can use this gear from (the item's own level need, and
+-- for armour a class only wears from 40, 40), or nil if it never can.
+-- facts: { classID, subclassID, equipLoc, minLevel }.
+function ns.GearLevelFor(facts, class)
+    local need = math.max(1, tonumber(facts.minLevel) or 1)
+    local sub = facts.subclassID
+    if facts.classID == 4 then
+        if facts.equipLoc == "INVTYPE_CLOAK" or not sub or sub == 0 or sub == 5 then return need end
+        if sub == 6 then return SHIELDS[class] and need or nil end
+        if RELICS[sub] then return RELICS[sub] == class and need or nil end
+        if sub >= 1 and sub <= 4 then
+            local types = ARMOR_TYPES[class]
+            if not types then return need end
+            if sub <= types[2] then return need end
+            if sub <= types[1] then return math.max(need, 40) end
+            return nil
+        end
+        return need
+    elseif facts.classID == 2 then
+        local allowed = WEAPONS[class]
+        if not allowed or sub == 14 or sub == 20 then return need end
+        return allowed[sub] and need or nil
+    end
+end
+
+-- This character, kept so the tooltip knows your characters even without
+-- AltGlance: name, class and level, by character (GUID).
+function ns.RecordCharacter()
+    local guid = UnitGUID and UnitGUID("player")
+    if not (ns.db and Usable(guid) and type(guid) == "string" and UnitName and UnitClass and UnitLevel) then return end
+    local name = UnitName("player")
+    local _, class = UnitClass("player")
+    local level = UnitLevel("player")
+    if not (Usable(name) and Usable(class) and Usable(level)) then return end
+    ns.db.chars = type(ns.db.chars) == "table" and ns.db.chars or {}
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    ns.db.chars[guid] = { name = name, classFile = class, level = level,
+        faction = Usable(faction) and faction or nil, seen = time() }
+    -- The 30 most recently played are plenty.
+    local keys = {}
+    for key, record in pairs(ns.db.chars) do keys[#keys + 1] = { key = key, seen = type(record) == "table" and record.seen or 0 } end
+    if #keys > 30 then
+        table.sort(keys, function(a, b) return a.seen > b.seen end)
+        for i = 31, #keys do ns.db.chars[keys[i].key] = nil end
+    end
+end
+
+-- Your characters on this realm and faction (the ones a bank alt can mail):
+-- { { name, classFile, level, me } }, from AuctionMate's own list and
+-- AltGlance's, if it's installed.
+function ns.MyCharacters()
+    local guid = UnitGUID and UnitGUID("player")
+    local server = Usable(guid) and type(guid) == "string" and guid:match("^Player%-(%d+)%-") or nil
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    faction = Usable(faction) and faction or nil
+    local found, list = {}, {}
+    local function Add(key, record)
+        if type(key) ~= "string" or type(record) ~= "table" or found[key] then return end
+        if server and key:match("^Player%-(%d+)%-") ~= server then return end
+        if faction and record.faction and record.faction ~= faction then return end
+        if type(record.name) ~= "string" or type(record.classFile) ~= "string" then return end
+        found[key] = true
+        list[#list + 1] = { name = record.name, classFile = record.classFile,
+            level = tonumber(record.level) or 1, me = key == guid }
+    end
+    if ns.db and type(ns.db.chars) == "table" then for key, record in pairs(ns.db.chars) do Add(key, record) end end
+    if type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" then
+        for key, record in pairs(AltGlanceDB.chars) do Add(key, record) end
+    end
+    table.sort(list, function(a, b)
+        if a.me ~= b.me then return a.me end
+        if a.level ~= b.level then return a.level > b.level end
+        return a.name < b.name
+    end)
+    return list
+end
+
+-- Tooltip lines for gear: who can use it now, and who will later.
+-- Nothing for anything that isn't gear, or with fewer than two characters known.
+function ns.UsableByLines(itemID)
+    if not (itemID and C_Item and C_Item.GetItemInfo) then return nil end
+    local ok, name, _, _, _, minLevel, _, _, _, equipLoc, _, _, classID, subclassID = pcall(C_Item.GetItemInfo, itemID)
+    if not (ok and name) or (classID ~= 2 and classID ~= 4) then return nil end
+    if type(equipLoc) ~= "string" or equipLoc == "" or equipLoc:find("NON_EQUIP") then return nil end
+    local chars = ns.MyCharacters()
+    if #chars < 2 then return nil end
+    local facts = { classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }
+    local now, later = {}, {}
+    for _, char in ipairs(chars) do
+        local from = ns.GearLevelFor(facts, char.classFile)
+        local label = char.me and "you" or char.name
+        if from and char.level >= from then now[#now + 1] = label
+        elseif from then later[#later + 1] = ("%s at %d"):format(label, from) end
+    end
+    local lines = {}
+    if #now > 0 then lines[#lines + 1] = { "Usable by: " .. table.concat(now, ", "), 0.4, 1, 0.4 } end
+    if #later > 0 then lines[#lines + 1] = { "Later: " .. table.concat(later, ", "), 1, 0.82, 0.3 } end
+    if #now == 0 and #later == 0 then lines[#lines + 1] = { "None of your characters can use this", 0.6, 0.6, 0.6 } end
+    return lines
+end
+
+local function AddUsableBy(tooltip, data)
+    if not (ns.db and ns.db.usableBy ~= false) then return end
+    local itemID = type(data) == "table" and Usable(data.id) and data.id or nil
+    local lines = ns.UsableByLines(itemID)
+    if not lines or not tooltip.AddLine then return end
+    for _, line in ipairs(lines) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_LEVEL_UP")
 events:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name == addonName then
         local newInstall = AuctionMateDB == nil
@@ -357,8 +497,18 @@ events:SetScript("OnEvent", function(_, event, name)
             if ns.db[key] == nil then ns.db[key] = value end
         end
         if ns.db.welcomed == nil then ns.db.welcomed = not newInstall end
+    elseif event == "PLAYER_LEVEL_UP" then
+        -- The new level shows a moment later.
+        C_Timer.After(1, function() ns.Try("RecordCharacter", ns.RecordCharacter) end)
     elseif event == "PLAYER_LOGIN" then
         ns.Try("PruneHistory", ns.PruneHistory)
+        ns.Try("RecordCharacter", ns.RecordCharacter)
+        if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
+                and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+            TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+                ns.Try("UsableBy", AddUsableBy, tooltip, data)
+            end)
+        end
         if not ns.db.welcomed then
             ns.db.welcomed = true
             if ns.AuctionatorLoaded() then

@@ -356,6 +356,48 @@ do
     C_Item.GetItemInfo = saved
 end
 
+-- 1.0.9: which of your characters can use a piece of gear.
+do
+    local G = function(classID, sub, minLevel, equipLoc) return { classID = classID, subclassID = sub, minLevel = minLevel, equipLoc = equipLoc or "INVTYPE_CHEST" } end
+    check(ns.GearLevelFor(G(4, 3, 10), "PALADIN") == 10 and ns.GearLevelFor(G(4, 4, 10), "PALADIN") == 40
+        and ns.GearLevelFor(G(4, 4, 10), "MAGE") == nil and ns.GearLevelFor(G(4, 1, 10), "WARRIOR") == 10,
+        "armour: mail now for a paladin, plate from 40, never plate for a mage, cloth for anyone")
+    check(ns.GearLevelFor(G(2, 8, 15, "INVTYPE_2HWEAPON"), "PALADIN") == 15 and ns.GearLevelFor(G(2, 8, 15, "INVTYPE_2HWEAPON"), "ROGUE") == nil,
+        "weapons: two-handed swords for a paladin, not a rogue")
+    check(ns.GearLevelFor(G(4, 6, 5, "INVTYPE_SHIELD"), "PRIEST") == nil and ns.GearLevelFor(G(4, 7, 5, "INVTYPE_RELIC"), "PALADIN") == 5,
+        "shields and librams only for those who can")
+    local savedInfo, savedAlts = C_Item.GetItemInfo, AltGlanceDB
+    local savedGUID, savedLevel, savedClass, savedName = UnitGUID, UnitLevel, UnitClass, UnitName
+    UnitGUID = function() return "Player-11-0001" end
+    UnitLevel = function() return 10 end
+    UnitClass = function() return "Warlock", "WARLOCK" end
+    UnitName = function() return "Shannizz" end
+    ns.db.chars = nil
+    ns.RecordCharacter()
+    AltGlanceDB = { chars = {
+        ["Player-11-0002"] = { name = "Bizshann", classFile = "PALADIN", level = 14, faction = UnitFactionGroup("player") },
+        ["Player-11-0003"] = { name = "Tankie", classFile = "WARRIOR", level = 8, faction = UnitFactionGroup("player") },
+        ["Player-99-0004"] = { name = "Elsewhere", classFile = "PALADIN", level = 60 },
+    } }
+    C_Item.GetItemInfo = function(id)
+        if id == 1 then return "Edged Bastard Sword", "link", 2, 20, 12, "Weapon", "Two-Handed Swords", 1, "INVTYPE_2HWEAPON", 0, 0, 2, 8 end
+        if id == 2 then return "Linen Cloth", "link", 1, 5, 0, "Trade Goods", "Cloth", 20, "", 0, 0, 7, 5 end
+        if id == 3 then return "Silk Robe", "link", 2, 20, 12, "Armor", "Cloth", 1, "INVTYPE_ROBE", 0, 0, 4, 1 end
+    end
+    local lines = ns.UsableByLines(1)
+    check(lines and lines[1][1] == "Usable by: Bizshann" and lines[2][1] == "Later: Tankie at 12",
+        "a two-hander: usable by the paladin now, the warrior once level 12, not you (a warlock): " .. tostring(lines and lines[1][1]))
+    check(ns.UsableByLines(2) == nil, "nothing is added for things that aren't gear")
+    lines = ns.UsableByLines(3)
+    check(lines and lines[1][1] == "Usable by: Bizshann" and lines[2][1] == "Later: you at 12, Tankie at 12",
+        "cloth: you first, characters on another realm are left out")
+    AltGlanceDB = nil
+    check(ns.UsableByLines(1) == nil, "with only this character known, no line")
+    C_Item.GetItemInfo, AltGlanceDB = savedInfo, savedAlts
+    UnitGUID, UnitLevel, UnitClass, UnitName = savedGUID, savedLevel, savedClass, savedName
+    ns.db.chars = nil
+end
+
 -- 0.3.0: shopping lists.
 BAG = { [2589] = 3 }
 C_Item.GetItemCount = function(id) return BAG[id] or 0 end
