@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.2.0
+
+- **What a piece of gear would change for each of your characters.** Under "Usable by", each of your other characters who can use it gets a line like "Bizzal: +3.1 damage per second, -2 Strength, +6 Stamina", against what they wear in that slot (the weaker ring or trinket; both hands for a two-hander). Green is all better, red all worse, yellow mixed. Handy before buying on a bank alt.
+- Each character's worn gear is remembered when you play it (and when you change gear), so log in once on each character after updating. Until then the tooltip says "Log in once to compare".
+
 ## 1.1.0
 
 - **Buy list tooltips show the full item without opening it.** Rest the pointer (or the controller) on a row for half a second and AuctionMate quietly looks up its auctions, then the tooltip shows the whole item, "of Shadow Protection" stats included. It never asks while a search or an item is open, or in a fight, and each item is looked up once.

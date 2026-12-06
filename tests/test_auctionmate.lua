@@ -452,18 +452,42 @@ do
         if id == 2 then return "Linen Cloth", "link", 1, 5, 0, "Trade Goods", "Cloth", 20, "", 0, 0, 7, 5 end
         if id == 3 then return "Silk Robe", "link", 2, 20, 12, "Armor", "Cloth", 1, "INVTYPE_ROBE", 0, 0, 4, 1 end
     end
+    local function Text(lines) local t = {} for _, l in ipairs(lines or {}) do t[#t + 1] = l[1] end return table.concat(t, " / ") end
     local lines = ns.UsableByLines(1)
-    check(lines and lines[1][1] == "Usable by: Bizshann" and lines[2][1] == "Later: Tankie at 12",
+    check(lines and lines[1][1] == "Usable by: Bizshann" and Text(lines):find("Later: Tankie at 12", 1, true)
+        and Text(lines):find("Log in once to compare: Bizshann", 1, true),
         "a two-hander: usable by the paladin now, the warrior once level 12, not you (a warlock): " .. tostring(lines and lines[1][1]))
     check(ns.UsableByLines(2) == nil, "nothing is added for things that aren't gear")
     lines = ns.UsableByLines(3)
-    check(lines and lines[1][1] == "Usable by: Bizshann" and lines[2][1] == "Later: you at 12, Tankie at 12",
+    check(lines and lines[1][1] == "Usable by: Bizshann" and Text(lines):find("Later: you at 12, Tankie at 12", 1, true),
         "cloth: you first, characters on another realm are left out")
     RAID_CLASS_COLORS = { PALADIN = { colorStr = "fff58cba" }, WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
     lines = ns.UsableByLines(1)
-    check(lines[1][1] == "Usable by: |cfff58cbaBizshann|r" and lines[2][1] == "Later: |cffc79c6eTankie|r at 12",
-        "names are in their class colours: " .. lines[1][1] .. " / " .. lines[2][1])
+    check(lines[1][1] == "Usable by: |cfff58cbaBizshann|r" and Text(lines):find("Later: |cffc79c6eTankie|r at 12", 1, true),
+        "names are in their class colours: " .. Text(lines))
     RAID_CLASS_COLORS = nil
+    -- What it would change for each character, against what they wear.
+    local STATS = {
+        ["item:1"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 12.6, ITEM_MOD_STAMINA_SHORT = 6 },
+        ["worn:2h"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9.5, ITEM_MOD_STRENGTH_SHORT = 2 },
+        ["worn:mh"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 5 }, ["worn:oh"] = { RESISTANCE0_NAME = 300, ITEM_MOD_STAMINA_SHORT = 3 },
+        ["ring:new"] = { ITEM_MOD_STAMINA_SHORT = 5 }, ["ring:a"] = { ITEM_MOD_STAMINA_SHORT = 7 }, ["ring:b"] = { ITEM_MOD_STAMINA_SHORT = 2 },
+    }
+    local savedStats = C_Item.GetItemStats
+    C_Item.GetItemStats = function(link) return STATS[link] end
+    AltGlanceDB.chars["Player-11-0002"].gear = { [16] = "worn:2h" }   -- read from AltGlance it has no gear: AuctionMate's own record has
+    ns.db.chars["Player-11-0002"] = { name = "Bizshann", classFile = "PALADIN", level = 14, faction = UnitFactionGroup("player"), gear = { [16] = "worn:2h" } }
+    lines = ns.UsableByLines(1)
+    check(Text(lines):find("Bizshann: +3.1 damage per second, -2 Strength, +6 Stamina", 1, true) and not Text(lines):find("Log in once", 1, true),
+        "it says what the sword changes against the two-hander worn: " .. Text(lines))
+    ns.db.chars["Player-11-0002"].gear = { [16] = "worn:mh", [17] = "worn:oh" }
+    local text, r, g = ns.GearChange("item:1", "INVTYPE_2HWEAPON", ns.db.chars["Player-11-0002"].gear)
+    check(text == "+7.6 damage per second, +3 Stamina, -300 Armor" and r == 1 and g == 0.82, "a two-hander counts against both hands, mixed is yellow: " .. tostring(text))
+    check(ns.GearChange("ring:new", "INVTYPE_FINGER", { [11] = "ring:a", [12] = "ring:b" }) == "+3 Stamina", "a ring is weighed against the weaker ring worn")
+    check(ns.GearChange("ring:new", "INVTYPE_FINGER", { [11] = "ring:a" }) == "fills an empty slot", "or fills an empty one")
+    check(ns.GearChange("item:9", "INVTYPE_FINGER", { [11] = "ring:a" }) == nil, "an item the game hasn't loaded says nothing")
+    C_Item.GetItemStats = savedStats
+    ns.db.chars["Player-11-0002"] = nil
     AltGlanceDB = nil
     check(ns.UsableByLines(1) == nil, "with only this character known, no line")
     C_Item.GetItemInfo, AltGlanceDB = savedInfo, savedAlts

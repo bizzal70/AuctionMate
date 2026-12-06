@@ -399,6 +399,107 @@ function ns.GearLevelFor(facts, class)
     end
 end
 
+-- What this character wears: { [slot] = item link }, so another character
+-- can see what a piece of gear would change for this one. Nil if the game
+-- won't say.
+function ns.WornGear()
+    if not GetInventoryItemLink then return nil end
+    local gear, any = {}, false
+    for slot = 1, 18 do
+        if slot ~= 4 then
+            local ok, link = pcall(GetInventoryItemLink, "player", slot)
+            if ok and Usable(link) and type(link) == "string" then gear[slot] = link; any = true end
+        end
+    end
+    return any and gear or nil
+end
+
+-- Where each kind of gear is worn (the weaker of two places counts).
+local SLOTS = {
+    INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 }, INVTYPE_ROBE = { 5 },
+    INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 }, INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 },
+    INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 }, INVTYPE_CLOAK = { 15 },
+    INVTYPE_WEAPON = { 16 }, INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_2HWEAPON = { 16, 17, both = true },
+    INVTYPE_WEAPONOFFHAND = { 17 }, INVTYPE_SHIELD = { 17 }, INVTYPE_HOLDABLE = { 17 },
+    INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 },
+}
+-- The stats worth naming, first to last, in plain words.
+local STAT_ORDER = { "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT",
+    "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPIRIT_SHORT", "RESISTANCE0_NAME" }
+local STAT_WORDS = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "damage per second", RESISTANCE0_NAME = "Armor",
+    ITEM_MOD_STRENGTH_SHORT = "Strength", ITEM_MOD_AGILITY_SHORT = "Agility", ITEM_MOD_STAMINA_SHORT = "Stamina",
+    ITEM_MOD_INTELLECT_SHORT = "Intellect", ITEM_MOD_SPIRIT_SHORT = "Spirit" }
+local function StatWords(key)
+    if STAT_WORDS[key] then return STAT_WORDS[key] end
+    local game = _G[key]
+    if type(game) == "string" and game ~= "" and not game:find("%%") then return game end
+    local words = tostring(key):gsub("^ITEM_MOD_", ""):gsub("_SHORT$", ""):gsub("_", " "):lower()
+    return (words:gsub("^%l", string.upper))
+end
+
+-- An item's stats, or nil if the game hasn't loaded it.
+function ns.ItemStats(link)
+    local get = (C_Item and C_Item.GetItemStats) or GetItemStats
+    if type(get) ~= "function" or type(link) ~= "string" then return nil end
+    local ok, stats = pcall(get, link)
+    if not (ok and type(stats) == "table") then return nil end
+    return stats
+end
+local function Total(stats)
+    local sum = 0
+    for _, value in pairs(stats or {}) do sum = sum + (tonumber(value) or 0) end
+    return sum
+end
+
+-- What wearing `link` would change for a character who wears `gear`:
+-- "+3.1 damage per second, +6 Stamina, -2 Strength" and a colour (green
+-- all better, red all worse, yellow mixed), or nil when it can't be told.
+function ns.GearChange(link, equipLoc, gear)
+    local slots = SLOTS[equipLoc]
+    if not (slots and type(gear) == "table") then return nil end
+    local new = ns.ItemStats(link)
+    if not new then return nil end
+    local worn
+    if slots.both then
+        worn = {}
+        for _, slot in ipairs(slots) do
+            if gear[slot] then
+                local stats = ns.ItemStats(gear[slot])
+                if not stats then return nil end
+                for key, value in pairs(stats) do worn[key] = (worn[key] or 0) + (tonumber(value) or 0) end
+            end
+        end
+    else
+        for _, slot in ipairs(slots) do
+            if not gear[slot] then worn = {}; break end
+            local stats = ns.ItemStats(gear[slot])
+            if not stats then return nil end
+            if not worn or Total(stats) < Total(worn) then worn = stats end
+        end
+    end
+    if not next(worn) then return "fills an empty slot", 0.4, 1, 0.4 end
+    local keys, seen = {}, {}
+    for _, key in ipairs(STAT_ORDER) do keys[#keys + 1] = key; seen[key] = true end
+    local rest = {}
+    for key in pairs(new) do if not seen[key] then rest[#rest + 1] = key; seen[key] = true end end
+    for key in pairs(worn) do if not seen[key] then rest[#rest + 1] = key; seen[key] = true end end
+    table.sort(rest)
+    for _, key in ipairs(rest) do keys[#keys + 1] = key end
+    local parts, up, down = {}, false, false
+    for _, key in ipairs(keys) do
+        local change = (tonumber(new[key]) or 0) - (tonumber(worn[key]) or 0)
+        if math.abs(change) >= 0.05 then
+            local number = key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" and ("%.1f"):format(math.abs(change)) or tostring(math.floor(math.abs(change) + 0.5))
+            parts[#parts + 1] = (change > 0 and "+" or "-") .. number .. " " .. StatWords(key)
+            if change > 0 then up = true else down = true end
+        end
+    end
+    if #parts == 0 then return "no change", 0.7, 0.7, 0.7 end
+    if up and not down then return table.concat(parts, ", "), 0.4, 1, 0.4 end
+    if down and not up then return table.concat(parts, ", "), 1, 0.4, 0.4 end
+    return table.concat(parts, ", "), 1, 0.82, 0.3
+end
+
 -- This character, kept so the tooltip knows your characters even without
 -- AltGlance: name, class and level, by character (GUID).
 function ns.RecordCharacter()
@@ -410,8 +511,10 @@ function ns.RecordCharacter()
     if not (Usable(name) and Usable(class) and Usable(level)) then return end
     ns.db.chars = type(ns.db.chars) == "table" and ns.db.chars or {}
     local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local old = ns.db.chars[guid]
     ns.db.chars[guid] = { name = name, classFile = class, level = level,
-        faction = Usable(faction) and faction or nil, seen = time() }
+        faction = Usable(faction) and faction or nil, seen = time(),
+        gear = ns.WornGear() or (type(old) == "table" and old.gear) or nil }
     -- The 30 most recently played are plenty.
     local keys = {}
     for key, record in pairs(ns.db.chars) do keys[#keys + 1] = { key = key, seen = type(record) == "table" and record.seen or 0 } end
@@ -437,7 +540,7 @@ function ns.MyCharacters()
         if type(record.name) ~= "string" or type(record.classFile) ~= "string" then return end
         found[key] = true
         list[#list + 1] = { name = record.name, classFile = record.classFile,
-            level = tonumber(record.level) or 1, me = key == guid }
+            level = tonumber(record.level) or 1, me = key == guid, gear = type(record.gear) == "table" and record.gear or nil }
     end
     if ns.db and type(ns.db.chars) == "table" then for key, record in pairs(ns.db.chars) do Add(key, record) end end
     if type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" then
@@ -453,7 +556,7 @@ end
 
 -- Tooltip lines for gear: who can use it now, and who will later.
 -- Nothing for anything that isn't gear, or with fewer than two characters known.
-function ns.UsableByLines(itemID)
+function ns.UsableByLines(itemID, link)
     if not (itemID and C_Item and C_Item.GetItemInfo) then return nil end
     local ok, name, _, _, _, minLevel, _, _, _, equipLoc, _, _, classID, subclassID = pcall(C_Item.GetItemInfo, itemID)
     if not (ok and name) or (classID ~= 2 and classID ~= 4) then return nil end
@@ -461,7 +564,8 @@ function ns.UsableByLines(itemID)
     local chars = ns.MyCharacters()
     if #chars < 2 then return nil end
     local facts = { classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }
-    local now, later = {}, {}
+    local now, later, changes, unknown = {}, {}, {}, {}
+    link = type(link) == "string" and link or ("item:" .. itemID)
     for _, char in ipairs(chars) do
         local from = ns.GearLevelFor(facts, char.classFile)
         local label = char.me and "you" or char.name
@@ -469,11 +573,23 @@ function ns.UsableByLines(itemID)
         local colour = RAID_CLASS_COLORS and RAID_CLASS_COLORS[char.classFile]
         local code = colour and (colour.colorStr or (colour.r and ("ff%02x%02x%02x"):format(math.floor(colour.r * 255 + 0.5), math.floor(colour.g * 255 + 0.5), math.floor(colour.b * 255 + 0.5))))
         if type(code) == "string" then label = "|c" .. code .. label .. "|r" end
-        if from and char.level >= from then now[#now + 1] = label
+        if from and char.level >= from then
+            now[#now + 1] = label
+            -- What it would change for each of your other characters (the
+            -- game already compares it with what you wear).
+            if not char.me then
+                local text, r, g, b = ns.GearChange(link, equipLoc, char.gear)
+                if text then changes[#changes + 1] = { "  " .. label .. ": " .. text, r, g, b }
+                elseif not char.gear then unknown[#unknown + 1] = label end   -- worn gear not seen yet
+            end
         elseif from then later[#later + 1] = ("%s at %d"):format(label, from) end
     end
     local lines = {}
     if #now > 0 then lines[#lines + 1] = { "Usable by: " .. table.concat(now, ", "), 0.4, 1, 0.4 } end
+    for i = 1, math.min(5, #changes) do lines[#lines + 1] = changes[i] end
+    if #unknown > 0 then
+        lines[#lines + 1] = { "  Log in once to compare: " .. table.concat(unknown, ", "), 0.6, 0.6, 0.6 }
+    end
     if #later > 0 then lines[#lines + 1] = { "Later: " .. table.concat(later, ", "), 1, 0.82, 0.3 } end
     if #now == 0 and #later == 0 then lines[#lines + 1] = { "None of your characters can use this", 0.6, 0.6, 0.6 } end
     return lines
@@ -482,7 +598,13 @@ end
 local function AddUsableBy(tooltip, data)
     if not (ns.db and ns.db.usableBy ~= false) then return end
     local itemID = type(data) == "table" and Usable(data.id) and data.id or nil
-    local lines = ns.UsableByLines(itemID)
+    -- The tooltip's own item, with its "of the Bear" stats if it has them.
+    local link
+    if tooltip.GetItem then
+        local ok, _, itemLink = pcall(tooltip.GetItem, tooltip)
+        if ok and Usable(itemLink) and type(itemLink) == "string" then link = itemLink end
+    end
+    local lines = ns.UsableByLines(itemID, link)
     if not lines or not tooltip.AddLine then return end
     for _, line in ipairs(lines) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
 end
@@ -491,6 +613,8 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_LEVEL_UP")
+events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+local gearSoon = false
 events:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name == addonName then
         local newInstall = AuctionMateDB == nil
@@ -501,6 +625,12 @@ events:SetScript("OnEvent", function(_, event, name)
             if ns.db[key] == nil then ns.db[key] = value end
         end
         if ns.db.welcomed == nil then ns.db.welcomed = not newInstall end
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        -- Several slots change at once (a gear set): one look after.
+        if not gearSoon and C_Timer and C_Timer.After then
+            gearSoon = true
+            C_Timer.After(1, function() gearSoon = false; ns.Try("RecordCharacter", ns.RecordCharacter) end)
+        end
     elseif event == "PLAYER_LEVEL_UP" then
         -- The new level shows a moment later.
         C_Timer.After(1, function() ns.Try("RecordCharacter", ns.RecordCharacter) end)
