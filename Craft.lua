@@ -958,7 +958,10 @@ local function BankPanel()
         end)
         bankPanel.rows[i] = row
     end
-    if ns.DPad and ns.DPad.Window then pcall(ns.DPad.Window, bankPanel) end
+    -- Not handed to the controller: the bank window (BagMate's or the
+    -- game's) keeps it. As its own controller window this little list took
+    -- the cursor at every bank visit, and the bank seemed stuck until B
+    -- closed it. Mouse and touch press it as before.
     bankPanel:Hide()
     return bankPanel
 end
@@ -982,6 +985,14 @@ function ns.RefreshBankRecipes()
     local order = {}
     for _, entry in ipairs(list) do if entry.asked then order[#order + 1] = entry end end
     for _, entry in ipairs(list) do if not entry.asked then order[#order + 1] = entry end end
+    -- Only recipes the bank can help with (and the ones you asked for).
+    local useful = {}
+    for _, entry in ipairs(order) do
+        local okPlan, plan = pcall(ns.BankFetchPlan, entry)
+        if entry.asked or (okPlan and type(plan) == "table" and #plan > 0) then useful[#useful + 1] = entry end
+    end
+    order = useful
+    if #order == 0 then bankPanel:Hide(); return end
     local shown = 0
     for i = 1, BANK_ROWS do
         local row, entry = bankPanel.rows[i], order[i]

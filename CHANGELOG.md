@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.4.1
+
+- **The recipe list beside the bank no longer takes the controller.** It took the cursor at every bank visit, so the bank window seemed stuck until B closed the list. The bank window keeps the controller now; press the list with the mouse or by touch.
+- **Only recipes your bank can help with are listed** (and any you asked for at the crafting window). With none, the list stays away.
+
 ## 1.4.0
 
 - **Easier to read: what an item would change for your other characters.** Each character gets a line of their own with a verdict on the right (Better, About the same, Worse), the stats below it (gains green, losses red), and what it would replace.

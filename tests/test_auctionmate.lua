@@ -353,11 +353,12 @@ do
     local timers = AFTERS; AFTERS = {}
     for _, fn in ipairs(timers) do fn() end
     local bp = ns.BankRecipesPanel()
-    check(bp and bp:IsShown() and bp.rows[1].recipe.name == recipe.name and bp.rows[2]:IsShown() and Total(2589, false) == 1,
+    check(bp and bp:IsShown() and bp.rows[1].recipe.name == recipe.name and not bp.rows[2]:IsShown() and Total(2589, false) == 1,
         "opening the bank shows the list, the asked-for recipe first, and takes nothing by itself")
+    check(rawget(bp, "SmartNavigationCloseHandler") == nil, "the list doesn't take the controller from the bank window")
     check(bp.rows[1].name:GetText():find("you asked for this", 1, true) and bp.rows[1].detail:GetText():find("(bank 9)", 1, true),
         "each row says what it takes and what the bank has: " .. tostring(bp.rows[1].detail:GetText()))
-    check(bp.rows[2].detail:GetText() == "Your bank has none of what's missing.", "and says so when the bank can't help")
+    check(bp.rows[2].recipe == nil, "a recipe the bank can't help with isn't listed")
     bp.rows[1].__scripts.OnClick(bp.rows[1])
     Run()
     check(Total(2589, false) == 2 and Total(2320, false) == 1 and Total(2589, true) == 10 and not ns.db.recipes[1].asked
