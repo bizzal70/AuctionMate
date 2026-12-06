@@ -111,9 +111,13 @@ Row(panel, -290, function() return "Close the bags when that window opens (its S
     function() return ns.db.hideBags end,
     function() ns.db.hideBags = not ns.db.hideBags end)
 
+Row(panel, -320, function() return "On gear tooltips, say which of your characters can use it (\"Usable by\")" end,
+    function() return ns.db.usableBy ~= false end,
+    function() ns.db.usableBy = ns.db.usableBy == false end)
+
 local openLists = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate,SecureActionButtonTemplate")
 openLists:SetSize(200, 24)
-openLists:SetPoint("TOPLEFT", 16, -326)
+openLists:SetPoint("TOPLEFT", 16, -356)
 openLists:SetText("Open shopping lists")
 CloseSettingsThen(openLists, function()
     ns.ShowShopping(true)

@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.10
+
+- **An on/off switch for "Usable by":** in AuctionMate's options (Esc, Options, AddOns, AuctionMate). It's on unless you turn it off.
+
 ## 1.0.9
 
 - **"Usable by" on gear tooltips:** armour and weapons now say which of your characters on this realm and faction can use them ("Usable by: you, Bizshann"). They also say who can use them later and from what level ("Later: Tankie at 12"), or that none of them can. It goes by class (armour type, shields, weapon kinds) and level. AuctionMate remembers each character you log in with, and with AltGlance installed it knows all of them straight away. Nothing is added until it knows at least two of your characters.

@@ -145,7 +145,11 @@ Auctionator = nil
 
 -- Settings rows and commands.
 local rows = ns.OptionRows()
-check(#rows == 7, "the settings have seven rows")
+check(#rows == 8, "the settings have eight rows")
+rows[8].__scripts.OnClick(rows[8])
+check(ns.db.usableBy == false, "the last row turns the Usable by tooltip line off")
+rows[8].__scripts.OnClick(rows[8])
+check(ns.db.usableBy == true, "and on again")
 rows[2].__scripts.OnClick(rows[2])
 check(ns.db.undercut == "percent", "the price row cycles the undercut")
 SlashCmdList.AUCTIONMATE("undercut")
