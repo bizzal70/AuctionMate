@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.0.6
+
+- **Smaller saved data:** at login, prices older than two weeks are forgotten even for items you never searched again, and so are the records kept under an empty realm name from before AuctionMate worked the name out. Recent prices stay.
+- **Smoother searching:** each new page of search results is read on its own and added to the list. Before, the whole search was read again with every page.
+- **Lighter beside a profession window:** the cost and profit panel only works the figures out again when the recipe, a price or your bags change (and every 5 seconds regardless). Before, it did so twice a second.
+- **Errors from other addons cost less:** when another addon errors over and over, AuctionMate no longer reads the full error trace each time.
+
 ## 1.0.5
 
 - **The button on the game's Settings page closes that window cleanly.** It now presses the Settings window's own Close button, as you would, instead of closing it from the addon. Closing it from an addon could leave the controller stuck afterwards.

@@ -240,6 +240,26 @@ check(PanelText():find("Loss", 1, true) and PanelText():find("Bolt of Linen", 1,
 ns.db.history["Forever-Alliance"][2996] = { { math.floor(clock / 86400), 2000 } }
 figures = ns.RefreshCraft()
 check(figures.profit > 0 and PanelText():find("Profit", 1, true), "and a profit says so")
+-- The panel looks twice a second but only works the figures out again
+-- when the recipe, a price or the bags changed (or 5 seconds passed).
+do
+    local real, runs = ns.RefreshCraft, 0
+    ns.RefreshCraft = function(...) runs = runs + 1; return real(...) end
+    local tick = ns.craftWatcher.__scripts.OnUpdate
+    tick(ns.craftWatcher, 0.6)
+    runs = 0
+    tick(ns.craftWatcher, 0.6); tick(ns.craftWatcher, 0.6)
+    check(runs == 0, "nothing changed: the craft panel isn't worked out again")
+    ns.NotePrice(2320, 9)
+    tick(ns.craftWatcher, 0.6)
+    check(runs == 1, "a new price: it is")
+    Fire("BAG_UPDATE_DELAYED")
+    tick(ns.craftWatcher, 0.6)
+    check(runs == 2, "and when the bags change")
+    for _ = 1, 10 do tick(ns.craftWatcher, 0.6) end
+    check(runs == 3, "and every 5 seconds regardless")
+    ns.RefreshCraft = real
+end
 -- Who can make it: AltGlance's holders (this realm and faction only).
 do
     local realCount = C_Item.GetItemCount
@@ -733,6 +753,17 @@ do
     check(H.Search("linen"), "a search goes out")
     check(Last("SendBrowseQuery")[2].searchString == "linen", "for the words typed")
     Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    -- A further page: only its own results are read and added.
+    do
+        local real, reads = C_AuctionHouse.GetBrowseResults, 0
+        C_AuctionHouse.GetBrowseResults = function() reads = reads + 1; return real() end
+        Fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = { itemID = 7002, itemLevel = 20, itemSuffix = 0, battlePetSpeciesID = 0 }, totalQuantity = 1, minPrice = 777 } })
+        check(reads == 0, "a new page of results doesn't read the whole search again")
+        check(ns.UsualPrice(7002) == 777, "its prices are noted")
+        check(Said("3 kinds of thing found"), "and it's added to the list")
+        C_AuctionHouse.GetBrowseResults = real
+        Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    end
     Click(Row("Linen Cloth"))
     Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
     check(Said("1 for 1s"), "stackable goods: one costs the cheapest")
@@ -889,4 +920,21 @@ do
     put = false
     check(not H.PointerLeftOver() and not put, "while a game window is open the pointer is left alone")
     GamepadMode, SmartNavigation = nil, nil
+end
+
+-- Old prices are forgotten: days past two weeks (even for an item never
+-- searched again), items left with nothing, and records kept under a
+-- realm name the game hadn't given yet.
+do
+    local today = math.floor(time() / 86400)
+    ns.db.history["-Alliance"] = { [1] = { { today, 5 } } }
+    ns.db.history[ns.RealmKey()][818181] = { { today - 30, 10 }, { today - 20, 12 } }
+    ns.db.history[ns.RealmKey()][828282] = { { today - 30, 10 }, { today - 1, 11 } }
+    ns.db.latest = ns.db.latest or {}
+    ns.db.latest["-Alliance"] = { [1] = 5 }
+    ns.PruneHistory()
+    local mine = ns.db.history[ns.RealmKey()]
+    check(ns.db.history["-Alliance"] == nil and ns.db.latest["-Alliance"] == nil, "records under an empty realm name are dropped")
+    check(mine[818181] == nil, "an item whose prices are all old is forgotten")
+    check(#mine[828282] == 1 and mine[828282][1][2] == 11, "an item keeps its recent days")
 end

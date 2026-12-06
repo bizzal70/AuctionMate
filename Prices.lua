@@ -40,11 +40,12 @@ local function Lower(low, itemID, each)
     if not low[itemID] or each < low[itemID] then low[itemID] = each end
 end
 
--- Searches: each result's lowest price.
-function ns.NoteBrowse()
+-- Searches: each result's lowest price. `added`: only a new page of
+-- results (the game's list of them), else every result of the search.
+function ns.NoteBrowse(added)
     if not (C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then return 0 end
     local low = {}
-    for _, result in ipairs(C_AuctionHouse.GetBrowseResults() or {}) do
+    for _, result in ipairs(type(added) == "table" and added or C_AuctionHouse.GetBrowseResults() or {}) do
         local key, price = result.itemKey, result.minPrice
         if type(key) == "table" and Usable(key.itemID) and Usable(price) then Lower(low, key.itemID, price) end
     end
@@ -89,6 +90,7 @@ local function ReadReplicate()
                 count = count + 1
             end
             ns.scan.items = count
+            ns.priceVersion = (ns.priceVersion or 0) + 1
             if not quietRead then ns.Print(("Auction prices read: %d items."):format(count)) end
             quietRead = false
         end
@@ -253,7 +255,7 @@ for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICAT
         "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }) do
     pcall(events.RegisterEvent, events, event)
 end
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, added)
     if not ns.Active() then return end
     if event == "AUCTION_HOUSE_SHOW" then
         reread:Show()
@@ -266,6 +268,8 @@ events:SetScript("OnEvent", function(_, event)
             reading = true
             if not ns.Try("ReadReplicate", ReadReplicate) then scanning, reading = false, false; ns.scan.reading = false end
         end
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+        ns.Try("NoteBrowse", ns.NoteBrowse, added)
     else
         ns.Try("NoteBrowse", ns.NoteBrowse)
     end

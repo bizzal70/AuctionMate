@@ -541,22 +541,54 @@ function ns.ShowSupply(recipe, y)
 end
 
 -- While a profession window is open, the panel follows the selected
--- recipe and the prices, twice a second.
+-- recipe, the prices, your bags and where the window is. It looks twice a
+-- second but only works the figures out again when one of those changed
+-- (and every 5 seconds regardless, for your other characters' stock).
+local bagsChanged = 0
+local function InputsKey()
+    local id
+    local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+    if form and form.GetRecipeInfo then
+        local ok, info = pcall(form.GetRecipeInfo, form)
+        if ok and type(info) == "table" then id = Number(info.recipeID) end
+    end
+    id = id or current
+    if not id and GetTradeSkillSelectionIndex then
+        local ok, index = pcall(GetTradeSkillSelectionIndex)
+        id = ok and Usable(index) and ("old " .. tostring(index)) or nil
+    end
+    local window = ProfessionWindow()
+    local left = window and window.GetLeft and window:GetLeft()
+    local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
+    return table.concat({ tostring(id), tostring(ns.priceVersion or 0), tostring(bagsChanged),
+        tostring(Usable(left) and math.floor(left) or ""), tostring(ns.db and ns.db.craft),
+        tostring(type(junk) == "table" and junk.lastScan or "") }, "|")
+end
+
 local watcher = CreateFrame("Frame")
-local elapsedTotal = 0
+local elapsedTotal, sinceFull, lastKey = 0, 0, nil
 watcher:SetScript("OnUpdate", function(_, elapsed)
     elapsedTotal = elapsedTotal + elapsed
     if elapsedTotal < 0.5 then return end
+    sinceFull = sinceFull + elapsedTotal
     elapsedTotal = 0
+    local ok, key = pcall(InputsKey)
+    if ok and key == lastKey and sinceFull < 5 then return end
+    lastKey, sinceFull = ok and key or nil, 0
     ns.Try("RefreshCraft", ns.RefreshCraft)
 end)
 watcher:Hide()
+ns.craftWatcher = watcher
 
 local events = CreateFrame("Frame")
-for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE" }) do
+for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "BAG_UPDATE_DELAYED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event)
+    if event == "BAG_UPDATE_DELAYED" then
+        bagsChanged = bagsChanged + 1
+        return
+    end
     if event == "TRADE_SKILL_CLOSE" then
         watcher:Hide()
         panel:Hide()

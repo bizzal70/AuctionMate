@@ -211,9 +211,11 @@ function H.SearchFor(name, itemID)
     return H.Search(name)
 end
 
-local function ReadResults()
+-- The results as rows; `from`: only these results (a new page), else all
+-- the game has for the search.
+local function ReadResults(from)
     local list = {}
-    for _, result in ipairs(Call(C_AuctionHouse.GetBrowseResults) or {}) do
+    for _, result in ipairs(from or Call(C_AuctionHouse.GetBrowseResults) or {}) do
         local key = result.itemKey
         if type(key) == "table" and ns.Usable(key.itemID) then
             local info = H.KeyInfo(key)
@@ -234,11 +236,26 @@ local function FullResults()
     return Call(C_AuctionHouse.HasFullBrowseResults) ~= false
 end
 
-function H.ShowResults(keep)
+local shown   -- the rows on screen for this search, so a new page only reads its own results
+
+-- keep: leave the list where it is; added: the game's new page of results
+-- (only those are read, and added to the rows already shown).
+function H.ShowResults(keep, added)
     if not results then return end
     if atHome then ShowHome(keep); return end
     -- Until the answer comes the game still has the last search's results.
-    local list = browsing and {} or ReadResults()
+    local list
+    if browsing then
+        list, shown = {}, nil
+    elseif type(added) == "table" and shown then
+        list = {}
+        for i, row in ipairs(shown) do list[i] = row end
+        for _, row in ipairs(ReadResults(added)) do list[#list + 1] = row end
+        if sortBy == "have" then table.sort(list, function(a, b) return a.have > b.have end) end
+    else
+        list = ReadResults()
+    end
+    if not browsing then shown = list end
     local message
     if #list == 0 then
         if browsing then message = "Searching..."
@@ -934,7 +951,8 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
         -- An older search's answer.
         if held then return end
         browsing, sentQuery = false, nil
-        ns.Try("ShowResults", H.ShowResults, event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+        local added = event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
+        ns.Try("ShowResults", H.ShowResults, added, added and arg or nil)
         -- A few more pages, so the list isn't cut short.
         if not FullResults() and #results.items < 500 then pcall(C_AuctionHouse.RequestMoreBrowseResults) end
     elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" then

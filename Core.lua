@@ -121,6 +121,7 @@ local function Today() return math.floor(time() / 86400) end
 function ns.NotePrice(itemID, each)
     if type(itemID) ~= "number" or type(each) ~= "number" or each <= 0 then return end
     local history, today = History(), Today()
+    ns.priceVersion = (ns.priceVersion or 0) + 1
     local days = history[itemID] or {}
     history[itemID] = days
     local last = days[#days]
@@ -130,6 +131,36 @@ function ns.NotePrice(itemID, each)
         days[#days + 1] = { today, each }
     end
     while #days > 0 and days[1][1] <= today - KEEP_DAYS do table.remove(days, 1) end
+end
+
+-- Forgets what's too old to use: price days past KEEP_DAYS (an item never
+-- searched again kept its days forever), items left with none, the flat
+-- latest prices of auction houses with no history left, and the records
+-- kept under a realm name the game didn't give yet ("-Alliance", from
+-- before AuctionMate worked the name out), unless that is where you are.
+function ns.PruneHistory()
+    local today, current = Today(), ns.RealmKey()
+    local history = type(ns.db.history) == "table" and ns.db.history or {}
+    for key, items in pairs(history) do
+        if type(key) == "string" and key:sub(1, 1) == "-" and key ~= current then
+            history[key] = nil
+        elseif type(items) == "table" then
+            for itemID, days in pairs(items) do
+                if type(days) ~= "table" then
+                    items[itemID] = nil
+                else
+                    while #days > 0 and (type(days[1]) ~= "table" or (days[1][1] or 0) <= today - KEEP_DAYS) do table.remove(days, 1) end
+                    if #days == 0 then items[itemID] = nil end
+                end
+            end
+            if next(items) == nil and key ~= current then history[key] = nil end
+        end
+    end
+    if type(ns.db.latest) == "table" then
+        for key in pairs(ns.db.latest) do
+            if type(key) == "string" and key:sub(1, 1) == "-" and key ~= current then ns.db.latest[key] = nil end
+        end
+    end
 end
 
 -- The usual price of one: the middle of the days AuctionMate has seen (the
@@ -327,6 +358,7 @@ events:SetScript("OnEvent", function(_, event, name)
         end
         if ns.db.welcomed == nil then ns.db.welcomed = not newInstall end
     elseif event == "PLAYER_LOGIN" then
+        ns.Try("PruneHistory", ns.PruneHistory)
         if not ns.db.welcomed then
             ns.db.welcomed = true
             if ns.AuctionatorLoaded() then
