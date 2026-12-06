@@ -17,7 +17,7 @@ local minus10, minus1, plus1, plus10
 
 local open = {}              -- category -> opened out
 local chosenKind             -- the category in force, or nil for everything
-local sortBy = "price"       -- price, name or have
+local sortBy = "price"       -- price, name, have or level
 local atHome = true          -- the starting list is up, not a search
 local drilling = false       -- opening up kinds: leave the controller there
 local filterPanel, filterButton
@@ -29,8 +29,8 @@ local picked                 -- the chosen listing (not stackable goods)
 local quantity = 1
 local quote                  -- { state = "asking"/"ready"/"paying", total, at }
 
-local SORTS = { "price", "name", "have" }
-local SORT_LABEL = { price = "Sort: cheapest", name = "Sort: name", have = "Sort: most" }
+local SORTS = { "price", "name", "have", "level" }
+local SORT_LABEL = { price = "Sort: cheapest", name = "Sort: name", have = "Sort: most", level = "Sort: level" }
 
 ----------------------------------------------------------------------------
 -- Searching
@@ -265,9 +265,25 @@ local function ReadResults(from)
             }
         end
     end
-    if sortBy == "have" then table.sort(list, function(a, b) return a.have > b.have end) end
+    H.SortHere(list)
     return list
 end
+
+-- The sorts the game can't do: most for sale, or the level needed to use
+-- it (highest first; cheapest first within a level; no level last).
+function H.SortHere(list)
+    if sortBy == "have" then
+        table.sort(list, function(a, b) return a.have > b.have end)
+    elseif sortBy == "level" then
+        for _, entry in ipairs(list) do entry.need = H.NeedsLevel(entry.itemID) or 0 end
+        table.sort(list, function(a, b)
+            if a.need ~= b.need then return a.need > b.need end
+            if a.price ~= b.price then return a.price < b.price end
+            return tostring(a.name) < tostring(b.name)
+        end)
+    end
+end
+H.SortBy = function(key) if key then sortBy = key end return sortBy end
 
 local function FullResults()
     return Call(C_AuctionHouse.HasFullBrowseResults) ~= false
@@ -288,7 +304,7 @@ function H.ShowResults(keep, added)
         list = {}
         for i, row in ipairs(shown) do list[i] = row end
         for _, row in ipairs(ReadResults(added)) do list[#list + 1] = row end
-        if sortBy == "have" then table.sort(list, function(a, b) return a.have > b.have end) end
+        H.SortHere(list)
     else
         list = ReadResults()
     end
@@ -366,7 +382,46 @@ local function QueryItem()
     end
 end
 
+-- A quiet look at one row's auctions while the pointer (or the controller)
+-- rests on it: the list only knows "Edged Bastard Sword of Shadow
+-- Protection" as a group, without its "of" stats; one of its auctions has
+-- the full item, and then the tooltip shows it all.
+local peek          -- { key, name, again, sent }
+local peeked = {}   -- name -> when it was last looked up
+function H.PeekSoon(entry, again)
+    if not (C_Timer and C_Timer.After and entry and entry.itemKey and entry.name) or entry.commodity then return end
+    if peeked[entry.name] and GetTime() - peeked[entry.name] < 30 then return end
+    local mine = { key = entry.itemKey, name = entry.name, again = again }
+    peek = mine
+    C_Timer.After(0.5, function()
+        if peek ~= mine or mine.sent then return end
+        -- Never in the way: not while a search or an item is open, nor in a fight.
+        if item or held or browsing or (InCombatLockdown and InCombatLockdown()) or not GameReady() then return end
+        if not (ns.AuctionOpen and ns.AuctionOpen()) then return end
+        mine.sent = GetTime()
+        peeked[mine.name] = mine.sent
+        pcall(C_AuctionHouse.SendSearchQuery, mine.key, ItemSorts(), false)
+    end)
+end
+function H.StopPeek() peek = nil end
+
+-- The look's answer: every auction's full item is remembered, and the
+-- tooltip redrawn if it's still up.
+function H.PeekAnswer(itemKey)
+    local mine = peek
+    if not (mine and mine.sent and type(itemKey) == "table" and itemKey.itemID == mine.key.itemID) then return false end
+    peek = nil
+    local count = tonumber(Call(C_AuctionHouse.GetNumItemSearchResults, itemKey)) or 0
+    for i = 1, math.min(count, 20) do
+        local info = Call(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
+        if type(info) == "table" then H.RememberLink(info.itemLink) end
+    end
+    if mine.again then pcall(mine.again) end
+    return true
+end
+
 function H.OpenItem(entry)
+    peek = nil
     Remember(entry)
     if filterPanel then filterPanel:Hide() end
     CancelQuote()
@@ -627,7 +682,7 @@ function view.build(_, parent)
     sortButton = H.Button(parent, SORT_LABEL[sortBy], 130, function()
         for i, key in ipairs(SORTS) do if key == sortBy then sortBy = SORTS[i % #SORTS + 1] break end end
         sortButton:SetLabel(SORT_LABEL[sortBy])
-        if sortBy == "have" then H.ShowResults() else H.Search(lastSearch) end
+        if sortBy == "have" or sortBy == "level" then H.ShowResults() else H.Search(lastSearch) end
     end)
     sortButton:SetPoint("LEFT", view.search, "RIGHT", 6, 0)
     filterButton = H.Button(parent, "Filters", 90, function()
@@ -688,20 +743,26 @@ function view.build(_, parent)
                 if entry.itemID then H.Tip(row, function(tip) tip:SetItemByID(entry.itemID) end) end
                 return
             end
-            H.Tip(row, function(tip)
+            local function Fill(tip)
                 local key = entry.itemKey
                 -- The game's own group tooltip leaves out the "of Healing"
-                -- kind of stats; an auction of it seen before has them all.
+                -- kind of stats; an auction of it has them all.
                 local link = H.KnownLink(entry.name, key.itemID)
                 if link then
                     tip:SetHyperlink(link)
                 elseif tip.SetItemKey then
                     tip:SetItemKey(key.itemID, key.itemLevel or 0, key.itemSuffix or 0)
-                    tip:AddLine("Press it to see each auction's full stats.", 0.6, 0.6, 0.6, true)
+                    tip:AddLine("Looking up its full stats...", 0.6, 0.6, 0.6, true)
                 else
                     tip:SetItemByID(key.itemID)
                 end
-            end)
+            end
+            H.Tip(row, Fill)
+            if not H.KnownLink(entry.name, entry.itemKey.itemID) then
+                H.PeekSoon(entry, function()
+                    if GameTooltip.IsOwned and GameTooltip:IsOwned(row) then H.Tip(row, Fill) end
+                end)
+            end
         end,
     })
     results.frame:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -1029,6 +1090,7 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
             H.PadRefresh(buyButton)
         end
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        if not item and H.PeekAnswer(arg) then return end
         if type(arg) == "table" and Requested(arg.itemID) then
             item.commodity, item.waiting = false, false
             local before = picked and picked.auctionID

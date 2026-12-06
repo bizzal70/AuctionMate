@@ -479,10 +479,10 @@ end
 function H.Tip(owner, fill)
     -- Beside the window where there is room (it would cover what it is
     -- about), with the top level with what it is for.
-    local right = frame and tonumber(frame:GetRight())
-    local scale = frame and (tonumber(frame:GetEffectiveScale()) or 1) / (tonumber(UIParent:GetEffectiveScale()) or 1) or 1
-    local top, ownTop = frame and tonumber(frame:GetTop()), tonumber(owner:GetTop())
-    if right and top and ownTop and (tonumber(UIParent:GetWidth()) or 0) - right * scale > 300 then
+    local right = frame and tonumber((frame:GetRight()))
+    local scale = frame and (tonumber((frame:GetEffectiveScale())) or 1) / (tonumber((UIParent:GetEffectiveScale())) or 1) or 1
+    local top, ownTop = frame and tonumber((frame:GetTop())), tonumber((owner:GetTop()))
+    if right and top and ownTop and (tonumber((UIParent:GetWidth())) or 0) - right * scale > 300 then
         GameTooltip:SetOwner(owner, "ANCHOR_NONE")
         GameTooltip:ClearAllPoints()
         GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, (ownTop - top) * scale)

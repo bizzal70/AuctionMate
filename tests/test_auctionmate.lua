@@ -929,6 +929,49 @@ do
     check(Last("CancelCommoditiesPurchase"), "changing the number drops the held price")
     check(H.Back() and AuctionMateHouse:IsShown(), "back leaves the item, not the auction house")
 
+    -- Resting on a row looks its auctions up quietly, so the tooltip can
+    -- show the full item ("of the Bear" stats and all).
+    do
+        ns.db.linkByName = nil
+        local realInfo = C_AuctionHouse.GetItemSearchResultInfo
+        C_AuctionHouse.GetItemSearchResultInfo = function(key, i)
+            local info = realInfo(key, i)
+            if info then info.itemLink = "|Hitem:7001::::::::20:1486:::1:12725::::::|h[Sword of the Bear]|h" end
+            return info
+        end
+        local tips, realTip = 0, H.Tip
+        H.Tip = function(...) tips = tips + 1; return realTip(...) end
+        GameTooltip.IsOwned = function() return true end
+        local sword = Row("Sword of the Bear")
+        local before = #calls
+        sword.__scripts.OnEnter(sword)
+        check(#calls == before, "nothing is asked the moment the pointer arrives")
+        RunAfters()
+        check(Last("SendSearchQuery") and Last("SendSearchQuery")[2].itemID == 7001, "resting on a row looks its auctions up")
+        local shownTips = tips
+        Fire("ITEM_SEARCH_RESULTS_UPDATED", SWORD)
+        check(H.KnownLink("Sword of the Bear", 7001) and tips == shownTips + 1, "the full item is remembered and the tooltip redrawn")
+        check(AuctionMateHouse:IsShown() and Row("Sword of the Bear"), "and the list stays as it was")
+        local after = #calls
+        sword.__scripts.OnEnter(sword); RunAfters()
+        check(#calls == after, "once known, it isn't looked up again")
+        H.Tip, GameTooltip.IsOwned, C_AuctionHouse.GetItemSearchResultInfo = realTip, nil, realInfo
+        ns.db.linkByName = nil
+    end
+    -- Sort: level, highest first; no level last.
+    do
+        local list = { { itemID = 1, price = 5, name = "a", have = 1 }, { itemID = 2, price = 9, name = "b", have = 1 },
+            { itemID = 3, price = 1, name = "c", have = 1 }, { itemID = 4, price = 2, name = "d", have = 1 } }
+        local realNeeds = H.NeedsLevel
+        H.NeedsLevel = function(id) return ({ [1] = 10, [2] = 20, [3] = nil, [4] = 20 })[id] end
+        local was = H.SortBy()
+        H.SortBy("level"); H.SortHere(list); H.SortBy(was)
+        H.NeedsLevel = realNeeds
+        check(list[1].itemID == 4 and list[2].itemID == 2 and list[3].itemID == 1 and list[4].itemID == 3,
+            "Sort: level puts the highest first, cheapest first within a level")
+        check(ByLabel("Sort: cheapest"), "the sort button starts on cheapest")
+    end
+
     Click(Row("Sword of the Bear"))
     Fire("ITEM_SEARCH_RESULTS_UPDATED", SWORD)
     Click(Row(ns.MoneyText(5000)))

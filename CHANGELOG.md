@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.1.0
+
+- **Buy list tooltips show the full item without opening it.** Rest the pointer (or the controller) on a row for half a second and AuctionMate quietly looks up its auctions, then the tooltip shows the whole item, "of Shadow Protection" stats included. It never asks while a search or an item is open, or in a fight, and each item is looked up once.
+- **Sort: level.** The sort button now also sorts the Buy list by the level needed to use each item, highest first (cheapest first within a level).
+- A tooltip could fail to show if the window hadn't been placed on screen yet.
+
 ## 1.0.13
 
 - **The controller cursor does less in the background:** it only looks the window over while a controller is in use, and once a second (not four times) while it stays on one button.
