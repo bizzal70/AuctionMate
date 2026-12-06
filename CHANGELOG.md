@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.5.0
+
+- **With BagMate, the recipe list is in the bank window** (its Recipes tab), where the controller reaches it: choose a recipe, then Take for one craft. The separate list beside the bank stays away then; without BagMate, or with the game's own bank window, it shows as before.
+
 ## 1.4.1
 
 - **The recipe list beside the bank no longer takes the controller.** It took the cursor at every bank visit, so the bank window seemed stuck until B closed the list. The bank window keeps the controller now; press the list with the mouse or by touch.

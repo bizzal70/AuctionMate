@@ -368,6 +368,22 @@ do
     panel.bank.__scripts.OnClick(panel.bank)
     Run()
     check(Total(2589, false) == 4 and Total(2320, false) == 2, "and at the bank it happens straight away")
+    -- BagMate's Recipes tab: the same list, through AuctionMate's API.
+    local got = AuctionMate_BankRecipes()
+    check(#got == 1 and got[1].name == recipe.name and #got[1].takes == 2 and got[1].takes[1].take == 2,
+        "BagMate gets the useful recipes, each with what it takes from the bank")
+    local done
+    BagMate_RecipesDone = function(text) done = text end
+    check(AuctionMate_TakeBankRecipe(recipe.name) == true and AuctionMate_BankRecipesBusy(), "and can take one craft's worth")
+    Run()
+    check(Total(2589, false) == 6 and done and done:find("Took out of the bank", 1, true) and not AuctionMate_BankRecipesBusy(),
+        "BagMate hears when it's done: " .. tostring(done))
+    check(select(2, AuctionMate_TakeBankRecipe("No Such Thing")) ~= nil, "an unknown recipe says why")
+    BagMate_ShowsRecipes = function() return true end
+    bp:Hide()
+    ns.ShowBankRecipes(true)
+    check(not bp:IsShown(), "with BagMate's bank window showing its Recipes tab, no list beside the bank")
+    BagMate_ShowsRecipes, BagMate_RecipesDone = nil, nil
     ns.BankOpenChanged(false)
     check(not bp:IsShown(), "closing the bank hides the list")
     ns.db.recipes = nil

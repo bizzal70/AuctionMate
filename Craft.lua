@@ -428,6 +428,8 @@ end
 local function Stop(text)
     if fetching then fetching:Cancel(); fetching = nil end
     if text then ns.Print(text) end
+    -- BagMate's Recipes tab says it too, and lists again.
+    if type(BagMate_RecipesDone) == "function" then pcall(BagMate_RecipesDone, text) end
     if ns.RefreshCraft then ns.Try("RefreshCraft", ns.RefreshCraft) end
     if ns.RefreshBankRecipes then ns.Try("RefreshBankRecipes", ns.RefreshBankRecipes) end
 end
@@ -978,20 +980,61 @@ function ns.BankRecipeLine(entry)
     return name, "Takes " .. table.concat(parts, ", ") .. (enough and "" or "; not enough for a whole craft"), enough
 end
 
-function ns.RefreshBankRecipes()
-    if not (bankPanel and bankPanel:IsShown()) then return end
+-- The recipes worth offering at the bank: the ones you asked for first,
+-- then the most recently looked at; only those the bank can help with
+-- (and the ones you asked for).
+function ns.BankRecipeList()
     local list = ns.db and type(ns.db.recipes) == "table" and ns.db.recipes or {}
-    -- The ones you asked for first, then the most recently looked at.
     local order = {}
     for _, entry in ipairs(list) do if entry.asked then order[#order + 1] = entry end end
     for _, entry in ipairs(list) do if not entry.asked then order[#order + 1] = entry end end
-    -- Only recipes the bank can help with (and the ones you asked for).
     local useful = {}
     for _, entry in ipairs(order) do
         local okPlan, plan = pcall(ns.BankFetchPlan, entry)
         if entry.asked or (okPlan and type(plan) == "table" and #plan > 0) then useful[#useful + 1] = entry end
     end
-    order = useful
+    return useful
+end
+
+-- For BagMate's Recipes tab (its bank window shows the list itself, where
+-- the controller can reach it): { name, detail, enough, asked, icon, takes }.
+function AuctionMate_BankRecipes()
+    local out = {}
+    for _, entry in ipairs(ns.BankRecipeList()) do
+        local _, detail, enough = ns.BankRecipeLine(entry)
+        local takes = {}
+        local okPlan, plan = pcall(ns.BankFetchPlan, entry)
+        for _, step in ipairs(okPlan and plan or {}) do
+            local okIcon, icon = pcall(C_Item.GetItemIconByID, step.id)
+            takes[#takes + 1] = { id = step.id, name = ItemName(step.id), take = step.take, bank = step.bank, icon = okIcon and icon or nil }
+        end
+        local first = entry.reagents and entry.reagents[1]
+        local okIcon, icon = pcall(C_Item.GetItemIconByID, first and first.id)
+        out[#out + 1] = { name = entry.name, detail = detail, enough = enough and true or false, asked = entry.asked and true or false,
+            icon = okIcon and icon or nil, takes = takes }
+    end
+    return out
+end
+
+-- Takes one craft's worth of a recipe's reagents out of the open bank.
+-- true when it started; false and why when it can't.
+function AuctionMate_TakeBankRecipe(name)
+    if not bankOpen then return false, "The bank isn't open." end
+    if fetching then return false, "Still taking the last one out." end
+    for _, entry in ipairs(ns.db and type(ns.db.recipes) == "table" and ns.db.recipes or {}) do
+        if entry.name == name then
+            local how = ns.FetchRecipeFromBank(entry)
+            if how == "now" then ns.ForgetAsked(entry.name); return true end
+            return false, "Your bank has none of what's missing for this."
+        end
+    end
+    return false, "AuctionMate doesn't know that recipe any more."
+end
+function AuctionMate_BankRecipesBusy() return fetching ~= nil end
+
+function ns.RefreshBankRecipes()
+    if not (bankPanel and bankPanel:IsShown()) then return end
+    local order = ns.BankRecipeList()
     if #order == 0 then bankPanel:Hide(); return end
     local shown = 0
     for i = 1, BANK_ROWS do
@@ -1019,8 +1062,12 @@ function ns.ShowBankRecipes(open)
         return
     end
     if not (ns.db and ns.db.craft ~= false) then return end
-    local list = type(ns.db.recipes) == "table" and ns.db.recipes or {}
-    if #list == 0 then return end
+    -- BagMate's bank window has a Recipes tab for them.
+    if type(BagMate_ShowsRecipes) == "function" and select(2, pcall(BagMate_ShowsRecipes)) == true then
+        if bankPanel then bankPanel:Hide() end
+        return
+    end
+    if #ns.BankRecipeList() == 0 then return end
     BankPanel():Show()
     ns.RefreshBankRecipes()
 end
