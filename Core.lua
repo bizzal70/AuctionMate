@@ -451,53 +451,178 @@ local function Total(stats)
     return sum
 end
 
--- What wearing `link` would change for a character who wears `gear`:
--- "+3.1 damage per second, +6 Stamina, -2 Strength" and a colour (green
--- all better, red all worse, yellow mixed), or nil when it can't be told.
-function ns.GearChange(link, equipLoc, gear)
+-- One value per stat: the game can name a stat twice (a resistance under
+-- two names), which would be counted twice.
+local function ByWord(stats)
+    local out = {}
+    for key, value in pairs(stats or {}) do
+        value = tonumber(value) or 0
+        local word = StatWords(key)
+        local id = word:lower()
+        local old = out[id]
+        if not old or math.abs(value) > math.abs(old.value) then out[id] = { key = key, word = word, value = value } end
+    end
+    return out
+end
+
+-- What's worn where `equipLoc` goes: stats (by word), and the item names.
+-- Nil when the game hasn't loaded something yet; {} stats for an empty slot.
+local function Worn(equipLoc, gear)
     local slots = SLOTS[equipLoc]
     if not (slots and type(gear) == "table") then return nil end
-    local new = ns.ItemStats(link)
-    if not new then return nil end
-    local worn
+    local worn, names
     if slots.both then
-        worn = {}
+        worn, names = {}, {}
         for _, slot in ipairs(slots) do
             if gear[slot] then
                 local stats = ns.ItemStats(gear[slot])
                 if not stats then return nil end
                 for key, value in pairs(stats) do worn[key] = (worn[key] or 0) + (tonumber(value) or 0) end
+                names[#names + 1] = gear[slot]:match("%[(.-)%]")
             end
         end
     else
         for _, slot in ipairs(slots) do
-            if not gear[slot] then worn = {}; break end
+            if not gear[slot] then worn, names = {}, {}; break end
             local stats = ns.ItemStats(gear[slot])
             if not stats then return nil end
-            if not worn or Total(stats) < Total(worn) then worn = stats end
+            if not worn or Total(stats) < Total(worn) then worn, names = stats, { gear[slot]:match("%[(.-)%]") } end
         end
     end
+    return worn, names
+end
+
+-- The changes, by word: { { key, word, change } }, in no order.
+local function Changes(new, worn)
+    local a, b, seen, out = ByWord(new), ByWord(worn), {}, {}
+    for id in pairs(a) do seen[id] = true end
+    for id in pairs(b) do seen[id] = true end
+    for id in pairs(seen) do
+        local entry = a[id] or b[id]
+        local change = (a[id] and a[id].value or 0) - (b[id] and b[id].value or 0)
+        if math.abs(change) >= 0.05 then out[#out + 1] = { key = entry.key, word = entry.word, change = change } end
+    end
+    return out
+end
+
+local function Number(change, key)
+    local number = key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" and ("%.1f"):format(math.abs(change)) or tostring(math.floor(math.abs(change) + 0.5))
+    return (change > 0 and "+" or "-") .. number
+end
+
+-- What wearing `link` would change for a character who wears `gear`:
+-- "+3.1 damage per second, +6 Stamina, -2 Strength" and a colour (green
+-- all better, red all worse, yellow mixed), or nil when it can't be told.
+function ns.GearChange(link, equipLoc, gear)
+    local new = ns.ItemStats(link)
+    if not new then return nil end
+    local worn = Worn(equipLoc, gear)
+    if not worn then return nil end
     if not next(worn) then return "fills an empty slot", 0.4, 1, 0.4 end
-    local keys, seen = {}, {}
-    for _, key in ipairs(STAT_ORDER) do keys[#keys + 1] = key; seen[key] = true end
-    local rest = {}
-    for key in pairs(new) do if not seen[key] then rest[#rest + 1] = key; seen[key] = true end end
-    for key in pairs(worn) do if not seen[key] then rest[#rest + 1] = key; seen[key] = true end end
-    table.sort(rest)
-    for _, key in ipairs(rest) do keys[#keys + 1] = key end
+    local rank = {}
+    for index, key in ipairs(STAT_ORDER) do rank[key] = index end
+    local list = Changes(new, worn)
+    table.sort(list, function(x, y)
+        local rx, ry = rank[x.key] or 100, rank[y.key] or 100
+        if rx ~= ry then return rx < ry end
+        return x.word < y.word
+    end)
     local parts, up, down = {}, false, false
-    for _, key in ipairs(keys) do
-        local change = (tonumber(new[key]) or 0) - (tonumber(worn[key]) or 0)
-        if math.abs(change) >= 0.05 then
-            local number = key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" and ("%.1f"):format(math.abs(change)) or tostring(math.floor(math.abs(change) + 0.5))
-            parts[#parts + 1] = (change > 0 and "+" or "-") .. number .. " " .. StatWords(key)
-            if change > 0 then up = true else down = true end
-        end
+    for _, entry in ipairs(list) do
+        parts[#parts + 1] = Number(entry.change, entry.key) .. " " .. entry.word
+        if entry.change > 0 then up = true else down = true end
     end
     if #parts == 0 then return "no change", 0.7, 0.7, 0.7 end
     if up and not down then return table.concat(parts, ", "), 0.4, 1, 0.4 end
     if down and not up then return table.concat(parts, ", "), 1, 0.4, 0.4 end
     return table.concat(parts, ", "), 1, 0.82, 0.3
+end
+
+-- How much each stat matters to a class, roughly: the verdict and the order
+-- of the stats come from this. Stats not named here count half.
+local WEIGHTS = {
+    WARRIOR = { STRENGTH = 1, AGILITY = 0.6, STAMINA = 0.7, INTELLECT = 0, SPIRIT = 0.1, DPS = 2 },
+    PALADIN = { STRENGTH = 1, AGILITY = 0.4, STAMINA = 0.7, INTELLECT = 0.6, SPIRIT = 0.3, DPS = 2 },
+    ROGUE = { STRENGTH = 0.4, AGILITY = 1, STAMINA = 0.6, INTELLECT = 0, SPIRIT = 0.1, DPS = 2 },
+    HUNTER = { STRENGTH = 0.2, AGILITY = 1, STAMINA = 0.6, INTELLECT = 0.4, SPIRIT = 0.2, DPS = 1.5 },
+    SHAMAN = { STRENGTH = 0.6, AGILITY = 0.5, STAMINA = 0.6, INTELLECT = 0.8, SPIRIT = 0.4, DPS = 1.5 },
+    DRUID = { STRENGTH = 0.6, AGILITY = 0.6, STAMINA = 0.6, INTELLECT = 0.8, SPIRIT = 0.5, DPS = 0.8 },
+    PRIEST = { STRENGTH = 0, AGILITY = 0, STAMINA = 0.6, INTELLECT = 1, SPIRIT = 0.8, DPS = 0.2 },
+    MAGE = { STRENGTH = 0, AGILITY = 0, STAMINA = 0.6, INTELLECT = 1, SPIRIT = 0.6, DPS = 0.2 },
+    WARLOCK = { STRENGTH = 0, AGILITY = 0, STAMINA = 0.7, INTELLECT = 1, SPIRIT = 0.4, DPS = 0.2 },
+}
+local WEIGHT_KEYS = { ITEM_MOD_STRENGTH_SHORT = "STRENGTH", ITEM_MOD_AGILITY_SHORT = "AGILITY", ITEM_MOD_STAMINA_SHORT = "STAMINA",
+    ITEM_MOD_INTELLECT_SHORT = "INTELLECT", ITEM_MOD_SPIRIT_SHORT = "SPIRIT", ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "DPS" }
+local function Weight(classFile, entry)
+    if entry.key == "RESISTANCE0_NAME" then return 0.03 end
+    if entry.word:lower():find("resist", 1, true) then return 0.05, true end
+    local name = WEIGHT_KEYS[entry.key]
+    local weights = WEIGHTS[classFile]
+    if not name then return 0.5 end
+    if not weights then return name == "DPS" and 1 or 0.5 end
+    local weight = weights[name] or 0.5
+    return weight, weight == 0
+end
+
+-- The comparison for one character: { verdict = "better", "same" or
+-- "worse", stats = { { text, up } } (what matters to the class first),
+-- small = how many small changes were left out, instead = what it replaces
+-- ("Militia Dagger"), empty = fills an empty slot }, or nil.
+function ns.GearCompare(link, equipLoc, gear, classFile)
+    local new = ns.ItemStats(link)
+    if not new then return nil end
+    local worn, names = Worn(equipLoc, gear)
+    if not worn then return nil end
+    local result = { stats = {}, small = 0 }
+    if #names > 0 then result.instead = table.concat(names, " and ") end
+    if not next(worn) then
+        result.verdict, result.empty = "better", true
+        return result
+    end
+    local list, score, up, down = Changes(new, worn), 0, false, false
+    for _, entry in ipairs(list) do
+        local weight, small = Weight(classFile, entry)
+        entry.weight, entry.small = weight, small
+        score = score + entry.change * weight
+        if not small then
+            if entry.change > 0 then up = true else down = true end
+        end
+    end
+    table.sort(list, function(x, y)
+        local dx, dy = x.key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", y.key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT"
+        if dx ~= dy then return dx end
+        if x.weight ~= y.weight then return x.weight > y.weight end
+        return x.word < y.word
+    end)
+    for _, entry in ipairs(list) do
+        if entry.small then result.small = result.small + 1
+        else result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = entry.change > 0 } end
+    end
+    if up and not down then result.verdict = "better"
+    elseif down and not up then result.verdict = "worse"
+    elseif score >= 1 then result.verdict = "better"
+    elseif score <= -1 then result.verdict = "worse"
+    else result.verdict = "same" end
+    return result
+end
+
+local VERDICTS = { better = { "Better", 0.4, 1, 0.4 }, same = { "About the same", 1, 0.82, 0.3 }, worse = { "Worse", 1, 0.4, 0.4 } }
+ns.VERDICTS = VERDICTS
+
+-- The stats as one line: gains green, losses red, small changes grey.
+function ns.CompareText(result)
+    if result.empty then return "fills an empty slot" end
+    local parts = {}
+    for _, stat in ipairs(result.stats) do
+        parts[#parts + 1] = (stat.up and "|cff66ff66" or "|cffff6666") .. stat.text .. "|r"
+    end
+    local text = table.concat(parts, ", ")
+    if result.small > 0 then
+        local small = ("(%s%d small change%s)"):format(#parts > 0 and "+" or "", result.small, result.small == 1 and "" or "s")
+        text = text .. (text ~= "" and "  " or "") .. "|cff999999" .. small .. "|r"
+    end
+    if text == "" then text = "|cffb3b3b3no change|r" end
+    return text
 end
 
 -- This character, kept so the tooltip knows your characters even without
@@ -554,46 +679,94 @@ function ns.MyCharacters()
     return list
 end
 
--- Tooltip lines for gear: who can use it now, and who will later.
--- Nothing for anything that isn't gear, or with fewer than two characters known.
-function ns.UsableByLines(itemID, link)
+-- An item's gear facts, or nil for anything that isn't gear.
+local function GearFacts(itemID)
     if not (itemID and C_Item and C_Item.GetItemInfo) then return nil end
     local ok, name, _, _, _, minLevel, _, _, _, equipLoc, _, _, classID, subclassID = pcall(C_Item.GetItemInfo, itemID)
     if not (ok and name) or (classID ~= 2 and classID ~= 4) then return nil end
     if type(equipLoc) ~= "string" or equipLoc == "" or equipLoc:find("NON_EQUIP") then return nil end
+    return { classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }
+end
+
+local function Label(char)
+    local label = char.me and "you" or char.name
+    -- In the character's class colour.
+    local colour = RAID_CLASS_COLORS and RAID_CLASS_COLORS[char.classFile]
+    local code = colour and (colour.colorStr or (colour.r and ("ff%02x%02x%02x"):format(math.floor(colour.r * 255 + 0.5), math.floor(colour.g * 255 + 0.5), math.floor(colour.b * 255 + 0.5))))
+    if type(code) == "string" then label = "|c" .. code .. label .. "|r" end
+    return label
+end
+
+-- Tooltip lines for gear: who can use it now, what it would change for each
+-- of them (a verdict on the right, the stats below, what it replaces), and
+-- who can use it later. A line is { text, r, g, b } with, for two columns,
+-- right = { text, r, g, b }. Nothing for anything that isn't gear, or with
+-- fewer than two characters known.
+function ns.UsableByLines(itemID, link)
+    local facts = GearFacts(itemID)
+    if not facts then return nil end
     local chars = ns.MyCharacters()
     if #chars < 2 then return nil end
-    local facts = { classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }
-    local now, later, changes, unknown = {}, {}, {}, {}
+    local now, later, compared, unknown = {}, {}, {}, {}
     link = type(link) == "string" and link or ("item:" .. itemID)
     for _, char in ipairs(chars) do
         local from = ns.GearLevelFor(facts, char.classFile)
-        local label = char.me and "you" or char.name
-        -- In the character's class colour.
-        local colour = RAID_CLASS_COLORS and RAID_CLASS_COLORS[char.classFile]
-        local code = colour and (colour.colorStr or (colour.r and ("ff%02x%02x%02x"):format(math.floor(colour.r * 255 + 0.5), math.floor(colour.g * 255 + 0.5), math.floor(colour.b * 255 + 0.5))))
-        if type(code) == "string" then label = "|c" .. code .. label .. "|r" end
+        local label = Label(char)
         if from and char.level >= from then
             now[#now + 1] = label
-            -- What it would change for each of your other characters (the
-            -- game already compares it with what you wear).
+            -- Your other characters (the game already compares it with
+            -- what you wear).
             if not char.me then
-                local text, r, g, b = ns.GearChange(link, equipLoc, char.gear)
-                if text then changes[#changes + 1] = { "  " .. label .. ": " .. text, r, g, b }
+                local result = ns.GearCompare(link, facts.equipLoc, char.gear, char.classFile)
+                if result then compared[#compared + 1] = { label = label, result = result }
                 elseif not char.gear then unknown[#unknown + 1] = label end   -- worn gear not seen yet
             end
         elseif from then later[#later + 1] = ("%s at %d"):format(label, from) end
     end
     local lines = {}
     if #now > 0 then lines[#lines + 1] = { "Usable by: " .. table.concat(now, ", "), 0.4, 1, 0.4 } end
-    for i = 1, math.min(5, #changes) do lines[#lines + 1] = changes[i] end
-    if #unknown > 0 then
-        lines[#lines + 1] = { "  Log in once to compare: " .. table.concat(unknown, ", "), 0.6, 0.6, 0.6 }
+    for i = 1, math.min(5, #compared) do
+        local entry = compared[i]
+        local verdict = ns.VERDICTS[entry.result.verdict]
+        lines[#lines + 1] = { " " .. entry.label, 1, 1, 1, right = verdict }
+        lines[#lines + 1] = { "    " .. ns.CompareText(entry.result), 1, 1, 1 }
+        if entry.result.instead and not entry.result.empty then
+            lines[#lines + 1] = { "    instead of " .. entry.result.instead, 0.6, 0.6, 0.6 }
+        end
     end
     if #later > 0 then lines[#lines + 1] = { "Later: " .. table.concat(later, ", "), 1, 0.82, 0.3 } end
     if #now == 0 and #later == 0 then lines[#lines + 1] = { "None of your characters can use this", 0.6, 0.6, 0.6 } end
+    if #unknown > 0 then
+        lines[#lines + 1] = { "Log in once to compare: " .. table.concat(unknown, ", "), 0.6, 0.6, 0.6 }
+    end
     return lines
 end
+
+-- For the auction list: the names of your characters (you too) this would
+-- be better for, or nil. Kept a little, as rows are drawn often.
+local betterCache, betterWhen = {}, 0
+function ns.BetterFor(itemID, link)
+    local now = GetTime and GetTime() or 0
+    if now - betterWhen > 30 then betterCache, betterWhen = {}, now end
+    link = type(link) == "string" and link or (itemID and ("item:" .. itemID))
+    if not link then return nil end
+    if betterCache[link] ~= nil then return betterCache[link] or nil end
+    local facts = GearFacts(itemID)
+    local names = {}
+    if facts then
+        for _, char in ipairs(ns.MyCharacters()) do
+            local from = ns.GearLevelFor(facts, char.classFile)
+            if from and char.level >= from then
+                local gear = char.me and ns.WornGear() or char.gear
+                local result = ns.GearCompare(link, facts.equipLoc, gear, char.classFile)
+                if result and result.verdict == "better" then names[#names + 1] = char.me and "you" or char.name end
+            end
+        end
+    end
+    betterCache[link] = #names > 0 and names or false
+    return #names > 0 and names or nil
+end
+function ns.ForgetBetter() betterCache, betterWhen = {}, 0 end
 
 local function AddUsableBy(tooltip, data)
     if not (ns.db and ns.db.usableBy ~= false) then return end
@@ -606,7 +779,16 @@ local function AddUsableBy(tooltip, data)
     end
     local lines = ns.UsableByLines(itemID, link)
     if not lines or not tooltip.AddLine then return end
-    for _, line in ipairs(lines) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
+    for _, line in ipairs(lines) do
+        local right = line.right
+        if right and tooltip.AddDoubleLine then
+            tooltip:AddDoubleLine(line[1], right[1], line[2], line[3], line[4], right[2], right[3], right[4])
+        elseif right then
+            tooltip:AddLine(line[1] .. ": " .. right[1], right[2], right[3], right[4], true)
+        else
+            tooltip:AddLine(line[1], line[2], line[3], line[4], true)
+        end
+    end
 end
 
 local events = CreateFrame("Frame")
@@ -629,7 +811,7 @@ events:SetScript("OnEvent", function(_, event, name)
         -- Several slots change at once (a gear set): one look after.
         if not gearSoon and C_Timer and C_Timer.After then
             gearSoon = true
-            C_Timer.After(1, function() gearSoon = false; ns.Try("RecordCharacter", ns.RecordCharacter) end)
+            C_Timer.After(1, function() gearSoon = false; ns.ForgetBetter(); ns.Try("RecordCharacter", ns.RecordCharacter) end)
         end
     elseif event == "PLAYER_LEVEL_UP" then
         -- The new level shows a moment later.

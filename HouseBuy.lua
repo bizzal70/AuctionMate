@@ -718,6 +718,18 @@ function view.build(_, parent)
             row.icon:SetTexture(entry.icon)
             row.name:SetText(entry.name)
             row.name:SetTextColor(H.QualityColor(entry.quality))
+            -- A green + on the picture: better than what one of your
+            -- characters wears (the tooltip says who, and what changes).
+            if not row.better then
+                row.better = H.Text(row, "GameFontNormalLarge", "RIGHT")
+                row.better:SetPoint("TOPRIGHT", row.icon, "TOPRIGHT", 3, 3)
+                row.better:SetText("+")
+                row.better:SetTextColor(0.3, 1, 0.3)
+                row.better:SetShadowOffset(1, -1)
+            end
+            local id = entry.itemKey and entry.itemKey.itemID or entry.itemID
+            local better = id and ns.BetterFor(id, H.KnownLink and H.KnownLink(entry.name, id) or nil)
+            row.better:SetShown(better ~= nil)
             local need = H.NeedsLevel(entry.itemKey and entry.itemKey.itemID or entry.itemID)
             row.level:SetText(need or "")
             if need then

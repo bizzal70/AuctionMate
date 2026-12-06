@@ -488,8 +488,36 @@ do
     AltGlanceDB.chars["Player-11-0002"].gear = { [16] = "worn:2h" }   -- read from AltGlance it has no gear: AuctionMate's own record has
     ns.db.chars["Player-11-0002"] = { name = "Bizshann", classFile = "PALADIN", level = 14, faction = UnitFactionGroup("player"), gear = { [16] = "worn:2h" } }
     lines = ns.UsableByLines(1)
-    check(Text(lines):find("Bizshann: +3.1 damage per second, -2 Strength, +6 Stamina", 1, true) and not Text(lines):find("Log in once", 1, true),
-        "it says what the sword changes against the two-hander worn: " .. Text(lines))
+    check(lines[2][1] == " Bizshann" and lines[2].right[1] == "Better" and lines[2].right[3] == 1
+        and lines[3][1] == "    |cff66ff66+3.1 damage per second|r, |cffff6666-2 Strength|r, |cff66ff66+6 Stamina|r"
+        and not Text(lines):find("Log in once", 1, true),
+        "each character on a line of their own with a verdict, the stats below: gains green, losses red, what matters to a paladin first: " .. Text(lines))
+    -- What it replaces, small changes folded away, a stat named twice counted once.
+    STATS["[Militia Dagger]"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2, ITEM_MOD_STAMINA_SHORT = 1, RESISTANCE5_NAME = 1, ITEM_MOD_SHADOW_RESISTANCE_SHORT = 1 }
+    STATS["sword:spirit"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 5.4, ITEM_MOD_SPIRIT_SHORT = 5 }
+    _G.RESISTANCE5_NAME, _G.ITEM_MOD_SHADOW_RESISTANCE_SHORT = "Shadow Resistance", "Shadow Resistance"
+    local result = ns.GearCompare("sword:spirit", "INVTYPE_2HWEAPON", { [16] = "[Militia Dagger]" }, "PRIEST")
+    check(result.verdict == "better" and result.instead == "Militia Dagger" and result.small == 1 and #result.stats == 3
+        and result.stats[1].text == "+3.4 damage per second" and result.stats[2].text == "+5 Spirit" and result.stats[3].text == "-1 Stamina",
+        "damage first, then what a priest cares about; the shadow resistance named twice is one small change: " .. ns.CompareText(result))
+    check(ns.CompareText(result):find("(+1 small change)", 1, true) ~= nil, "small changes are counted in grey")
+    STATS["worse:one"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 1 }
+    check(ns.GearCompare("worse:one", "INVTYPE_2HWEAPON", { [16] = "[Militia Dagger]" }, "WARRIOR").verdict == "worse", "less of everything that matters is worse")
+    STATS["mixed:one"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2, ITEM_MOD_INTELLECT_SHORT = 1, ITEM_MOD_STAMINA_SHORT = 0 }
+    STATS["[Staff]"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2, ITEM_MOD_STAMINA_SHORT = 1 }
+    check(ns.GearCompare("mixed:one", "INVTYPE_2HWEAPON", { [16] = "[Staff]" }, "MAGE").verdict == "same", "a little up, a little down: about the same")
+    check(ns.GearCompare("mixed:one", "INVTYPE_2HWEAPON", {}, "MAGE").empty, "an empty slot: better, it fills it")
+    ns.db.chars["Player-11-0002"].gear = { [16] = "[Militia Dagger]" }
+    lines = ns.UsableByLines(1, "sword:spirit")
+    check(Text(lines):find("    instead of Militia Dagger", 1, true), "it says what it would replace: " .. Text(lines))
+    ns.ForgetBetter()
+    local better = ns.BetterFor(1, "sword:spirit")
+    check(better and better[1] == "Bizshann", "the auction list knows who it's better for")
+    STATS["sword:spirit"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.5 }
+    check(ns.BetterFor(1, "sword:spirit")[1] == "Bizshann", "kept a little, rows are drawn often")
+    ns.ForgetBetter()
+    check(ns.BetterFor(1, "sword:spirit") == nil, "worse for everyone: no mark")
+    ns.db.chars["Player-11-0002"].gear = { [16] = "worn:2h" }
     ns.db.chars["Player-11-0002"].gear = { [16] = "worn:mh", [17] = "worn:oh" }
     local text, r, g = ns.GearChange("item:1", "INVTYPE_2HWEAPON", ns.db.chars["Player-11-0002"].gear)
     check(text == "+7.6 damage per second, +3 Stamina, -300 Armor" and r == 1 and g == 0.82, "a two-hander counts against both hands, mixed is yellow: " .. tostring(text))

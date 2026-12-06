@@ -1,5 +1,13 @@
 # AuctionMate
 
+## 1.4.0
+
+- **Easier to read: what an item would change for your other characters.** Each character gets a line of their own with a verdict on the right (Better, About the same, Worse), the stats below it (gains green, losses red), and what it would replace.
+- **What matters first:** damage per second for weapons, then the stats that class uses most. Tiny changes such as resistances fold into a grey "(+1 small change)".
+- **A stat the game names twice is counted once** ("-1 Shadow Resistance" showed twice).
+- **"Log in once to compare" is one quiet grey line at the bottom.**
+- **A green + on an item's picture in the auction list** when it's better than what one of your characters wears (you too). Hover it to see who.
+
 ## 1.3.0
 
 - **Recipe reagents at the bank.** When you open your bank, a list beside it shows your recent recipes (the last 8 you looked at in a profession window). Press one to take what one more craft needs out of the bank. Each row says what it takes and how many the bank has.
