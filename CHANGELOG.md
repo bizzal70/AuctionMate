@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.0.13
+
+- **The controller cursor does less in the background:** it only looks the window over while a controller is in use, and once a second (not four times) while it stays on one button.
+- **The controller recorder only notes things while a controller is in use.**
+
 ## 1.0.12
 
 - **"Usable by" names in class colours.**
