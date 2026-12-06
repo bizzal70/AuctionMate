@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.0.12
+
+- **"Usable by" names in class colours.**
+- **Full stats in the Buy results' tooltips:** the game's own tooltip for a group of auctions leaves out the stats of items like "…of Healing". AuctionMate now shows the whole item, from an auction of it you've looked at before or from one your characters have (AltGlance). Until then, the tooltip says to press the item to see each auction's full stats.
+
 ## 1.0.11
 
 - **Get these from my bank:** the crafting panel has a new button when your bank holds reagents your bags are short of. Each press takes one craft's worth out of the bank, and only what's missing. At the bank it happens straight away; anywhere else, AuctionMate remembers it and takes them out the next time you open your bank. It turns green when the bank has everything that's missing, and hovering over it shows what it would take.

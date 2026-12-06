@@ -459,11 +459,30 @@ do
     lines = ns.UsableByLines(3)
     check(lines and lines[1][1] == "Usable by: Bizshann" and lines[2][1] == "Later: you at 12, Tankie at 12",
         "cloth: you first, characters on another realm are left out")
+    RAID_CLASS_COLORS = { PALADIN = { colorStr = "fff58cba" }, WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
+    lines = ns.UsableByLines(1)
+    check(lines[1][1] == "Usable by: |cfff58cbaBizshann|r" and lines[2][1] == "Later: |cffc79c6eTankie|r at 12",
+        "names are in their class colours: " .. lines[1][1] .. " / " .. lines[2][1])
+    RAID_CLASS_COLORS = nil
     AltGlanceDB = nil
     check(ns.UsableByLines(1) == nil, "with only this character known, no line")
     C_Item.GetItemInfo, AltGlanceDB = savedInfo, savedAlts
     UnitGUID, UnitLevel, UnitClass, UnitName = savedGUID, savedLevel, savedClass, savedName
     ns.db.chars = nil
+end
+
+-- 1.0.12: full links for the browse list's tooltips.
+do
+    ns.db.linkByName = nil
+    local link = "|cnIQ2:|Hitem:9784::::::::19:1486:::1:12723::::::|h[Raider's Boots of the Gorilla]|h|r"
+    ns.H.RememberLink(link)
+    check(ns.H.KnownLink("Raider's Boots of the Gorilla", 9784) == link, "an auction's full link is remembered by name")
+    check(ns.H.KnownLink("Raider's Boots of the Gorilla", 1234) == nil and ns.H.KnownLink("Raider's Boots of the Bear", 9784) == nil,
+        "but only for that item and that name")
+    AltGlanceDB = { itemLinks = { [9785] = "|Hitem:9785::::::::19:1486:::1:12700::::::|h[Raider's Belt of the Bear]|h" } }
+    check(ns.H.KnownLink("Raider's Belt of the Bear", 9785) ~= nil, "one your characters have counts too (AltGlance)")
+    AltGlanceDB = nil
+    ns.db.linkByName = nil
 end
 
 -- 0.3.0: shopping lists.

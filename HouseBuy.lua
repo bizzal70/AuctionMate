@@ -183,6 +183,34 @@ function H.NeedsLevel(itemID)
     if minLevel and minLevel > 1 then return minLevel end
 end
 
+-- Full item links by name, from auctions seen, so the browse list's
+-- tooltip can show the whole item ("of Healing" stats included).
+local MAX_LINKS = 300
+function H.RememberLink(link)
+    if not (ns.db and type(link) == "string") then return end
+    local name = link:match("|h%[(.-)%]|h")
+    if not name or name == "" then return end
+    local links = type(ns.db.linkByName) == "table" and ns.db.linkByName or {}
+    ns.db.linkByName = links
+    if not links[name] then
+        links.count = (tonumber(links.count) or 0) + 1
+        if links.count > MAX_LINKS then links = { count = 1 }; ns.db.linkByName = links end
+    end
+    links[name] = link
+end
+function H.KnownLink(name, itemID)
+    local links = ns.db and type(ns.db.linkByName) == "table" and ns.db.linkByName
+    local link = links and type(name) == "string" and links[name]
+    -- Or one of your characters has one (AltGlance keeps their links).
+    if type(link) ~= "string" and itemID and type(AltGlanceDB) == "table" and type(AltGlanceDB.itemLinks) == "table" then
+        local theirs = AltGlanceDB.itemLinks[itemID]
+        if type(theirs) == "string" and theirs:find("|h[" .. tostring(name) .. "]|h", 1, true) then link = theirs end
+    end
+    if type(link) ~= "string" then return nil end
+    if itemID and not link:find("item:" .. itemID .. ":", 1, true) then return nil end
+    return link
+end
+
 -- Starts a search: words (may be empty) within the chosen kind.
 function H.Search(words)
     if not ns.AuctionOpen() then return false end
@@ -391,6 +419,7 @@ local function ReadListings()
         for i = 1, math.min(count, 100) do
             local info = Call(C_AuctionHouse.GetItemSearchResultInfo, item.itemKey, i)
             if type(info) == "table" then
+                H.RememberLink(info.itemLink)
                 listed[#listed + 1] = { price = tonumber(info.buyoutAmount), bid = tonumber(info.minBid), auctionID = info.auctionID,
                     quantity = tonumber(info.quantity) or 1, link = info.itemLink, left = info.timeLeft,
                     mine = (info.containsOwnerItem or info.containsAccountItem) and 1 or 0,
@@ -661,7 +690,17 @@ function view.build(_, parent)
             end
             H.Tip(row, function(tip)
                 local key = entry.itemKey
-                if tip.SetItemKey then tip:SetItemKey(key.itemID, key.itemLevel or 0, key.itemSuffix or 0) else tip:SetItemByID(key.itemID) end
+                -- The game's own group tooltip leaves out the "of Healing"
+                -- kind of stats; an auction of it seen before has them all.
+                local link = H.KnownLink(entry.name, key.itemID)
+                if link then
+                    tip:SetHyperlink(link)
+                elseif tip.SetItemKey then
+                    tip:SetItemKey(key.itemID, key.itemLevel or 0, key.itemSuffix or 0)
+                    tip:AddLine("Press it to see each auction's full stats.", 0.6, 0.6, 0.6, true)
+                else
+                    tip:SetItemByID(key.itemID)
+                end
             end)
         end,
     })

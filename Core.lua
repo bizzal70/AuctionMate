@@ -465,6 +465,10 @@ function ns.UsableByLines(itemID)
     for _, char in ipairs(chars) do
         local from = ns.GearLevelFor(facts, char.classFile)
         local label = char.me and "you" or char.name
+        -- In the character's class colour.
+        local colour = RAID_CLASS_COLORS and RAID_CLASS_COLORS[char.classFile]
+        local code = colour and (colour.colorStr or (colour.r and ("ff%02x%02x%02x"):format(math.floor(colour.r * 255 + 0.5), math.floor(colour.g * 255 + 0.5), math.floor(colour.b * 255 + 0.5))))
+        if type(code) == "string" then label = "|c" .. code .. label .. "|r" end
         if from and char.level >= from then now[#now + 1] = label
         elseif from then later[#later + 1] = ("%s at %d"):format(label, from) end
     end
