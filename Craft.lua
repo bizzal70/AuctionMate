@@ -325,6 +325,244 @@ function ns.AddRecipeToList(recipe)
     return list
 end
 
+----------------------------------------------------------------------------
+-- Get these from my bank: one craft's reagents (a press each) from this
+-- character's bank into the bags. At the bank it happens straight away;
+-- elsewhere it's remembered and done when the bank next opens.
+----------------------------------------------------------------------------
+
+local bankOpen = false
+local fetching             -- the ticker moving things, while it runs
+
+local function Count(itemID, withBank)
+    local get = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if type(get) ~= "function" then return 0 end
+    local ok, count = pcall(get, itemID, withBank and true or false)
+    return ok and Number(count) or 0
+end
+
+-- In the bags, and in the bank (not counting the bags).
+function ns.BagAndBank(itemID)
+    local bags = Count(itemID, false)
+    return bags, math.max(0, Count(itemID, true) - bags)
+end
+
+-- What to take from the bank so the bags hold one more craft's worth:
+-- { { id, n, bags, bank, take } } for the reagents that are short in the
+-- bags, and whether the bank has all that's short.
+function ns.BankFetchPlan(recipe)
+    if not (recipe and recipe.reagents and #recipe.reagents > 0) then return {}, false end
+    local crafts
+    for _, reagent in ipairs(recipe.reagents) do
+        local bags = Count(reagent.id, false)
+        local can = math.floor(bags / math.max(1, reagent.n))
+        crafts = crafts and math.min(crafts, can) or can
+    end
+    local plan, enough = {}, true
+    for _, reagent in ipairs(recipe.reagents) do
+        local bags, bank = ns.BagAndBank(reagent.id)
+        local short = math.max(0, reagent.n * ((crafts or 0) + 1) - bags)
+        if short > 0 then
+            local take = math.min(short, bank)
+            if take < short then enough = false end
+            if take > 0 then plan[#plan + 1] = { id = reagent.id, n = reagent.n, bags = bags, bank = bank, take = take } end
+        end
+    end
+    return plan, enough and #plan > 0
+end
+
+-- The bank's containers: the bank itself and its bags (or tabs).
+local function BankContainers()
+    local ids, seen = {}, {}
+    local function Add(id) id = Number(id); if id and not seen[id] then seen[id] = true; ids[#ids + 1] = id end end
+    local index = Enum and Enum.BagIndex
+    local named = 0
+    if type(index) == "table" then
+        Add(index.Bank)
+        for name, id in pairs(index) do
+            if type(name) == "string" and (name:match("^BankBag_%d+$") or name:match("^CharacterBankTab_%d+$")) then
+                Add(id); named = named + 1
+            end
+        end
+    end
+    if named == 0 then
+        local reagentBag = type(index) == "table" and Number(index.ReagentBag)
+        Add(BANK_CONTAINER or -1)
+        for bag = 5, 4 + (Number(NUM_BANKBAGSLOTS) or 7) do if bag ~= reagentBag then Add(bag) end end
+    end
+    table.sort(ids)
+    return ids
+end
+
+local function BagContainers()
+    local ids = {}
+    for bag = 0, Number(NUM_BAG_SLOTS) or 4 do ids[#ids + 1] = bag end
+    return ids
+end
+
+local function Slot(bag, slot)
+    local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+    if ok and type(info) == "table" then return Number(info.itemID), Number(info.stackCount) or 1, info.isLocked end
+end
+
+-- Where `amount` of an item can go in the bags: a stack of it with room,
+-- else an empty slot in a plain bag.
+local function BagSpot(itemID, amount)
+    local okStack, maxStack = pcall(C_Item.GetItemMaxStackCountByID or function() return 1 end, itemID)
+    maxStack = okStack and Number(maxStack) or 1
+    local empty
+    for _, bag in ipairs(BagContainers()) do
+        local okSlots, slots = pcall(C_Container.GetContainerNumSlots, bag)
+        local _, _, family = pcall(C_Container.GetContainerNumFreeSlots, bag)
+        for slot = 1, okSlots and Number(slots) or 0 do
+            local id, count, locked = Slot(bag, slot)
+            if id == itemID and not locked and count + amount <= maxStack then return bag, slot end
+            if not id and not empty and (Number(family) or 0) == 0 then
+                empty = { bag, slot }
+            end
+        end
+    end
+    if empty then return empty[1], empty[2] end
+end
+
+local function Stop(text)
+    if fetching then fetching:Cancel(); fetching = nil end
+    if text then ns.Print(text) end
+    if ns.RefreshCraft then ns.Try("RefreshCraft", ns.RefreshCraft) end
+end
+
+-- Takes `wanted` ({ [itemID] = how many }) out of the bank, one move at a
+-- time (the game moves one stack at a time and needs a moment for each).
+function ns.TakeFromBank(wanted)
+    if fetching then return false end
+    if InCombatLockdown and InCombatLockdown() then ns.Print("Not in a fight: try again after it."); return false end
+    local left, got = {}, {}
+    for id, n in pairs(wanted) do if n > 0 then left[id] = n end end
+    if not next(left) then return false end
+    local busy = 0
+    fetching = C_Timer.NewTicker(0.3, function()
+        if not bankOpen then
+            ns.db.bankFetch = left
+            return Stop("The bank closed: the rest is taken out next time you open it.")
+        end
+        if InCombatLockdown and InCombatLockdown() then
+            ns.db.bankFetch = left
+            return Stop("A fight started: the rest is taken out next time you open the bank.")
+        end
+        if CursorHasItem and CursorHasItem() then return end
+        -- JunkMate or BagMate may be moving things: wait for them.
+        if type(JunkMate_BankBusy) == "function" and select(2, pcall(JunkMate_BankBusy)) == true then
+            busy = busy + 1
+            if busy < 100 then return end
+        end
+        local id, need = next(left)
+        if not id then
+            ns.db.bankFetch = nil
+            local names = {}
+            for itemID, n in pairs(got) do names[#names + 1] = ("%s x%d"):format(ItemName(itemID), n) end
+            table.sort(names)
+            return Stop("Took out of the bank: " .. table.concat(names, ", ") .. ".")
+        end
+        local from
+        for _, bag in ipairs(BankContainers()) do
+            local okSlots, slots = pcall(C_Container.GetContainerNumSlots, bag)
+            for slot = 1, okSlots and Number(slots) or 0 do
+                local there, count, locked = Slot(bag, slot)
+                if there == id then
+                    if locked then return end   -- still moving: wait
+                    from = from or { bag = bag, slot = slot, count = count }
+                end
+            end
+        end
+        if not from then
+            left[id] = nil   -- no more in the bank
+            return
+        end
+        local amount = math.min(need, from.count)
+        if amount == from.count then
+            local bag = BagSpot(id, amount)
+            if not bag then
+                ns.db.bankFetch = left
+                return Stop("Your bags are full: make room and open the bank again for the rest.")
+            end
+            pcall(C_Container.UseContainerItem, from.bag, from.slot)
+        else
+            local bag, slot = BagSpot(id, amount)
+            if not bag then
+                ns.db.bankFetch = left
+                return Stop("Your bags are full: make room and open the bank again for the rest.")
+            end
+            pcall(C_Container.SplitContainerItem, from.bag, from.slot, amount)
+            pcall(C_Container.PickupContainerItem, bag, slot)
+            if CursorHasItem and CursorHasItem() and ClearCursor then ClearCursor() end
+        end
+        got[id] = (got[id] or 0) + amount
+        left[id] = need - amount
+        if left[id] <= 0 then left[id] = nil end
+    end)
+    return true
+end
+
+-- The button: at the bank, take them now; elsewhere, remember them.
+function ns.FetchRecipeFromBank(recipe)
+    local plan = ns.BankFetchPlan(recipe)
+    if #plan == 0 then
+        ns.Print("Your bank has none of what's missing for this.")
+        return nil
+    end
+    local wanted, names = {}, {}
+    for _, step in ipairs(plan) do
+        wanted[step.id] = step.take
+        names[#names + 1] = ("%s x%d"):format(ItemName(step.id), step.take)
+    end
+    if bankOpen then
+        ns.TakeFromBank(wanted)
+        return "now"
+    end
+    ns.db.bankFetch = type(ns.db.bankFetch) == "table" and ns.db.bankFetch or {}
+    for id, n in pairs(wanted) do ns.db.bankFetch[id] = (ns.db.bankFetch[id] or 0) + n end
+    ns.Print("Next time you open your bank, AuctionMate takes out " .. table.concat(names, ", ") .. ".")
+    return "later"
+end
+
+function ns.BankOpenChanged(open)
+    bankOpen = open and true or false
+    if not bankOpen then return end
+    local wanted = ns.db and type(ns.db.bankFetch) == "table" and ns.db.bankFetch
+    if wanted and next(wanted) then
+        -- A moment for the bank's contents to arrive.
+        C_Timer.After(0.5, function()
+            if bankOpen then ns.TakeFromBank(wanted) end
+        end)
+    end
+end
+function ns.BankIsOpen() return bankOpen end
+
+panel.bank = CreateFrame("Button", nil, panel)
+panel.bank:SetSize(WIDTH - 20, 24)
+do
+    local bg = panel.bank:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(1, 1, 1, 0.08)
+    local hover = panel.bank:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1, 1, 1, 0.12)
+    panel.bank.label = panel.bank:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.bank.label:SetPoint("CENTER")
+    panel.bank.label:SetText("Get these from my bank")
+end
+panel.bank:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Get these from my bank")
+    GameTooltip:AddLine("Takes one craft's reagents out of this character's bank into your bags (a press each). At the bank it happens straight away; anywhere else, it's done the next time you open your bank.", 1, 1, 1, true)
+    for _, step in ipairs(ns.BankFetchPlan(ns.SelectedRecipe())) do
+        GameTooltip:AddDoubleLine(ItemName(step.id), ("take %d (bank has %d)"):format(step.take, step.bank), 1, 1, 1, 0.6, 0.9, 0.6)
+    end
+    GameTooltip:Show()
+end)
+panel.bank:SetScript("OnLeave", function() GameTooltip:Hide() end)
+panel.bank:SetScript("OnClick", function() ns.FetchRecipeFromBank(ns.SelectedRecipe()) end)
+
 panel.note = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 panel.note:SetWidth(WIDTH - 20)
 panel.note:SetJustifyH("LEFT")
@@ -458,6 +696,18 @@ function ns.RefreshCraft()
     else
         panel.plan:Hide()
     end
+    -- Your bank holds some of what the bags are short of: green when it
+    -- holds all of it.
+    local fetch, enough = ns.BankFetchPlan(recipe)
+    if #fetch > 0 then
+        panel.bank:ClearAllPoints()
+        panel.bank:SetPoint("TOPLEFT", 10, bottom - 30)
+        panel.bank.label:SetTextColor(enough and 0.4 or 0.9, enough and 0.9 or 0.9, enough and 0.4 or 0.9)
+        panel.bank:Show()
+        bottom = bottom - 30
+    else
+        panel.bank:Hide()
+    end
     panel:SetHeight(-bottom + 34)
     Anchor(window)
     panel:Show()
@@ -581,10 +831,24 @@ watcher:Hide()
 ns.craftWatcher = watcher
 
 local events = CreateFrame("Frame")
-for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "BAG_UPDATE_DELAYED" }) do
+for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "BAG_UPDATE_DELAYED",
+        "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
     pcall(events.RegisterEvent, events, event)
 end
-events:SetScript("OnEvent", function(_, event)
+local function IsBanker(kind)
+    local types = Enum and Enum.PlayerInteractionType
+    return types and types.Banker ~= nil and kind == types.Banker
+end
+events:SetScript("OnEvent", function(_, event, kind)
+    if event == "BANKFRAME_OPENED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and IsBanker(kind)) then
+        if not ns.BankIsOpen() then ns.Try("BankOpenChanged", ns.BankOpenChanged, true) end
+        return
+    elseif event == "BANKFRAME_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and IsBanker(kind)) then
+        ns.Try("BankOpenChanged", ns.BankOpenChanged, false)
+        return
+    elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+        return
+    end
     if event == "BAG_UPDATE_DELAYED" then
         bagsChanged = bagsChanged + 1
         return

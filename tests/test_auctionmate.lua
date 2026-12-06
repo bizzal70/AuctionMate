@@ -303,6 +303,70 @@ do
     check(not panel.plan:IsShown(), "without AltGlance, no plan button")
     AltGlance_Holders, C_Item.GetItemCount = nil, realCount
 end
+-- Get these from my bank (1.0.11): one craft's worth (2 linen, 1 thread).
+do
+    local realCount, realContainer, realTicker = C_Item.GetItemCount, C_Container, C_Timer.NewTicker
+    -- Bags: bag 0 has 4 slots, 1 linen in slot 1. Bank (-1): 9 linen, 3 thread.
+    local SLOTS = { [0] = { { itemID = 2589, stackCount = 1 } }, [-1] = { { itemID = 2589, stackCount = 9 }, { itemID = 2320, stackCount = 3 } } }
+    local SIZE = { [0] = 4, [-1] = 2 }
+    local function Total(id, bank)
+        local n = 0
+        for bag, slots in pairs(SLOTS) do
+            if bag >= 0 or bank then
+                for i = 1, SIZE[bag] do if slots[i] and slots[i].itemID == id then n = n + slots[i].stackCount end end
+            end
+        end
+        return n
+    end
+    C_Item.GetItemCount = function(id, bank) return Total(id, bank) end
+    C_Item.GetItemMaxStackCountByID = function() return 20 end
+    local hand
+    C_Container = {
+        GetContainerNumSlots = function(bag) return SIZE[bag] or 0 end,
+        GetContainerNumFreeSlots = function() return 0, 0 end,
+        GetContainerItemInfo = function(bag, slot) local i = SLOTS[bag] and SLOTS[bag][slot]; return i and { itemID = i.itemID, stackCount = i.stackCount } end,
+        UseContainerItem = function(bag, slot)
+            local i = SLOTS[bag][slot]; SLOTS[bag][slot] = nil
+            for s = 1, 4 do if not SLOTS[0][s] then SLOTS[0][s] = i; return end end
+        end,
+        SplitContainerItem = function(bag, slot, n) local i = SLOTS[bag][slot]; i.stackCount = i.stackCount - n; hand = { itemID = i.itemID, stackCount = n } end,
+        PickupContainerItem = function(bag, slot)
+            local there = SLOTS[bag][slot]
+            if there then there.stackCount = there.stackCount + hand.stackCount else SLOTS[bag][slot] = hand end
+            hand = nil
+        end,
+    }
+    local ticks
+    C_Timer.NewTicker = function(_, fn) local t = { fn = fn, Cancel = function(self) self.off = true end }; ticks = t; return t end
+    local function Run() for _ = 1, 20 do if not ticks or ticks.off then return end; ticks.fn(ticks) end end
+    local plan, enough = ns.BankFetchPlan(recipe)
+    check(#plan == 2 and plan[1].take == 1 and plan[2].take == 1 and enough,
+        "the bags are 1 linen and 1 thread short of a craft, and the bank has both")
+    ns.RefreshCraft()
+    check(panel.bank:IsShown() and panel.bank.label:GetText() == "Get these from my bank", "the panel offers to get them from the bank")
+    ns.db.bankFetch = nil
+    panel.bank.__scripts.OnClick(panel.bank)
+    check(ns.db.bankFetch and ns.db.bankFetch[2589] == 1 and ns.db.bankFetch[2320] == 1
+        and PRINTED[#PRINTED]:find("Next time you open your bank", 1, true), "away from the bank, it's remembered for next time")
+    ns.BankOpenChanged(true)
+    local timers = AFTERS; AFTERS = {}
+    for _, fn in ipairs(timers) do fn() end
+    Run()
+    check(Total(2589, false) == 2 and Total(2320, false) == 1 and Total(2589, true) == 10 and ns.db.bankFetch == nil
+        and PRINTED[#PRINTED]:find("Took out of the bank", 1, true), "at the bank, just what's short comes out: " .. PRINTED[#PRINTED])
+    plan = ns.BankFetchPlan(recipe)
+    check(#plan == 2 and plan[1].take == 2 and plan[2].take == 1, "pressing again would get the next craft's worth")
+    panel.bank.__scripts.OnClick(panel.bank)
+    Run()
+    check(Total(2589, false) == 4 and Total(2320, false) == 2, "and at the bank it happens straight away")
+    ns.BankOpenChanged(false)
+    SLOTS[-1] = {}
+    ns.RefreshCraft()
+    check(not panel.bank:IsShown(), "with nothing useful in the bank, no button")
+    C_Item.GetItemCount, C_Container, C_Timer.NewTicker = realCount, realContainer, realTicker
+    C_Item.GetItemMaxStackCountByID = nil
+    ns.RefreshCraft()
+end
 -- The panel sits clear of what sticks out of the profession window (its tabs).
 do
     local win = CreateFrame("Frame")

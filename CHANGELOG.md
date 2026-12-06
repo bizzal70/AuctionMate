@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.0.11
+
+- **Get these from my bank:** the crafting panel has a new button when your bank holds reagents your bags are short of. Each press takes one craft's worth out of the bank, and only what's missing. At the bank it happens straight away; anywhere else, AuctionMate remembers it and takes them out the next time you open your bank. It turns green when the bank has everything that's missing, and hovering over it shows what it would take.
+
 ## 1.0.10
 
 - **An on/off switch for "Usable by":** in AuctionMate's options (Esc, Options, AddOns, AuctionMate). It's on unless you turn it off.
