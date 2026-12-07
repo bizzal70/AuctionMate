@@ -806,7 +806,9 @@ local function AddUsableBy(tooltip, data)
         if ok and Usable(itemLink) and type(itemLink) == "string" then link = itemLink end
     end
     local _, words = ns.UpgradeTag and ns.UpgradeTag(itemID)
-    if words and tooltip.AddLine then tooltip:AddLine(words, 0.4, 0.8, 1, true) end
+    if words and tooltip.AddLine then
+        for line in tostring(words):gmatch("[^\n]+") do tooltip:AddLine(line, 0.4, 0.8, 1, true) end
+    end
     local lines = ns.UsableByLines(itemID, link)
     if not lines or not tooltip.AddLine then return end
     for _, line in ipairs(lines) do

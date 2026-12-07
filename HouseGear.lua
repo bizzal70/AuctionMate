@@ -146,7 +146,9 @@ do
                 H.Tip(row, function(tip)
                     if item.link and item.link:find("|H", 1, true) then tip:SetHyperlink(item.link) else tip:SetItemByID(item.id) end
                     tip:AddLine(" ")
-                    tip:AddLine("Meets a gear goal in your SecondOpinion plan.", 0.4, 0.8, 1, true)
+                    for index, line in ipairs(ns.UpgradeReason(item) or { "Meets a gear goal in your SecondOpinion plan." }) do
+                        tip:AddLine(line, index == 1 and 0.4 or 0.85, index == 1 and 0.8 or 0.85, index == 1 and 1 or 0.85, true)
+                    end
                     tip:AddLine(ns.CompareText(item.result), 1, 1, 1, true)
                     if item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
                     if item.soon then tip:AddLine(("Buy now, wear at level %d."):format(item.from), 1, 0.82, 0.3) end

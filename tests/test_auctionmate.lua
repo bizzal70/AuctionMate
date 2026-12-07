@@ -1293,9 +1293,19 @@ do
     for _, goal in ipairs(got.goals) do if goal.slot == 5 then chest = goal end end
     check(chest and chest.met and chest.worn == 12, "a goal you already meet is done")
     check(Names(got) == "Ironforge Maul,Dear Maul,Tiny Ring", "only items that meet an open goal and suit the path; a cheaper one that does less stays: " .. Names(got))
-    check(ns.UpgradeTag(101) == "plan" and select(2, ns.UpgradeTag(101)):find("Main hand, item level 22", 1, true), "the Buy list marks what meets the plan")
+    check(ns.UpgradeTag(101) == "plan" and select(2, ns.UpgradeTag(101)):find("Main hand item level 22+", 1, true), "the Buy list marks what meets the plan")
     check(ns.UpgradeTag(102) == nil and ns.UpgradeTag(106) == nil and ns.UpgradeTag(107) == nil and ns.UpgradeTag(108) == nil,
         "and nothing under the item level, without stats, wrong for the path, or for a goal already met")
+    PLAN.goals[1].why = "Auto-attack is most of your damage"
+    ns.ForgetUpgrades()
+    ns.FindUpgrades(function(result) got = result end)
+    local reason = ns.UpgradeReason(got.list[1])
+    check(reason[1] == "Why this: your plan wants Main hand item level 22+ (you wear 19); this is 25."
+        and reason[2]:find("^Good for Retribution: %+") and reason[3] == "Plan: Auto-attack is most of your damage",
+        "the tooltip says why, in a few short lines: " .. table.concat(reason, " / "))
+    ns.ForgetTags()
+    local _, words = ns.UpgradeTag(101)
+    check(words:find("Why this:", 1, true) and words:find("\nPlan: ", 1, true), "the Buy list's tooltip says the same")
     local again
     ns.FindUpgrades(function(result) again = result end)
     check(again == got, "kept until prices, gear, level, path or plan change")

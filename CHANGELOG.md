@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.6.3
+
+- **Each upgrade's tooltip says why it was picked**, in a few short lines: the plan goal it meets ("your plan wants Main hand item level 22+ (you wear 19); this is 25"), what it adds for your path ("Good for Retribution: +4.0 damage per second, +4 Strength"), and your plan's own reason for that goal. The Buy results' tooltips say the same.
+
 ## 1.6.2
 
 - **Upgrades now follow your SecondOpinion plan, for the character you're on.** SecondOpinion (0.9.4 or later) owns the plan: the tab lists its gear steps ("Main hand, item level 22 or better"), what's for sale that meets each one and suits your talent path, and which goals you already meet ("Done"). Switch characters and it shows that character's plan.

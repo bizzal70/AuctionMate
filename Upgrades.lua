@@ -84,11 +84,11 @@ end
 -- The goals not met yet for the slot an item goes in: the lowest item
 -- level that meets one, or nil.
 local function Wanted(plan, slot)
-    local need
+    local need, which
     for _, goal in ipairs(plan and plan.goals or {}) do
-        if not goal.met and Group(goal.slot) == slot and (not need or goal.itemLevel < need) then need = goal.itemLevel end
+        if not goal.met and Group(goal.slot) == slot and (not need or goal.itemLevel < need) then need, which = goal.itemLevel, goal end
     end
-    return need
+    return need, which
 end
 
 -- Every item with a price here: { { id, link } }. Full links (random "of
@@ -145,7 +145,7 @@ local function Look(entry, me, gear, plan, ask)
     end
     local slot = SLOT_OF[equipLoc]
     if not slot or (classID ~= 2 and classID ~= 4) then return nil end
-    local need = Wanted(plan, slot)
+    local need, goal = Wanted(plan, slot)
     if not need or (tonumber(itemLevel) or 0) < need then return nil end
     local from = ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }, me.classFile)
     if not from or from > me.level + LOOK_AHEAD then return nil end
@@ -162,7 +162,7 @@ local function Look(entry, me, gear, plan, ask)
     return {
         id = entry.id, link = link, name = name, quality = quality, icon = icon, itemLevel = tonumber(itemLevel),
         slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = from > me.level or nil,
-        gain = result.gain or 0, result = result,
+        gain = result.gain or 0, result = result, goal = goal, spec = me.spec,
     }
 end
 
@@ -255,6 +255,9 @@ function ns.FindUpgrades(done)
                     local copy = {}
                     for k, v in pairs(entry) do copy[k] = v end
                     copy.price, copy.priceFrom = price, priceFrom
+                    -- The goal as the plan has it now (its words can change).
+                    local _, goal = Wanted(plan, copy.slot)
+                    copy.goal = goal or copy.goal
                     found[#found + 1] = copy
                 end
             end
@@ -278,6 +281,28 @@ function ns.UpgradesBusy() return job ~= nil end
 -- For the Buy list and tooltips: "plan" when an item meets an open gear
 -- goal of your plan (the slot, the item level, you can wear it now or in
 -- a few levels, and it's no worse for your path), else nil; and the words.
+-- Why an item was picked, in a few short lines for its tooltip:
+-- the goal it meets, what it adds for your path, and the plan's reason.
+function ns.UpgradeReason(entry)
+    local goal = entry and entry.goal
+    if not goal then return nil end
+    local lines = {}
+    lines[1] = ("Why this: your plan wants %s item level %d+ (you wear %s); this is %d."):format(
+        goal.word, goal.itemLevel, goal.worn and tostring(goal.worn) or "nothing", entry.itemLevel or 0)
+    local gains = {}
+    for _, stat in ipairs(entry.result and entry.result.stats or {}) do
+        if stat.up and #gains < 3 then gains[#gains + 1] = stat.text end
+    end
+    local path = entry.spec and ns.SpecWords(entry.spec)
+    if entry.result and entry.result.empty then
+        lines[2] = "Fills an empty slot" .. (path and (", with stats " .. path .. " uses.") or ".")
+    elseif #gains > 0 then
+        lines[2] = (path and ("Good for " .. path .. ": ") or "Adds ") .. table.concat(gains, ", ") .. "."
+    end
+    if type(goal.why) == "string" and goal.why ~= "" then lines[#lines + 1] = "Plan: " .. goal.why end
+    return lines
+end
+
 local tagCache, tagWhen = {}, 0
 function ns.UpgradeTag(itemID)
     itemID = tonumber(itemID)
@@ -292,7 +317,7 @@ function ns.UpgradeTag(itemID)
         local entry = me and Look({ id = itemID }, me, ns.WornGear(), plan, false)
         if type(entry) == "table" then
             tag = "plan"
-            words = ("Meets your SecondOpinion plan: %s, item level %d or better"):format(entry.slotWord, Wanted(plan, entry.slot))
+            words = table.concat(ns.UpgradeReason(entry) or { "Meets a gear goal in your SecondOpinion plan." }, "\n")
         elseif entry == "wait" then
             return nil   -- ask again once the game has it
         end
