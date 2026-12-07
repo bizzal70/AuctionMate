@@ -730,6 +730,18 @@ function view.build(_, parent)
             local id = entry.itemKey and entry.itemKey.itemID or entry.itemID
             local better = id and ns.BetterFor(id, H.KnownLink and H.KnownLink(entry.name, id) or nil)
             row.better:SetShown(better ~= nil)
+            -- Your SecondOpinion plan's goal, or your best pick for the
+            -- slot (the Upgrades tab): marked before the name.
+            local tag = id and ns.UpgradeTag(id)
+            if tag == "plan" then row.name:SetText("|cff66ccffPlan|r  " .. entry.name)
+            elseif tag == "best" then row.name:SetText("|cffffd100Best|r  " .. entry.name) end
+            if not row.tint then
+                row.tint = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+                row.tint:SetAllPoints()
+            end
+            if tag == "plan" then row.tint:SetColorTexture(0.2, 0.5, 0.9, 0.16)
+            elseif tag == "best" then row.tint:SetColorTexture(0.9, 0.7, 0.2, 0.12) end
+            row.tint:SetShown(tag ~= nil)
             local need = H.NeedsLevel(entry.itemKey and entry.itemKey.itemID or entry.itemID)
             row.level:SetText(need or "")
             if need then

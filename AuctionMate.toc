@@ -2,7 +2,7 @@
 ## Title: AuctionMate
 ## Notes: A clean auction house window for keyboard, controller and touch: fills in a price for what you sell, shows the usual price, keeps shopping lists, says which of your auctions are undercut, and shows crafting cost and profit. Type /auctionmate.
 ## Author: bizzal70
-## Version: 1.5.2
+## Version: 1.6.0
 ## SavedVariables: AuctionMateDB
 ## X-Curse-Project-ID: 1838071
 ## IconTexture: Interface\Icons\INV_Misc_Coin_04
@@ -10,16 +10,19 @@
 
 ErrorLog.lua
 Core.lua
+Specs.lua
 Prices.lua
 Sell.lua
 Craft.lua
 Shopping.lua
 Mine.lua
+Upgrades.lua
 Dock.lua
 House.lua
 Pad.lua
 HouseBuy.lua
 HouseSell.lua
 HouseMine.lua
+HouseGear.lua
 Options.lua
 PadWatch.lua

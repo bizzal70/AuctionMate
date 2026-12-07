@@ -1,5 +1,13 @@
 # AuctionMate
 
+## 1.6.0
+
+- **New Upgrades tab: gear for sale that beats what you wear, for the way you're going.** It looks through every item AuctionMate (or JunkMate) has a price for and lists, slot by slot, what's better than what you wear, what it changes, its price, and whether you can wear it now or in a few levels ("at 24"). Press one to find it on the Buy tab. "For:" switches to your other characters.
+- **Judged by your talent path, not just your class.** The path is the build TalentMate follows for you (even before the points are spent), else the talent tree with the most points, else your class's usual leveling spec. Stats count by the stat priority in Wowhead's WoW Forever guide for that spec (the same as SecondOpinion uses), so a caster staff is an upgrade for a Holy paladin and not for a Retribution one.
+- **Your SecondOpinion plan's gear goals are marked.** A plan item like "Main hand, item level 25" puts matching gear first on the Upgrades tab, marks it **Plan** in blue in the Buy results, and says so in its tooltip.
+- **Best picks in the Buy results:** the top upgrade for a slot is marked **Best** in gold.
+- The green + on the Buy list and the "Usable by" tooltip lines now also judge by each character's path, and the tooltip says which ("Bizshann as Retribution").
+
 ## 1.5.2
 
 - **In CraftingMate 0.2.0 or later, cost and profit is part of its window**: a column at its right that moves, sizes and closes with it, and the controller reaches its buttons. Anywhere else it floats beside the profession window as before.

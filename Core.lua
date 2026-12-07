@@ -553,7 +553,15 @@ local WEIGHTS = {
 }
 local WEIGHT_KEYS = { ITEM_MOD_STRENGTH_SHORT = "STRENGTH", ITEM_MOD_AGILITY_SHORT = "AGILITY", ITEM_MOD_STAMINA_SHORT = "STAMINA",
     ITEM_MOD_INTELLECT_SHORT = "INTELLECT", ITEM_MOD_SPIRIT_SHORT = "SPIRIT", ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "DPS" }
-local function Weight(classFile, entry)
+local function Weight(classFile, entry, spec)
+    -- With the character's spec: what its stat priority says (a stat it
+    -- doesn't list is a small change).
+    if spec and ns.StatKind then
+        local kind = ns.StatKind(entry.key)
+        local weight = kind and spec[kind]
+        if not weight then return 0.05, true end
+        return weight * (ns.PER_POINT[kind] or 1), false
+    end
     if entry.key == "RESISTANCE0_NAME" then return 0.03 end
     if entry.word:lower():find("resist", 1, true) then return 0.05, true end
     local name = WEIGHT_KEYS[entry.key]
@@ -568,7 +576,9 @@ end
 -- "worse", stats = { { text, up } } (what matters to the class first),
 -- small = how many small changes were left out, instead = what it replaces
 -- ("Militia Dagger"), empty = fills an empty slot }, or nil.
-function ns.GearCompare(link, equipLoc, gear, classFile)
+-- specKey ("PALADIN/retribution"): judge by that spec's stat priority, and
+-- give `gain` (how much better, in its weighted points).
+function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
     local new = ns.ItemStats(link)
     if not new then return nil end
     local worn, names = Worn(equipLoc, gear)
@@ -577,19 +587,25 @@ function ns.GearCompare(link, equipLoc, gear, classFile)
     if #names > 0 then result.instead = table.concat(names, " and ") end
     if not next(worn) then
         result.verdict, result.empty = "better", true
+        local weights = ns.SpecWeights and ns.SpecWeights(specKey)
+        result.gain = weights and ns.GearScore(new, weights) or 1
+        result.spec = weights and specKey or nil
         return result
     end
+    local spec = ns.SpecWeights and ns.SpecWeights(specKey)
+    result.spec = spec and specKey or nil
     local list, score, up, down = Changes(new, worn), 0, false, false
     for _, entry in ipairs(list) do
-        local weight, small = Weight(classFile, entry)
+        local weight, small = Weight(classFile, entry, spec)
         entry.weight, entry.small = weight, small
         score = score + entry.change * weight
         if not small then
             if entry.change > 0 then up = true else down = true end
         end
     end
+    result.gain = score
     table.sort(list, function(x, y)
-        local dx, dy = x.key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", y.key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT"
+        local dx, dy = x.key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" and not x.small, y.key == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" and not y.small
         if dx ~= dy then return dx end
         if x.weight ~= y.weight then return x.weight > y.weight end
         return x.word < y.word
@@ -637,7 +653,9 @@ function ns.RecordCharacter()
     ns.db.chars = type(ns.db.chars) == "table" and ns.db.chars or {}
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     local old = ns.db.chars[guid]
-    ns.db.chars[guid] = { name = name, classFile = class, level = level,
+    local spec, specFrom
+    if ns.MySpec then spec, specFrom = ns.MySpec() end
+    ns.db.chars[guid] = { name = name, classFile = class, level = level, spec = spec, specFrom = specFrom,
         faction = Usable(faction) and faction or nil, seen = time(),
         gear = ns.WornGear() or (type(old) == "table" and old.gear) or nil }
     -- The 30 most recently played are plenty.
@@ -665,7 +683,9 @@ function ns.MyCharacters()
         if type(record.name) ~= "string" or type(record.classFile) ~= "string" then return end
         found[key] = true
         list[#list + 1] = { name = record.name, classFile = record.classFile,
-            level = tonumber(record.level) or 1, me = key == guid, gear = type(record.gear) == "table" and record.gear or nil }
+            level = tonumber(record.level) or 1, me = key == guid, gear = type(record.gear) == "table" and record.gear or nil,
+            spec = type(record.spec) == "string" and record.spec or nil }
+        if key == guid and ns.MySpec then list[#list].spec = ns.MySpec() end
     end
     if ns.db and type(ns.db.chars) == "table" then for key, record in pairs(ns.db.chars) do Add(key, record) end end
     if type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" then
@@ -717,7 +737,7 @@ function ns.UsableByLines(itemID, link)
             -- Your other characters (the game already compares it with
             -- what you wear).
             if not char.me then
-                local result = ns.GearCompare(link, facts.equipLoc, char.gear, char.classFile)
+                local result = ns.GearCompare(link, facts.equipLoc, char.gear, char.classFile, char.spec)
                 if result then compared[#compared + 1] = { label = label, result = result }
                 elseif not char.gear then unknown[#unknown + 1] = label end   -- worn gear not seen yet
             end
@@ -728,7 +748,8 @@ function ns.UsableByLines(itemID, link)
     for i = 1, math.min(5, #compared) do
         local entry = compared[i]
         local verdict = ns.VERDICTS[entry.result.verdict]
-        lines[#lines + 1] = { " " .. entry.label, 1, 1, 1, right = verdict }
+        local path = entry.result.spec and ns.SpecWords(entry.result.spec)
+        lines[#lines + 1] = { " " .. entry.label .. (path and ("|cff999999 as " .. path .. "|r") or ""), 1, 1, 1, right = verdict }
         lines[#lines + 1] = { "    " .. ns.CompareText(entry.result), 1, 1, 1 }
         if entry.result.instead and not entry.result.empty then
             lines[#lines + 1] = { "    instead of " .. entry.result.instead, 0.6, 0.6, 0.6 }
@@ -758,7 +779,7 @@ function ns.BetterFor(itemID, link)
             local from = ns.GearLevelFor(facts, char.classFile)
             if from and char.level >= from then
                 local gear = char.me and ns.WornGear() or char.gear
-                local result = ns.GearCompare(link, facts.equipLoc, gear, char.classFile)
+                local result = ns.GearCompare(link, facts.equipLoc, gear, char.classFile, char.spec)
                 if result and result.verdict == "better" then names[#names + 1] = char.me and "you" or char.name end
             end
         end
@@ -777,6 +798,8 @@ local function AddUsableBy(tooltip, data)
         local ok, _, itemLink = pcall(tooltip.GetItem, tooltip)
         if ok and Usable(itemLink) and type(itemLink) == "string" then link = itemLink end
     end
+    local _, words = ns.UpgradeTag and ns.UpgradeTag(itemID)
+    if words and tooltip.AddLine then tooltip:AddLine(words, 0.4, 0.8, 1, true) end
     local lines = ns.UsableByLines(itemID, link)
     if not lines or not tooltip.AddLine then return end
     for _, line in ipairs(lines) do
@@ -796,6 +819,10 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "CHARACTER_POINTS_CHANGED" }) do
+    pcall(events.RegisterEvent, events, event)
+end
+local specSoon = false
 local gearSoon = false
 events:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name == addonName then
@@ -811,7 +838,21 @@ events:SetScript("OnEvent", function(_, event, name)
         -- Several slots change at once (a gear set): one look after.
         if not gearSoon and C_Timer and C_Timer.After then
             gearSoon = true
-            C_Timer.After(1, function() gearSoon = false; ns.ForgetBetter(); ns.Try("RecordCharacter", ns.RecordCharacter) end)
+            C_Timer.After(1, function() gearSoon = false; ns.ForgetBetter(); if ns.ForgetUpgrades then ns.ForgetUpgrades() end; ns.Try("RecordCharacter", ns.RecordCharacter) end)
+        end
+    elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" or event == "ACTIVE_TALENT_GROUP_CHANGED"
+            or event == "CHARACTER_POINTS_CHANGED" then
+        -- A new point or another talent set: the path may have changed.
+        if ns.ForgetSpec then ns.ForgetSpec() end
+        if not specSoon and C_Timer and C_Timer.After then
+            specSoon = true
+            C_Timer.After(1, function()
+                specSoon = false
+                if ns.ForgetSpec then ns.ForgetSpec() end
+                ns.ForgetBetter()
+                ns.Try("RecordCharacter", ns.RecordCharacter)
+                if ns.ForgetUpgrades then ns.ForgetUpgrades() end
+            end)
         end
     elseif event == "PLAYER_LEVEL_UP" then
         -- The new level shows a moment later.
@@ -874,6 +915,8 @@ SlashCmdList.AUCTIONMATE = function(message)
         if ns.AuctionOpen() then
             if ns.db.house then ns.H.UseGame(false) else ns.H.UseGame(true) end
         end
+    elseif command == "upgrades" or command == "gear" then
+        if ns.H.Current() then ns.H.ShowTab("gear") else ns.Print("At the auction house, the Upgrades tab lists gear for sale that beats what you wear, for your talent path.") end
     elseif command == "lists" or command == "list" or command == "shop" then
         if ns.H.Current() then ns.H.ShowTab("lists") else ns.ShowShopping() end
     elseif command == "debug" then
@@ -900,6 +943,7 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print("/auctionmate check - your auctions, and which are undercut (at the auction house)")
         ns.Print("/auctionmate window - AuctionMate's own auction house window, or the game's")
         ns.Print("/auctionmate lists - your shopping lists (they also open with the auction house)")
+        ns.Print("/auctionmate upgrades - gear for sale that beats what you wear (at the auction house)")
         ns.Print("/auctionmate scan - read the open auction house's prices now (once every 15 minutes)")
         ns.Print("/auctionmate scan auto - read it every time it opens, on or off")
         ns.Print("/auctionmate debug - version and key facts, for a bug report at " .. ns.ISSUES)

@@ -31,6 +31,7 @@ H.M = COMPACT
 local TABS = {
     { key = "buy", label = "Buy" }, { key = "sell", label = "Sell" },
     { key = "mine", label = "My auctions" }, { key = "lists", label = "Shopping lists" },
+    { key = "gear", label = "Upgrades" },
 }
 local ARM_TIME = 4
 local BAR = 22               -- a list's scroll bar: wide enough for a thumb

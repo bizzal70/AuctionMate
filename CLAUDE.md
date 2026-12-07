@@ -31,3 +31,7 @@ uploads to CurseForge.
 
 The test builds' recorder (Debug.lua, tools/state.py) is on the branch
 `test-recorder`; `tests/run.py` fails when any of it is here.
+
+## Upgrades (1.6.0)
+
+`Specs.lua`: `ns.MySpec()` = TalentMate's build (`TalentMateCharDB.build`/`build2`, spec parsed from the build ID, aliases ret/prot/resto/bm/mm/sub), else the talent tree with most points (C_Traits groups, else GetTalentTabInfo), else the class's usual leveling spec. STAT_PRIORITY, StatWeights, Kind, GearScore are copied from SecondOpinion/BuildCheck.lua (keep them alike). `ns.GearCompare(..., specKey)` weighs by spec and gives `gain`; characters' `spec` is saved in `db.chars`. `Upgrades.lua`: `ns.FindUpgrades(char, done)` over every priced item (latest, history, JunkMate, linkByName), 6 ms per frame, cached by name/level/spec/priceVersion; `ns.PlanGoals()` reads `SecondOpinionPlan["First-Last"].items` slot+itemLevel; `ns.UpgradeTag(id)` = "plan"/"best" for Buy rows and tooltips. `HouseGear.lua` is the tab.

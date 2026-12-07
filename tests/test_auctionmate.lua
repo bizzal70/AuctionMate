@@ -1203,3 +1203,123 @@ do
     check(mine[818181] == nil, "an item whose prices are all old is forgotten")
     check(#mine[828282] == 1 and mine[828282][1][2] == 11, "an item keeps its recent days")
 end
+
+-- Upgrades: the talent path (TalentMate's build, else talents, else the
+-- usual leveling spec), gear judged by it, the Upgrades list, the plan.
+do
+    local saved = { UnitGUID, UnitLevel, UnitClass, UnitName, C_Item.GetItemInfo, C_Item.GetItemStats, GetInventoryItemLink,
+        GetNumTalentTabs, GetTalentTabInfo, C_ClassTalents }
+    UnitGUID = function() return "Player-11-0042" end
+    UnitLevel = function() return 20 end
+    UnitClass = function() return "Paladin", "PALADIN" end
+    UnitName = function() return "Bizzal", "Wolfbane" end
+    C_ClassTalents = nil
+    TalentMateCharDB = { build = "paladin-ret-leveling" }
+    ns.ForgetSpec()
+    local key, from = ns.MySpec()
+    check(key == "PALADIN/retribution" and from == "your TalentMate build", "the path is TalentMate's build, short names too: " .. tostring(key))
+    TalentMateCharDB = { build = "paladin-holy-wowhead" }
+    ns.ForgetSpec()
+    check(ns.MySpec() == "PALADIN/holy", "a Wowhead build names its spec")
+    TalentMateCharDB = nil
+    GetNumTalentTabs = function() return 3 end
+    local TABS = { { "Holy", 0 }, { "Protection", 5 }, { "Retribution", 2 } }
+    GetTalentTabInfo = function(i) return TABS[i][1], "icon", TABS[i][2] end
+    ns.ForgetSpec()
+    key, from = ns.MySpec()
+    check(key == "PALADIN/protection" and from == "your talents", "without TalentMate: the tree with the most points")
+    GetNumTalentTabs = nil
+    ns.ForgetSpec()
+    key, from = ns.MySpec()
+    check(key == "PALADIN/retribution" and from:find("usual", 1, true), "no talents yet: the class's usual leveling spec")
+    check(ns.SpecWords("HUNTER/beast-mastery") == "Beast Mastery", "spec names in words")
+
+    -- The same item, judged by two paths.
+    local STATS = {
+        ["int:staff"] = { ITEM_MOD_INTELLECT_SHORT = 10, ITEM_MOD_SPIRIT_SHORT = 4 },
+        ["str:mace"] = { ITEM_MOD_STRENGTH_SHORT = 5, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 8 },
+        ["item:101"] = { ITEM_MOD_STRENGTH_SHORT = 9, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 12 },
+        ["item:102"] = { ITEM_MOD_STRENGTH_SHORT = 6, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 },
+        ["item:103"] = { ITEM_MOD_STRENGTH_SHORT = 20, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20 },
+        ["item:104"] = { ITEM_MOD_STAMINA_SHORT = 1 },
+        ["item:105"] = { ITEM_MOD_STRENGTH_SHORT = 6, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 },
+    }
+    C_Item.GetItemStats = function(link) return STATS[link] end
+    local holy = ns.GearCompare("int:staff", "INVTYPE_2HWEAPON", { [16] = "str:mace" }, "PALADIN", "PALADIN/holy")
+    local ret = ns.GearCompare("int:staff", "INVTYPE_2HWEAPON", { [16] = "str:mace" }, "PALADIN", "PALADIN/retribution")
+    check(holy.verdict == "better" and holy.spec == "PALADIN/holy" and holy.gain > 0, "a caster staff is better for a Holy paladin")
+    check(ret.verdict == "worse" and ret.gain < 0, "and worse for a Retribution one")
+
+    -- The Upgrades list from the prices known.
+    local INFO = {
+        [101] = { "Ironforge Maul", 3, 25, 18, "INVTYPE_2HWEAPON", 2, 5 },
+        [102] = { "Cheap Maul", 2, 21, 15, "INVTYPE_2HWEAPON", 2, 5 },
+        [103] = { "Big Maul", 3, 35, 30, "INVTYPE_2HWEAPON", 2, 5 },        -- level 30: too far off
+        [104] = { "Tiny Ring", 2, 20, 10, "INVTYPE_FINGER", 4, 0 },
+        [105] = { "Dear Maul", 2, 21, 15, "INVTYPE_2HWEAPON", 2, 5 },       -- as good as Cheap Maul, dearer
+    }
+    C_Item.GetItemInfo = function(id)
+        local i = INFO[id]
+        if i then return i[1], "item:" .. id, i[2], i[3], i[4], "", "", 1, i[5], "icon" .. id, 0, i[6], i[7] end
+    end
+    GetInventoryItemLink = function(_, slot) if slot == 16 then return "str:mace" end if slot == 11 then return "ring:worn" end end
+    STATS["ring:worn"] = { ITEM_MOD_STRENGTH_SHORT = 3 }
+    ns.db.latest = ns.db.latest or {}
+    ns.db.latest[ns.RealmKey()] = { [101] = 50000, [102] = 9000, [103] = 100, [104] = 50, [105] = 20000 }
+    SecondOpinionPlan = { ["Bizzal-Wolfbane"] = { items = { { text = "A better two-hander", slot = "Main hand", itemLevel = 24 } } } }
+    TalentMateCharDB = { build = "paladin-ret-leveling" }
+    ns.ForgetSpec(); ns.ForgetUpgrades()
+    ns.db.chars = nil
+    AltGlanceDB = nil
+    ns.RecordCharacter()
+    local got
+    ns.FindUpgrades(nil, function(result) got = result end)
+    local names = {}
+    for _, item in ipairs(got and got.list or {}) do names[#names + 1] = item.name end
+    check(got and got.spec == "PALADIN/retribution" and got.specFrom == "your TalentMate build", "judged for the path, and says where it came from")
+    check(table.concat(names, ",") == "Ironforge Maul,Cheap Maul", "the plan's goal first, then a cheaper one that does a lot; the dearer equal one, the far-off one and the Stamina ring are left out: " .. table.concat(names, ","))
+    check(got.list[1].plan and not got.list[2].plan and got.goals[16].itemLevel == 24, "the plan's goal is marked")
+    check(ns.UpgradeTag(101) == "plan" and select(2, ns.UpgradeTag(101)):find("Main hand, item level 24", 1, true), "the Buy list marks the plan's goal")
+    check(ns.UpgradeTag(102) == nil and ns.UpgradeTag(104) == nil, "and nothing else when the plan's slot has the goal")
+    SecondOpinionPlan = nil
+    ns.ForgetUpgrades()
+    ns.FindUpgrades(nil, function(result) got = result end)
+    check(got.list[1].name == "Ironforge Maul" and ns.UpgradeTag(101) == "best", "without a plan the top pick for a slot is marked best")
+    local again
+    ns.FindUpgrades(nil, function(result) again = result end)
+    check(again == got, "kept until prices, gear, level or path change")
+    UnitLevel = function() return 28 end
+    ns.ForgetUpgrades()
+    ns.FindUpgrades(nil, function(result) got = result end)
+    names = {}
+    for _, item in ipairs(got.list) do names[#names + 1] = item.name .. (item.soon and " soon" or "") end
+    check(table.concat(names, ","):find("Big Maul soon", 1, true) and not names[1]:find("soon", 1, true),
+        "a few levels off: shown as wear at 30, after what you can wear now: " .. table.concat(names, ","))
+
+    -- The tab is there.
+    check(ns.H.View("gear") and ns.H.View("gear").build and ns.H.View("gear").show, "the Upgrades tab is built")
+    Fire("AUCTION_HOUSE_SHOW")
+    RunAfters()
+    ns.H.ShowTab("gear")
+    RunAfters()
+    local shownText = {}
+    for _, f in ipairs(Frames()) do
+        local item = rawget(f, "item")
+        if item and f.__shown then
+            local name, wear = rawget(f, "name"), rawget(f, "wear")
+            shownText[#shownText + 1] = tostring(name and name.__text) .. " " .. tostring(wear and wear.__text or "")
+        end
+        local label = rawget(f, "label")
+        if label and f.__shown and label.__text then shownText[#shownText + 1] = label.__text end
+    end
+    local all = table.concat(shownText, " | ")
+    check(ns.H.Current() == "gear" and all:find("Ironforge Maul", 1, true) and all:find("at 30", 1, true)
+        and all:find("Main hand", 1, true) and all:find("For: you", 1, true), "the Upgrades tab lists them under their slot: " .. all:sub(1, 400))
+    check(ns.ErrorText():find(": 0 errors", 1, true), "and nothing went wrong: " .. ns.ErrorText())
+    Fire("AUCTION_HOUSE_CLOSED")
+
+    UnitGUID, UnitLevel, UnitClass, UnitName, C_Item.GetItemInfo, C_Item.GetItemStats, GetInventoryItemLink,
+        GetNumTalentTabs, GetTalentTabInfo, C_ClassTalents = unpack(saved, 1, 10)
+    TalentMateCharDB = nil
+    ns.ForgetSpec(); ns.ForgetUpgrades()
+end
