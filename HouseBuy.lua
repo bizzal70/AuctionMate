@@ -718,30 +718,17 @@ function view.build(_, parent)
             row.icon:SetTexture(entry.icon)
             row.name:SetText(entry.name)
             row.name:SetTextColor(H.QualityColor(entry.quality))
-            -- A green + on the picture: better than what one of your
-            -- characters wears (the tooltip says who, and what changes).
-            if not row.better then
-                row.better = H.Text(row, "GameFontNormalLarge", "RIGHT")
-                row.better:SetPoint("TOPRIGHT", row.icon, "TOPRIGHT", 3, 3)
-                row.better:SetText("+")
-                row.better:SetTextColor(0.3, 1, 0.3)
-                row.better:SetShadowOffset(1, -1)
-            end
+            -- Meets a gear goal of your SecondOpinion plan: marked before
+            -- the name, the row tinted blue (the only mark on this list).
             local id = entry.itemKey and entry.itemKey.itemID or entry.itemID
-            local better = id and ns.BetterFor(id, H.KnownLink and H.KnownLink(entry.name, id) or nil)
-            row.better:SetShown(better ~= nil)
-            -- Your SecondOpinion plan's goal, or your best pick for the
-            -- slot (the Upgrades tab): marked before the name.
             local tag = id and ns.UpgradeTag(id)
-            if tag == "plan" then row.name:SetText("|cff66ccffPlan|r  " .. entry.name)
-            elseif tag == "best" then row.name:SetText("|cffffd100Best|r  " .. entry.name) end
+            if tag == "plan" then row.name:SetText("|cff66ccffPlan|r  " .. entry.name) end
             if not row.tint then
                 row.tint = row:CreateTexture(nil, "BACKGROUND", nil, 1)
                 row.tint:SetAllPoints()
+                row.tint:SetColorTexture(0.2, 0.5, 0.9, 0.16)
             end
-            if tag == "plan" then row.tint:SetColorTexture(0.2, 0.5, 0.9, 0.16)
-            elseif tag == "best" then row.tint:SetColorTexture(0.9, 0.7, 0.2, 0.12) end
-            row.tint:SetShown(tag ~= nil)
+            row.tint:SetShown(tag == "plan")
             local need = H.NeedsLevel(entry.itemKey and entry.itemKey.itemID or entry.itemID)
             row.level:SetText(need or "")
             if need then

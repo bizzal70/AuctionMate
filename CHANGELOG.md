@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.6.4
+
+- **Only plan marks in the Buy results.** The green + (better for one of your characters) is gone: the blue "Plan" mark from your SecondOpinion plan is the only one. The Buy list also draws faster without it.
+
 ## 1.6.3
 
 - **Each upgrade's tooltip says why it was picked**, in a few short lines: the plan goal it meets ("your plan wants Main hand item level 22+ (you wear 19); this is 25"), what it adds for your path ("Good for Retribution: +4.0 damage per second, +4 Strength"), and your plan's own reason for that goal. The Buy results' tooltips say the same.
