@@ -1250,81 +1250,92 @@ do
     check(holy.verdict == "better" and holy.spec == "PALADIN/holy" and holy.gain > 0, "a caster staff is better for a Holy paladin")
     check(ret.verdict == "worse" and ret.gain < 0, "and worse for a Retribution one")
 
-    -- The Upgrades list from the prices known.
+    -- Upgrades follow the SecondOpinion plan of the character you're on:
+    -- its open gear goals, met by items for sale that suit your path.
     local INFO = {
         [101] = { "Ironforge Maul", 3, 25, 18, "INVTYPE_2HWEAPON", 2, 5 },
-        [102] = { "Cheap Maul", 2, 21, 15, "INVTYPE_2HWEAPON", 2, 5 },
-        [103] = { "Big Maul", 3, 35, 30, "INVTYPE_2HWEAPON", 2, 5 },        -- level 30: too far off
+        [102] = { "Cheap Maul", 2, 21, 15, "INVTYPE_2HWEAPON", 2, 5 },       -- item level under the goal
+        [103] = { "Big Maul", 3, 35, 30, "INVTYPE_2HWEAPON", 2, 5 },         -- level 30
         [104] = { "Tiny Ring", 2, 20, 10, "INVTYPE_FINGER", 4, 0 },
-        [105] = { "Dear Maul", 2, 21, 15, "INVTYPE_2HWEAPON", 2, 5 },       -- as good as Cheap Maul, dearer
+        [105] = { "Dear Maul", 2, 23, 15, "INVTYPE_2HWEAPON", 2, 5 },        -- does less, costs less: stays
+        [106] = { "Clay Ring", 2, 20, 17, "INVTYPE_FINGER", 4, 0 },          -- no stats known
+        [107] = { "Int Staff", 3, 30, 15, "INVTYPE_2HWEAPON", 2, 10 },       -- not for a Retribution paladin
+        [108] = { "Shiny Tunic", 2, 20, 15, "INVTYPE_CHEST", 4, 3 },         -- the chest goal is met
+        ["str:mace"] = { "Old Mace", 1, 19, 10, "INVTYPE_2HWEAPON", 2, 5 },
+        ["chest:worn"] = { "Old Tunic", 1, 12, 10, "INVTYPE_CHEST", 4, 3 },
     }
+    STATS["item:105"] = { ITEM_MOD_STRENGTH_SHORT = 6, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 }
+    STATS["item:106"] = {}
+    STATS["item:107"] = { ITEM_MOD_INTELLECT_SHORT = 20 }
+    STATS["item:108"] = { ITEM_MOD_STRENGTH_SHORT = 9 }
+    STATS["chest:worn"] = { ITEM_MOD_STRENGTH_SHORT = 1 }
     C_Item.GetItemInfo = function(id)
         local i = INFO[id]
-        if i then return i[1], "item:" .. id, i[2], i[3], i[4], "", "", 1, i[5], "icon" .. id, 0, i[6], i[7] end
+        if i then return i[1], type(id) == "number" and ("item:" .. id) or id, i[2], i[3], i[4], "", "", 1, i[5], "icon", 0, i[6], i[7] end
     end
-    GetInventoryItemLink = function(_, slot) if slot == 16 then return "str:mace" end if slot == 11 then return "ring:worn" end end
-    STATS["ring:worn"] = { ITEM_MOD_STRENGTH_SHORT = 3 }
+    GetInventoryItemLink = function(_, slot) if slot == 16 then return "str:mace" end if slot == 5 then return "chest:worn" end end
     ns.db.latest = ns.db.latest or {}
-    ns.db.latest[ns.RealmKey()] = { [101] = 50000, [102] = 9000, [103] = 100, [104] = 50, [105] = 20000 }
-    SecondOpinionPlan = { ["Bizzal-Wolfbane"] = { items = { { text = "A better two-hander", slot = "Main hand", itemLevel = 24 } } } }
+    ns.db.latest[ns.RealmKey()] = { [101] = 50000, [102] = 9000, [103] = 100, [104] = 50, [105] = 20000, [106] = 35, [107] = 10, [108] = 10 }
     TalentMateCharDB = { build = "paladin-ret-leveling" }
+    local PLAN = { by = "Claude", written = "2026-12-06", goals = {
+        { slot = "Main hand", itemLevel = 22 }, { slot = "Ring 1", itemLevel = 15 }, { slot = "Chest", itemLevel = 10 } } }
+    SecondOpinion_ActivePlan = function() return PLAN end
     ns.ForgetSpec(); ns.ForgetUpgrades()
-    ns.db.chars = nil
-    AltGlanceDB = nil
-    ns.RecordCharacter()
     local got
-    ns.FindUpgrades(nil, function(result) got = result end)
-    local names = {}
-    for _, item in ipairs(got and got.list or {}) do names[#names + 1] = item.name end
-    check(got and got.spec == "PALADIN/retribution" and got.specFrom == "your TalentMate build", "judged for the path, and says where it came from")
-    check(table.concat(names, ",") == "Ironforge Maul,Cheap Maul", "the plan's goal first, then a cheaper one that does a lot; the dearer equal one, the far-off one and the Stamina ring are left out: " .. table.concat(names, ","))
-    check(got.list[1].plan and not got.list[2].plan and got.goals[16].itemLevel == 24, "the plan's goal is marked")
-    check(ns.UpgradeTag(101) == "plan" and select(2, ns.UpgradeTag(101)):find("Main hand, item level 24", 1, true), "the Buy list marks the plan's goal")
-    check(ns.UpgradeTag(102) == nil and ns.UpgradeTag(104) == nil, "and nothing else when the plan's slot has the goal")
-    SecondOpinionPlan = nil
-    ns.ForgetUpgrades()
-    ns.FindUpgrades(nil, function(result) got = result end)
-    check(got.list[1].name == "Ironforge Maul" and ns.UpgradeTag(101) == "best", "without a plan the top pick for a slot is marked best")
+    local function Names(result)
+        local out = {}
+        for _, item in ipairs(result.list) do out[#out + 1] = item.name .. (item.soon and " soon" or "") end
+        return table.concat(out, ",")
+    end
+    ns.FindUpgrades(function(result) got = result end)
+    check(got and got.plan and got.plan.open == 2 and got.spec == "PALADIN/retribution", "the plan's open goals, judged for your path")
+    local chest
+    for _, goal in ipairs(got.goals) do if goal.slot == 5 then chest = goal end end
+    check(chest and chest.met and chest.worn == 12, "a goal you already meet is done")
+    check(Names(got) == "Ironforge Maul,Dear Maul,Tiny Ring", "only items that meet an open goal and suit the path; a cheaper one that does less stays: " .. Names(got))
+    check(ns.UpgradeTag(101) == "plan" and select(2, ns.UpgradeTag(101)):find("Main hand, item level 22", 1, true), "the Buy list marks what meets the plan")
+    check(ns.UpgradeTag(102) == nil and ns.UpgradeTag(106) == nil and ns.UpgradeTag(107) == nil and ns.UpgradeTag(108) == nil,
+        "and nothing under the item level, without stats, wrong for the path, or for a goal already met")
     local again
-    ns.FindUpgrades(nil, function(result) again = result end)
-    check(again == got, "kept until prices, gear, level or path change")
+    ns.FindUpgrades(function(result) again = result end)
+    check(again == got, "kept until prices, gear, level, path or plan change")
     UnitLevel = function() return 28 end
     ns.ForgetUpgrades()
-    ns.FindUpgrades(nil, function(result) got = result end)
-    names = {}
-    for _, item in ipairs(got.list) do names[#names + 1] = item.name .. (item.soon and " soon" or "") end
-    check(table.concat(names, ","):find("Big Maul soon", 1, true) and not names[1]:find("soon", 1, true),
-        "a few levels off: shown as wear at 30, after what you can wear now: " .. table.concat(names, ","))
+    ns.FindUpgrades(function(result) got = result end)
+    check(Names(got):find("Big Maul soon", 1, true) and not Names(got):find("^Big"), "a few levels off: wear at 30, after what you can wear now: " .. Names(got))
+    -- SecondOpinion owns the plan.
+    SecondOpinion_ActivePlan = nil
+    ns.ForgetUpgrades(); ns.ForgetTags()
+    ns.FindUpgrades(function(result) got = result end)
+    check(got.noPlan == "no SecondOpinion" and #got.list == 0 and ns.UpgradeTag(101) == nil, "without SecondOpinion: no upgrades, no marks")
+    SecondOpinion_ActivePlan = function() return nil end
+    ns.FindUpgrades(function(result) got = result end)
+    check(got.noPlan == "no plan", "no plan for this character: nothing")
+    SecondOpinion_ActivePlan = function() return { by = "Claude", goals = {} } end
+    ns.FindUpgrades(function(result) got = result end)
+    check(got.noPlan == "no gear goals", "a plan without gear steps: nothing")
+    SecondOpinion_ActivePlan = function() return PLAN end
+    ns.ForgetTags()
 
-    -- A random-stats ring seen only by its number has no stats: not an upgrade.
-    INFO[106] = { "Clay Ring", 2, 20, 17, "INVTYPE_FINGER", 4, 0 }
-    STATS["item:106"] = {}
-    GetInventoryItemLink = function(_, slot) if slot == 16 then return "str:mace" end end   -- no rings worn
-    ns.db.latest[ns.RealmKey()][106] = 3500
-    ns.ForgetUpgrades()
-    ns.FindUpgrades(nil, function(result) got = result end)
-    names = {}
-    for _, item in ipairs(got.list) do names[#names + 1] = item.name end
-    check(not table.concat(names, ","):find("Clay Ring", 1, true), "an item with no stats isn't an upgrade, even for an empty slot")
     -- Looking again only looks at what wasn't settled; the server is asked
     -- for a limited number of unloaded items.
     local infoCalls, asked = 0, 0
     local realInfo = C_Item.GetItemInfo
     C_Item.GetItemInfo = function(id) infoCalls = infoCalls + 1; return realInfo(id) end
     C_Item.RequestLoadItemDataByID = function() asked = asked + 1 end
-    for id = 200000, 200400 do ns.db.latest[ns.RealmKey()][id] = 10 end   -- 401 items the game hasn't loaded
+    for id = 200000, 200400 do ns.db.latest[ns.RealmKey()][id] = 10 end
     ns.ForgetUpgrades()
-    ns.FindUpgrades(nil, function(result) got = result end)
+    ns.FindUpgrades(function(result) got = result end)
     check(got.waiting >= 401 and asked <= 120, "unloaded items are counted, and the server isn't flooded: asked " .. asked)
     infoCalls = 0
     ns.ForgetUpgrades()
-    ns.FindUpgrades(nil, function(result) got = result end)
-    check(infoCalls <= got.waiting + 1, "looking again skips items already settled: " .. infoCalls .. " look-ups for " .. got.waiting .. " waiting")
+    ns.FindUpgrades(function(result) got = result end)
+    check(infoCalls <= got.waiting + 4, "looking again skips items already settled: " .. infoCalls .. " look-ups for " .. got.waiting .. " waiting")
     for id = 200000, 200400 do ns.db.latest[ns.RealmKey()][id] = nil end
     C_Item.GetItemInfo, C_Item.RequestLoadItemDataByID = realInfo, nil
     ns.ForgetUpgrades()
 
-    -- The tab is there.
+    -- The tab.
     check(ns.H.View("gear") and ns.H.View("gear").build and ns.H.View("gear").show, "the Upgrades tab is built")
     Fire("AUCTION_HOUSE_SHOW")
     RunAfters()
@@ -1337,14 +1348,14 @@ do
             local name, wear = rawget(f, "name"), rawget(f, "wear")
             shownText[#shownText + 1] = tostring(name and name.__text) .. " " .. tostring(wear and wear.__text or "")
         end
-        local label = rawget(f, "label")
-        if label and f.__shown and label.__text then shownText[#shownText + 1] = label.__text end
     end
     local all = table.concat(shownText, " | ")
-    check(ns.H.Current() == "gear" and all:find("Ironforge Maul", 1, true) and all:find("at 30", 1, true)
-        and all:find("Main hand", 1, true) and all:find("For: you", 1, true), "the Upgrades tab lists them under their slot: " .. all:sub(1, 400))
+    check(ns.H.Current() == "gear" and all:find("Main hand: item level 22 or better", 1, true) and all:find("Ironforge Maul", 1, true)
+        and all:find("at 30", 1, true) and all:find("Done", 1, true) and all:find("Chest", 1, true),
+        "the tab lists the plan's goals, what meets each, and what's done: " .. all:sub(1, 500))
     check(ns.ErrorText():find(": 0 errors", 1, true), "and nothing went wrong: " .. ns.ErrorText())
     Fire("AUCTION_HOUSE_CLOSED")
+    SecondOpinion_ActivePlan = nil
 
     UnitGUID, UnitLevel, UnitClass, UnitName, C_Item.GetItemInfo, C_Item.GetItemStats, GetInventoryItemLink,
         GetNumTalentTabs, GetTalentTabInfo, C_ClassTalents = unpack(saved, 1, 10)

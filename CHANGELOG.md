@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.6.2
+
+- **Upgrades now follow your SecondOpinion plan, for the character you're on.** SecondOpinion (0.9.4 or later) owns the plan: the tab lists its gear steps ("Main hand, item level 22 or better"), what's for sale that meets each one and suits your talent path, and which goals you already meet ("Done"). Switch characters and it shows that character's plan.
+- **Plan marks in the Buy results follow the same goals** (blue "Plan"); the gold "Best" marks are gone.
+- No plan, or no gear steps in it: the tab says how to ask your AI for them. The "For:" button for other characters is gone.
+
 ## 1.6.1
 
 - **Much less lag on the Upgrades tab.** It looked through every priced item again every 2 seconds while the game was still loading thousands of them, and asked the server for all of them at once. Now it only asks about gear your class can wear, at most 120 items a time, remembers what it already worked out, and looks again only a few times while that's getting somewhere.
