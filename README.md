@@ -76,3 +76,20 @@ Other small addons for World of Warcraft: Forever, all free:
 - **[GamepadMacros](https://www.curseforge.com/wow/addons/gamepadmacros)** adds ready-made macros for controller players: heal yourself, use a quest item, save and wear gear, leave a group, emotes.
 - **[ZoomPad](https://www.curseforge.com/wow/addons/zoompad)** puts big + and - buttons on screen that zoom the camera, made for handheld touchscreens.
 - **[FDR - Flight Data Recorder](https://www.curseforge.com/wow/addons/fdr-flight-data-recorder)** times every flight-master flight and counts your next one down to landing.
+
+## Installing
+
+Copy this folder into `World of Warcraft\_forever_\Interface\AddOns\` as `AuctionMate`, restart the game, and enable AuctionMate on the character select screen.
+
+## Developing
+
+- `tools\Link-Addon.ps1` links this folder into the game's AddOns folder, so edits are live after `/reload`.
+- `python tests/run.py` runs the tests (`pip install lupa` once). They run the addon in real Lua 5.1 against a fake of the game's API.
+
+## Releasing
+
+A tag starting with `v` makes GitHub package the addon, attach the zip to a GitHub release and upload it to CurseForge (project 1838071, `CF_API_KEY` repository secret).
+
+## Licence
+
+MIT. See `LICENSE`.
