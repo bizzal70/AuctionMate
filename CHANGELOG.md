@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.6.5
+
+- **No doubled tooltip lines.** With SecondOpinion 0.10.0, SecondOpinion writes the "meets your plan" lines on every item tooltip, so AuctionMate's own copy of them is left out.
+
 ## 1.6.4
 
 - **Only plan marks in the Buy results.** The green + (better for one of your characters) is gone: the blue "Plan" mark from your SecondOpinion plan is the only one. The Buy list also draws faster without it.

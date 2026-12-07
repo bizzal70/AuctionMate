@@ -805,9 +805,13 @@ local function AddUsableBy(tooltip, data)
         local ok, _, itemLink = pcall(tooltip.GetItem, tooltip)
         if ok and Usable(itemLink) and type(itemLink) == "string" then link = itemLink end
     end
-    local _, words = ns.UpgradeTag and ns.UpgradeTag(itemID)
-    if words and tooltip.AddLine then
-        for line in tostring(words):gmatch("[^\n]+") do tooltip:AddLine(line, 0.4, 0.8, 1, true) end
+    -- Whether it meets your plan: SecondOpinion (0.10.0+) says so on every
+    -- item tooltip itself; before that, AuctionMate does.
+    if type(SecondOpinion_PlanMatch) ~= "function" then
+        local _, words = ns.UpgradeTag and ns.UpgradeTag(itemID)
+        if words and tooltip.AddLine then
+            for line in tostring(words):gmatch("[^\n]+") do tooltip:AddLine(line, 0.4, 0.8, 1, true) end
+        end
     end
     local lines = ns.UsableByLines(itemID, link)
     if not lines or not tooltip.AddLine then return end
