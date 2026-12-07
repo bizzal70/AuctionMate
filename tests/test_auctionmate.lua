@@ -1301,6 +1301,30 @@ do
     check(ringText:find("(empty slot)", 1, true) and ringText:find("+", 1, true), "an empty slot's item shows its stats, so choices compare: " .. ringText)
     -- Your AI's picks (from the pasted SecondOpinion plan): first, whatever the score says.
     PLAN.goals[1].picks = { 102 }
+    -- Bought once: known by its full link too. Still shown once.
+    ns.db.linkByName = ns.db.linkByName or {}
+    ns.db.linkByName["Cheap Maul"] = "item:102:bought"
+    INFO["item:102:bought"], STATS["item:102:bought"] = INFO[102], STATS["item:102"]
+    ns.ForgetUpgrades(); ns.ForgetTags()
+    ns.FindUpgrades(function(result) got = result end)
+    local _, cheapCount = Names(got):gsub("Cheap Maul", "")
+    check(cheapCount == 1, "an AI pick known by its number and by a full link shows once: " .. Names(got))
+    ns.db.linkByName["Cheap Maul"] = nil
+    -- Two asks while one look is under way: both are answered.
+    local answered = 0
+    local realAfter = C_Timer.After
+    local queued = {}
+    C_Timer.After = function(_, fn) queued[#queued + 1] = fn end
+    local realClock = debugprofilestop
+    local tick = 0
+    debugprofilestop = function() tick = tick + 100; return tick end
+    ns.ForgetUpgrades()
+    ns.FindUpgrades(function() answered = answered + 1 end)
+    ns.FindUpgrades(function() answered = answered + 1 end)
+    debugprofilestop = realClock
+    while #queued > 0 do table.remove(queued, 1)() end
+    C_Timer.After = realAfter
+    check(answered == 2, "a second ask waits for the look under way instead of stopping it (Look again stuck): " .. answered)
     ns.ForgetUpgrades(); ns.ForgetTags()
     ns.FindUpgrades(function(result) got = result end)
     check(got.list[1].name == "Cheap Maul" and got.list[1].pick == 1 and Names(got):find("Ironforge Maul", 1, true),

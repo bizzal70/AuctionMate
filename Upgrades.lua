@@ -227,13 +227,18 @@ local function Finish(found)
     end)
     -- The best few for each goal; a cheaper one that does nearly as much
     -- stays, a dearer one that does no more goes.
-    local bySlot, list = {}, {}
+    local bySlot, list, seenPick = {}, {}, {}
     for _, item in ipairs(found) do
         local kept = bySlot[item.slot] or {}
         bySlot[item.slot] = kept
         local worse = false
-        -- Your AI's picks are always shown, beside the best few below.
-        if item.pick then list[#list + 1] = item; worse = true end
+        -- Your AI's picks are always shown (once each: an item can be known
+        -- both by its number and by a full link), beside the best few below.
+        if item.pick then
+            if not seenPick[item.id] then list[#list + 1] = item end
+            seenPick[item.id] = true
+            worse = true
+        end
         for _, other in ipairs(kept) do
             if other.price <= item.price and other.gain >= item.gain then worse = true end
         end
@@ -283,11 +288,23 @@ function ns.FindUpgrades(done)
     local stamp = Stamp(me, gear, plan)
     local version = tostring(ns.priceVersion or 0)
     if cache and cache.stamp == stamp and cache.version == version then done(cache); return end
-    if job then job.stop = true end
+    -- A look already under way for the same plan, gear and prices: wait for
+    -- it rather than stop it (the tab, the background look and SecondOpinion
+    -- can all ask at once). A look for something older is stopped, and
+    -- whoever waited on it waits on the new one.
+    local waiters = { done }
+    if job then
+        if job.stamp == stamp and job.version == version then
+            job.waiters[#job.waiters + 1] = done
+            return
+        end
+        for _, waiter in ipairs(job.waiters) do waiters[#waiters + 1] = waiter end
+        job.stop = true
+    end
     if memo.stamp ~= stamp then memo = { stamp = stamp, items = {} } end
     local known = memo
     local candidates, found = Candidates(), {}
-    local this = { index = 0, waiting = 0, asked = 0 }
+    local this = { index = 0, waiting = 0, asked = 0, stamp = stamp, version = version, waiters = waiters }
     job = this
     local function Step()
         if this.stop then return end
@@ -336,7 +353,7 @@ function ns.FindUpgrades(done)
         base.choices, base.when = choices, date and date("%Y-%m-%d %H:%M") or nil
         cache = base
         if ns.ForgetTags then ns.ForgetTags() end
-        done(base)
+        for _, waiter in ipairs(this.waiters) do ns.Try("FindUpgrades done", waiter, base) end
     end
     Step()
 end

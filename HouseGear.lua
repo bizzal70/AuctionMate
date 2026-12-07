@@ -13,6 +13,10 @@ do
     local list, summary, sub, againButton
     local shown              -- the last result
     local lastWaiting, retries = nil, 0
+    local function Owned(id)
+        local count = C_Item and C_Item.GetItemCount and H.Call(C_Item.GetItemCount, id) or (GetItemCount and GetItemCount(id))
+        return (tonumber(count) or 0) > 0
+    end
 
     local WHY = {
         ["no SecondOpinion"] = "Let an AI pick your gear. SecondOpinion (free, by the same author) watches how you play and writes a report you give to any AI (ChatGPT, Claude, Gemini). The AI sends back a plan, and the gear it wants shows here: the items for sale that suit your talents, with the AI's own picks first. Get SecondOpinion (0.11.0 or later) on CurseForge.",
@@ -135,7 +139,8 @@ do
                 row.name:SetText(("%s%s  |cff999999item level %d|r"):format(item.pick and "|cff66ccffAI pick|r  " or "", item.name, item.itemLevel or 0))
                 row.name:SetTextColor(H.QualityColor(item.quality or 1))
                 row.change:SetText(ns.CompareText(item.result))
-                row.wear:SetText(item.soon and ("|cffffd100at " .. item.from .. "|r") or "|cff66ff66now|r")
+                -- Already yours (bought, looted): say so, rather than "for sale".
+                row.wear:SetText(Owned(item.id) and "|cff66ccffin bags|r" or item.soon and ("|cffffd100at " .. item.from .. "|r") or "|cff66ff66now|r")
                 row.price:SetText(ns.MoneyText(item.price))
             end,
             click = function(item)
@@ -154,6 +159,7 @@ do
                     end
                     tip:AddLine(ns.CompareText(item.result), 1, 1, 1, true)
                     if item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
+                    if Owned(item.id) then tip:AddLine("You have one in your bags: equip it to meet this goal.", 0.4, 0.8, 1, true) end
                     if item.soon then tip:AddLine(("Buy now, wear at level %d."):format(item.from), 1, 0.82, 0.3) end
                     tip:AddLine(("About %s (%s)."):format(ns.MoneyText(item.price), ns.PriceWord(item.priceFrom, nil)), 0.8, 0.8, 0.8)
                 end)

@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.7.4
+
+- **Look again works every time.** Since 1.7.1 a look in the background (or SecondOpinion asking for the gear list) could stop the one Look again started, so the button seemed to do nothing. Looks asked for at the same time now share one run, and everyone who asked gets the answer.
+- **An AI pick shows once.** After you bought it, the same item was listed twice (AuctionMate knew it by its number and by its full link).
+- **Gear you already have says "in bags"** in the Wear column, and its tooltip says to equip it to meet the goal.
+
 ## 1.7.3
 
 - Without SecondOpinion, the Upgrades tab says plainly what it adds: an AI that picks your gear from what's for sale, free from the same author (SecondOpinion 0.11.0 or later on CurseForge).
