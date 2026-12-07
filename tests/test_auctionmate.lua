@@ -1296,6 +1296,9 @@ do
     check(ns.UpgradeTag(101) == "plan" and select(2, ns.UpgradeTag(101)):find("Main hand item level 22+", 1, true), "the Buy list marks what meets the plan")
     check(ns.UpgradeTag(102) == nil and ns.UpgradeTag(106) == nil and ns.UpgradeTag(107) == nil and ns.UpgradeTag(108) == nil,
         "and nothing under the item level, without stats, wrong for the path, or for a goal already met")
+    local ring = got.list[3]
+    local ringText = ring and ns.CompareText(ring.result) or ""
+    check(ringText:find("(empty slot)", 1, true) and ringText:find("+", 1, true), "an empty slot's item shows its stats, so choices compare: " .. ringText)
     -- Your AI's picks (from the pasted SecondOpinion plan): first, whatever the score says.
     PLAN.goals[1].picks = { 102 }
     ns.ForgetUpgrades(); ns.ForgetTags()

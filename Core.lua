@@ -597,6 +597,10 @@ function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
             for _, entry in ipairs(Changes(new, {})) do gain = gain + entry.change * (Weight(classFile, entry)) end
             result.gain = gain
         end
+        -- What it brings, so an empty slot's choices can be compared.
+        for _, entry in ipairs(Changes(new, {})) do
+            if entry.change > 0 then result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = true } end
+        end
         return result
     end
     local spec = ns.SpecWeights and ns.SpecWeights(specKey)
@@ -635,7 +639,7 @@ ns.WornStats = Worn
 
 -- The stats as one line: gains green, losses red, small changes grey.
 function ns.CompareText(result)
-    if result.empty then return "fills an empty slot" end
+    if result.empty and #result.stats == 0 then return "fills an empty slot" end
     local parts = {}
     for _, stat in ipairs(result.stats) do
         parts[#parts + 1] = (stat.up and "|cff66ff66" or "|cffff6666") .. stat.text .. "|r"
@@ -646,6 +650,7 @@ function ns.CompareText(result)
         text = text .. (text ~= "" and "  " or "") .. "|cff999999" .. small .. "|r"
     end
     if text == "" then text = "|cffb3b3b3no change|r" end
+    if result.empty then text = text .. "  |cff999999(empty slot)|r" end
     return text
 end
 

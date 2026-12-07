@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.7.2
+
+- **Items for an empty slot show their stats** ("+3 Strength, +2 Stamina (empty slot)") instead of only "fills an empty slot", on the Upgrades tab, in tooltips and in SecondOpinion's report, so rings and necklaces can be compared and your AI can choose between them.
+
 ## 1.7.1
 
 - **A fuller gear list for SecondOpinion's report.** After login AuctionMate keeps looking, a few seconds apart, until the items the game was still loading are in, instead of stopping after the first look.
