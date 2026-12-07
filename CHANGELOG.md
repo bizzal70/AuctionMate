@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.7.1
+
+- **A fuller gear list for SecondOpinion's report.** After login AuctionMate keeps looking, a few seconds apart, until the items the game was still loading are in, instead of stopping after the first look.
+
 ## 1.7.0
 
 - **Your AI's gear picks come first.** When the plan you pasted into SecondOpinion 0.11.0 names items for a gear goal, the Upgrades tab shows them at the top of that goal, marked "AI pick", with the best few AuctionMate found beside them. Their tooltips say they're your AI's pick.

@@ -404,21 +404,30 @@ function ns.ForgetTags() tagCache, tagWhen = {}, 0 end
 --   { when, looked, goals = { { word, itemLevel, worn, picks,
 --     items = { { id, name, itemLevel, price, change, pick } } } } }
 local function Plain(text) return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local lastSettle = -100
 function AuctionMate_GearChoices()
     if not (cache and cache.choices) then
         if not job then pcall(ns.FindUpgrades, function() end) end
         if not (cache and cache.choices) then return nil end
     end
-    local out = { when = cache.when, looked = cache.looked, goals = {} }
+    local result = cache
+    -- Items still loading: look again (only at those) for next time.
+    local now = GetTime and GetTime() or 0
+    if (result.waiting or 0) > 0 and not job and now - lastSettle > 5 then
+        lastSettle = now
+        cache = nil
+        pcall(ns.FindUpgrades, function() end)
+    end
+    local out = { when = result.when, looked = result.looked, waiting = result.waiting, goals = {} }
     local bySlot = {}
-    for _, goal in ipairs(cache.goals or {}) do
+    for _, goal in ipairs(result.goals or {}) do
         if not goal.met then
             local copy = { word = goal.word, itemLevel = goal.itemLevel, worn = goal.worn, picks = goal.picks, items = {} }
             out.goals[#out.goals + 1] = copy
             bySlot[Group(goal.slot)] = bySlot[Group(goal.slot)] or copy
         end
     end
-    for _, item in ipairs(cache.choices) do
+    for _, item in ipairs(result.choices) do
         local goal = bySlot[item.slot]
         if goal then
             local ok, change = pcall(ns.CompareText, item.result)
@@ -427,4 +436,27 @@ function AuctionMate_GearChoices()
         end
     end
     return out
+end
+
+-- After login, while your plan has open gear goals: keep looking, a few
+-- seconds apart, until the items the game was still loading are in, so
+-- SecondOpinion's report (and the Upgrades tab) has the full list.
+local function Settle(pass)
+    if pass > 20 or job then return end
+    ns.FindUpgrades(function(result)
+        if (result.waiting or 0) > 0 and not result.noPlan and C_Timer and C_Timer.After then
+            C_Timer.After(5, function()
+                if cache == result then cache = nil end
+                ns.Try("SettleUpgrades", Settle, pass + 1)
+            end)
+        end
+    end)
+end
+if CreateFrame and C_Timer and C_Timer.After then
+    local settle = CreateFrame("Frame")
+    settle:RegisterEvent("PLAYER_ENTERING_WORLD")
+    settle:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        C_Timer.After(20, function() ns.Try("SettleUpgrades", Settle, 1) end)
+    end)
 end
