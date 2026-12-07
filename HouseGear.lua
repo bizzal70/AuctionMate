@@ -29,6 +29,7 @@ do
     end
 
     local function Who(char) return (not char or char.me) and "you" or char.name end
+    local lastWaiting, retries = nil, 0
 
     local function Rows(result)
         local rows = {}
@@ -81,11 +82,13 @@ do
         if H.Current() ~= "gear" or not list then return end
         local char = result.char
         local path = result.spec and ns.SpecWords(result.spec)
-        summary:SetText(("For %s%s, level %d: %s"):format(Who(char),
+        summary:SetText(("For %s%s%s, level %d: %s"):format(Who(char),
+            (char and not char.me) and "|cffff9933 (another character, not you)|r" or "",
             path and (" as |cffffd100" .. path .. "|r") or "", result.level or 0,
             #result.list == 0 and "nothing better found" or (#result.list == 1 and "1 upgrade" or (#result.list .. " upgrades"))))
         local bits = {}
-        if path and result.specFrom then bits[#bits + 1] = "path from " .. result.specFrom end
+        if path and result.specFrom then bits[#bits + 1] = "path from " .. result.specFrom
+        elseif not path and char and not char.me then bits[#bits + 1] = "log in on " .. char.name .. " once for their talent path" end
         bits[#bits + 1] = "judged by Wowhead's Forever stat priority"
         local state = ns.PriceState and ns.PriceState()
         local ago = state and Ago(state.finished)
@@ -103,9 +106,12 @@ do
         end
         list:SetItems(Rows(result), message, true)
         forButton:SetLabel("For: " .. Who(char))
-        if (result.waiting or 0) > 0 and C_Timer and C_Timer.After then
-            -- The game is loading some items: look again once it has.
-            C_Timer.After(2, function()
+        -- The game is loading some items: look again a few times, while
+        -- that gets anywhere (only those items are looked at again).
+        local waiting = result.waiting or 0
+        if waiting > 0 and retries < 6 and (not lastWaiting or waiting < lastWaiting) and C_Timer and C_Timer.After then
+            retries, lastWaiting = retries + 1, waiting
+            C_Timer.After(5, function()
                 if H.Current() == "gear" and shown == result then ns.ForgetUpgrades(); H.RefreshGear() end
             end)
         end
@@ -125,7 +131,7 @@ do
         sub:SetPoint("TOPLEFT", summary, "BOTTOMLEFT", 0, -4)
         sub:SetTextColor(0.65, 0.65, 0.65)
         againButton = H.Button(parent, "Look again", 130, function()
-            ns.ForgetSpec(); ns.ForgetUpgrades(); shown = nil; H.RefreshGear()
+            ns.ForgetSpec(); ns.ForgetUpgrades(); shown, lastWaiting, retries = nil, nil, 0; H.RefreshGear()
         end, "go")
         H.PadGlyph(againButton, 1)
         againButton:SetPoint("TOPRIGHT", 0, 0)
@@ -135,7 +141,7 @@ do
             local at = 1
             for index, char in ipairs(chars) do if char.name == (Chosen() or {}).name then at = index end end
             chosen = chars[at % #chars + 1].name
-            shown = nil
+            shown, lastWaiting, retries = nil, nil, 0
             H.RefreshGear()
         end)
         forButton:SetPoint("RIGHT", againButton, "LEFT", -8, 0)
@@ -180,6 +186,8 @@ do
         end)
     end
     function view.show()
+        -- Always you first: another character only by pressing For.
+        chosen, shown, lastWaiting, retries = nil, nil, nil, 0
         ns.ForgetSpec()
         H.RefreshGear()
         H.PadJump(list.rows[1], "UP", againButton)

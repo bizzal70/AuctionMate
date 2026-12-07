@@ -1296,6 +1296,34 @@ do
     check(table.concat(names, ","):find("Big Maul soon", 1, true) and not names[1]:find("soon", 1, true),
         "a few levels off: shown as wear at 30, after what you can wear now: " .. table.concat(names, ","))
 
+    -- A random-stats ring seen only by its number has no stats: not an upgrade.
+    INFO[106] = { "Clay Ring", 2, 20, 17, "INVTYPE_FINGER", 4, 0 }
+    STATS["item:106"] = {}
+    GetInventoryItemLink = function(_, slot) if slot == 16 then return "str:mace" end end   -- no rings worn
+    ns.db.latest[ns.RealmKey()][106] = 3500
+    ns.ForgetUpgrades()
+    ns.FindUpgrades(nil, function(result) got = result end)
+    names = {}
+    for _, item in ipairs(got.list) do names[#names + 1] = item.name end
+    check(not table.concat(names, ","):find("Clay Ring", 1, true), "an item with no stats isn't an upgrade, even for an empty slot")
+    -- Looking again only looks at what wasn't settled; the server is asked
+    -- for a limited number of unloaded items.
+    local infoCalls, asked = 0, 0
+    local realInfo = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(id) infoCalls = infoCalls + 1; return realInfo(id) end
+    C_Item.RequestLoadItemDataByID = function() asked = asked + 1 end
+    for id = 200000, 200400 do ns.db.latest[ns.RealmKey()][id] = 10 end   -- 401 items the game hasn't loaded
+    ns.ForgetUpgrades()
+    ns.FindUpgrades(nil, function(result) got = result end)
+    check(got.waiting >= 401 and asked <= 120, "unloaded items are counted, and the server isn't flooded: asked " .. asked)
+    infoCalls = 0
+    ns.ForgetUpgrades()
+    ns.FindUpgrades(nil, function(result) got = result end)
+    check(infoCalls <= got.waiting + 1, "looking again skips items already settled: " .. infoCalls .. " look-ups for " .. got.waiting .. " waiting")
+    for id = 200000, 200400 do ns.db.latest[ns.RealmKey()][id] = nil end
+    C_Item.GetItemInfo, C_Item.RequestLoadItemDataByID = realInfo, nil
+    ns.ForgetUpgrades()
+
     -- The tab is there.
     check(ns.H.View("gear") and ns.H.View("gear").build and ns.H.View("gear").show, "the Upgrades tab is built")
     Fire("AUCTION_HOUSE_SHOW")

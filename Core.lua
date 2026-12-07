@@ -588,8 +588,15 @@ function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
     if not next(worn) then
         result.verdict, result.empty = "better", true
         local weights = ns.SpecWeights and ns.SpecWeights(specKey)
-        result.gain = weights and ns.GearScore(new, weights) or 1
         result.spec = weights and specKey or nil
+        if weights then
+            result.gain = ns.GearScore(new, weights)
+        else
+            -- What it adds, weighed for the class.
+            local gain = 0
+            for _, entry in ipairs(Changes(new, {})) do gain = gain + entry.change * (Weight(classFile, entry)) end
+            result.gain = gain
+        end
         return result
     end
     local spec = ns.SpecWeights and ns.SpecWeights(specKey)

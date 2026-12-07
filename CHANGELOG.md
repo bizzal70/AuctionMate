@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.6.1
+
+- **Much less lag on the Upgrades tab.** It looked through every priced item again every 2 seconds while the game was still loading thousands of them, and asked the server for all of them at once. Now it only asks about gear your class can wear, at most 120 items a time, remembers what it already worked out, and looks again only a few times while that's getting somewhere.
+- **Random-stats items ("of the Eagle") seen only by their number are left out:** without their stats they showed as an upgrade for an empty slot.
+- **The tab always opens for you.** Another character is shown only after pressing For, and the header says so in orange ("another character, not you").
+
 ## 1.6.0
 
 - **New Upgrades tab: gear for sale that beats what you wear, for the way you're going.** It looks through every item AuctionMate (or JunkMate) has a price for and lists, slot by slot, what's better than what you wear, what it changes, its price, and whether you can wear it now or in a few levels ("at 24"). Press one to find it on the Buy tab. "For:" switches to your other characters.

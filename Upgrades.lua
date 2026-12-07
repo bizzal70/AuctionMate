@@ -92,31 +92,38 @@ local function Clock()
     return debugprofilestop and debugprofilestop() or (GetTime and GetTime() * 1000) or 0
 end
 
-local function Instant(id)
+-- Without asking the server: is it gear this class could ever wear?
+local function Instant(id, class)
     if not (C_Item and C_Item.GetItemInfoInstant) then return true end
-    local ok, itemID, _, _, equipLoc, _, classID = pcall(C_Item.GetItemInfoInstant, id)
+    local ok, itemID, _, _, equipLoc, _, classID, subclassID = pcall(C_Item.GetItemInfoInstant, id)
     if not (ok and itemID) then return true end   -- can't tell yet: look properly
-    return (classID == 2 or classID == 4) and SLOT_OF[equipLoc] ~= nil
+    if not ((classID == 2 or classID == 4) and SLOT_OF[equipLoc]) then return false end
+    return ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = 1 }, class) ~= nil
 end
 
 -- One item for one character: an upgrade entry, "wait" (the game is still
 -- loading it), or nil.
-local function Look(entry, char, gear, goals)
-    if not Instant(entry.id) then return nil end
+-- `ask`: whether the server may be asked for an item the game hasn't
+-- loaded (a few each run: asking for thousands at once is what lags).
+local function Look(entry, char, gear, goals, ask)
+    if not Instant(entry.id, char.classFile) then return nil end
     local getInfo = C_Item and C_Item.GetItemInfo
     if not getInfo then return nil end
     local ok, name, link, quality, itemLevel, minLevel, _, _, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.id)
     if not (ok and name) then
-        if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, entry.id) end
+        if ask and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, entry.id) end
         return "wait"
     end
     local slot = SLOT_OF[equipLoc]
     if not slot or (classID ~= 2 and classID ~= 4) then return nil end
     local from = ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }, char.classFile)
     if not from or from > char.level + LOOK_AHEAD then return nil end
-    local price, priceFrom = ns.UsualPrice(entry.id)
-    if not price then return nil end
     link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
+    -- A random-stats item ("of the Eagle") seen only by its number has no
+    -- stats here: nothing to judge.
+    local stats = ns.ItemStats(link)
+    if not stats then return "wait" end
+    if not next(stats) then return nil end
     local result = ns.GearCompare(link, equipLoc, gear, char.classFile, char.spec)
     if not result then return "wait" end
     if result.verdict ~= "better" or (result.gain or 0) < MIN_GAIN then return nil end
@@ -124,7 +131,7 @@ local function Look(entry, char, gear, goals)
     return {
         id = entry.id, link = link, name = name, quality = quality, icon = icon, itemLevel = tonumber(itemLevel),
         slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = from > char.level or nil,
-        gain = result.gain or 0, result = result, price = price, priceFrom = priceFrom,
+        gain = result.gain or 0, result = result,
         plan = goal and (tonumber(itemLevel) or 0) >= goal.itemLevel or nil,
     }
 end
@@ -153,7 +160,18 @@ end
 
 local job
 local cache = {}
+-- What each item came to for one character in what they wear (an entry
+-- without its price, or false), so looking again only looks at what the
+-- game hadn't loaded yet: { [name] = { stamp, items } }.
+local memo = {}
+local MAX_ASK = 120
 function ns.ForgetUpgrades() cache = {}; if ns.ForgetTags then ns.ForgetTags() end end
+
+local function GearStamp(char, gear)
+    local parts = { tostring(char.name), tostring(char.level), tostring(char.spec) }
+    for slot = 1, 18 do parts[#parts + 1] = type(gear) == "table" and tostring(gear[slot] or "") or "" end
+    return table.concat(parts, "|")
+end
 
 local function Stamp(char)
     return table.concat({ tostring(char.name), tostring(char.level), tostring(char.spec), tostring(ns.priceVersion or 0) }, "|")
@@ -181,16 +199,39 @@ function ns.FindUpgrades(char, done)
     if job then job.stop = true end
     local goals = char.me and ns.PlanGoals() or nil
     local candidates, found = Candidates(), {}
-    local this = { index = 0, waiting = 0 }
+    local this = { index = 0, waiting = 0, asked = 0 }
     job = this
+    local gearStamp = GearStamp(char, gear)
+    local known = memo[char.name]
+    if not known or known.stamp ~= gearStamp then known = { stamp = gearStamp, items = {} }; memo[char.name] = known end
     local function Step()
         if this.stop then return end
         local started = Clock()
         while this.index < #candidates do
             this.index = this.index + 1
-            local entry = Look(candidates[this.index], char, gear, goals)
-            if entry == "wait" then this.waiting = this.waiting + 1
-            elseif entry then found[#found + 1] = entry end
+            local candidate = candidates[this.index]
+            local key = candidate.link or candidate.id
+            local entry = known.items[key]
+            if entry == nil then
+                entry = Look(candidate, char, gear, goals, this.asked < MAX_ASK)
+                if entry == "wait" then
+                    this.waiting = this.waiting + 1
+                    this.asked = this.asked + 1
+                else
+                    known.items[key] = entry or false
+                end
+            end
+            if type(entry) == "table" then
+                local price, priceFrom = ns.UsualPrice(entry.id)
+                if price then
+                    local copy = {}
+                    for k, v in pairs(entry) do copy[k] = v end
+                    copy.price, copy.priceFrom = price, priceFrom
+                    local goal = goals and goals[copy.slot]
+                    copy.plan = goal and (copy.itemLevel or 0) >= goal.itemLevel or nil
+                    found[#found + 1] = copy
+                end
+            end
             if this.index % 25 == 0 and Clock() - started > BUDGET_MS then break end
         end
         if this.index < #candidates and C_Timer and C_Timer.After then
