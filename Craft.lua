@@ -643,7 +643,33 @@ local function Overhang(window)
     return outLeft, outRight
 end
 
+-- In CraftingMate's window, the panel is part of it: in the column at its
+-- right, moving, scaling and closing with it. Anywhere else it floats beside
+-- the window, as before.
+local function Dock()
+    if type(CraftingMate_Dock) ~= "function" then return nil end
+    local ok, dock = pcall(CraftingMate_Dock)
+    return ok and type(dock) == "table" and dock or nil
+end
+
 local function Anchor(window)
+    local dock = Dock()
+    if dock then
+        if panel:GetParent() ~= dock then
+            panel:SetParent(dock)
+            panel:SetClampedToScreen(false)
+        end
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0)
+        panel:SetPoint("TOPRIGHT", dock, "TOPRIGHT", 0, 0)
+        pcall(panel.SetFrameLevel, panel, (tonumber(dock:GetFrameLevel()) or 1) + 5)
+        return
+    end
+    if panel:GetParent() ~= UIParent then
+        panel:SetParent(UIParent)
+        panel:SetFrameStrata("HIGH")
+        panel:SetClampedToScreen(true)
+    end
     panel:ClearAllPoints()
     local outLeft, outRight = Overhang(window)
     local right = window.GetRight and window:GetRight()

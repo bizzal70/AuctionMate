@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.5.2
+
+- **In CraftingMate 0.2.0 or later, cost and profit is part of its window**: a column at its right that moves, sizes and closes with it, and the controller reaches its buttons. Anywhere else it floats beside the profession window as before.
+
 ## 1.5.1
 
 - **With CraftingMate, the cost and profit panel sits beside its window** and follows the recipe you pick there.
