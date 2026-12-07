@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.7.0
+
+- **Your AI's gear picks come first.** When the plan you pasted into SecondOpinion 0.11.0 names items for a gear goal, the Upgrades tab shows them at the top of that goal, marked "AI pick", with the best few AuctionMate found beside them. Their tooltips say they're your AI's pick.
+- **SecondOpinion's report lists the gear for sale** that meets each goal (up to 6 each), so the AI you ask chooses from real items and prices on your realm.
+
 ## 1.6.6
 
 - **Upgrades only lists gear you can wear now.**

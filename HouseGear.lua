@@ -132,7 +132,7 @@ do
             },
             fill = function(row, item)
                 row.icon:SetTexture(item.icon or (C_Item and H.Call(C_Item.GetItemIconByID, item.id)))
-                row.name:SetText(("%s  |cff999999item level %d|r"):format(item.name, item.itemLevel or 0))
+                row.name:SetText(("%s%s  |cff999999item level %d|r"):format(item.pick and "|cff66ccffAI pick|r  " or "", item.name, item.itemLevel or 0))
                 row.name:SetTextColor(H.QualityColor(item.quality or 1))
                 row.change:SetText(ns.CompareText(item.result))
                 row.wear:SetText(item.soon and ("|cffffd100at " .. item.from .. "|r") or "|cff66ff66now|r")

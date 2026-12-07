@@ -1296,6 +1296,18 @@ do
     check(ns.UpgradeTag(101) == "plan" and select(2, ns.UpgradeTag(101)):find("Main hand item level 22+", 1, true), "the Buy list marks what meets the plan")
     check(ns.UpgradeTag(102) == nil and ns.UpgradeTag(106) == nil and ns.UpgradeTag(107) == nil and ns.UpgradeTag(108) == nil,
         "and nothing under the item level, without stats, wrong for the path, or for a goal already met")
+    -- Your AI's picks (from the pasted SecondOpinion plan): first, whatever the score says.
+    PLAN.goals[1].picks = { 102 }
+    ns.ForgetUpgrades(); ns.ForgetTags()
+    ns.FindUpgrades(function(result) got = result end)
+    check(got.list[1].name == "Cheap Maul" and got.list[1].pick == 1 and Names(got):find("Ironforge Maul", 1, true),
+        "your AI's pick comes first, beside the best few: " .. Names(got))
+    check(ns.UpgradeReason(got.list[1])[1]:find("Your AI's pick first", 1, true), "its tooltip says your AI picked it")
+    local choices = AuctionMate_GearChoices()
+    check(choices and choices.goals[1].word == "Main hand" and #choices.goals[1].items >= 2 and choices.goals[1].items[1].change ~= nil
+        and not choices.goals[1].items[1].change:find("|c", 1, true), "SecondOpinion's report gets the choices for each open goal, in plain text")
+    PLAN.goals[1].picks = nil
+    ns.ForgetUpgrades(); ns.ForgetTags()
     PLAN.goals[1].why = "Auto-attack is most of your damage"
     ns.ForgetUpgrades()
     ns.FindUpgrades(function(result) got = result end)

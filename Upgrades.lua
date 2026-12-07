@@ -17,6 +17,7 @@ local addonName, ns = ...
 --     looked, waiting, spec, specFrom, level, noPlan }
 
 local PER_SLOT = 3          -- the best few for each goal
+local CHOICES_PER_SLOT = 6  -- for your AI to choose among (SecondOpinion's report)
 local BUDGET_MS = 6
 local MAX_ASK = 120         -- unloaded items asked of the server per look
 
@@ -72,8 +73,14 @@ function ns.ActivePlan()
             seen[slot] = true
             local worn = WornLevel(slot)
             local met = worn ~= nil and worn >= level
+            -- The AI's picks for this goal (item numbers, best first).
+            local picks, rank = {}, {}
+            for _, id in ipairs(type(goal.picks) == "table" and goal.picks or {}) do
+                id = tonumber(id)
+                if id and not rank[id] then picks[#picks + 1] = id; rank[id] = #picks end
+            end
             out.goals[#out.goals + 1] = { slot = slot, word = SLOT_WORDS[slot], itemLevel = level,
-                text = goal.text, why = goal.why, worn = worn, met = met }
+                text = goal.text, why = goal.why, worn = worn, met = met, picks = picks, pickRank = rank }
             if not met then out.open = out.open + 1 end
         end
     end
@@ -183,7 +190,10 @@ local function Look(entry, me, gear, plan, ask)
     local slot = SLOT_OF[equipLoc]
     if not slot or (classID ~= 2 and classID ~= 4) then return nil end
     local need, goal = Wanted(plan, slot)
-    if not need or (tonumber(itemLevel) or 0) < need then return nil end
+    if not need then return nil end
+    -- Your AI picked it for this goal: it counts, whatever the score says.
+    local pick = goal and goal.pickRank and goal.pickRank[tonumber(entry.id)]
+    if not pick and (tonumber(itemLevel) or 0) < need then return nil end
     local from = ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }, me.classFile)
     if not from or from > me.level then return nil end   -- only what you can wear now
     link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
@@ -191,22 +201,26 @@ local function Look(entry, me, gear, plan, ask)
     -- stats here: nothing to judge.
     local stats = ns.ItemStats(link)
     if not stats then return "wait" end
-    if not next(stats) then return nil end
+    if not next(stats) and not pick then return nil end
     local result = ns.GearCompare(link, equipLoc, gear, me.classFile, me.spec)
     if not result then return "wait" end
     -- Item level alone isn't enough: it has to be no worse for your path.
-    if result.verdict == "worse" or (result.gain or 0) <= 0 then return nil end
-    if not ns.FitsPath(stats, ns.WornStats(equipLoc, gear), ns.SpecWeights and ns.SpecWeights(me.spec),
-        classID, subclassID, equipLoc, gear[slot]) then return nil end
+    if not pick then
+        if result.verdict == "worse" or (result.gain or 0) <= 0 then return nil end
+        if not ns.FitsPath(stats, ns.WornStats(equipLoc, gear), ns.SpecWeights and ns.SpecWeights(me.spec),
+            classID, subclassID, equipLoc, gear[slot]) then return nil end
+    end
     return {
         id = entry.id, link = link, name = name, quality = quality, icon = icon, itemLevel = tonumber(itemLevel),
         slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = from > me.level or nil,
-        gain = result.gain or 0, result = result, goal = goal, spec = me.spec,
+        gain = result.gain or 0, result = result, goal = goal, spec = me.spec, pick = pick,
     }
 end
 
 local function Finish(found)
     table.sort(found, function(a, b)
+        -- Your AI's picks first, in its order.
+        if (a.pick or 999) ~= (b.pick or 999) then return (a.pick or 999) < (b.pick or 999) end
         if (a.soon and 1 or 0) ~= (b.soon and 1 or 0) then return not a.soon end
         if a.gain ~= b.gain then return a.gain > b.gain end
         return a.price < b.price
@@ -218,6 +232,8 @@ local function Finish(found)
         local kept = bySlot[item.slot] or {}
         bySlot[item.slot] = kept
         local worse = false
+        -- Your AI's picks are always shown, beside the best few below.
+        if item.pick then list[#list + 1] = item; worse = true end
         for _, other in ipairs(kept) do
             if other.price <= item.price and other.gain >= item.gain then worse = true end
         end
@@ -243,7 +259,9 @@ end
 local function Stamp(me, gear, plan)
     local parts = { tostring(me.name), tostring(me.level), tostring(me.spec) }
     for slot = 1, 18 do parts[#parts + 1] = type(gear) == "table" and tostring(gear[slot] or "") or "" end
-    for _, goal in ipairs(plan.goals) do parts[#parts + 1] = goal.slot .. ":" .. goal.itemLevel .. (goal.met and "+" or "") end
+    for _, goal in ipairs(plan.goals) do
+        parts[#parts + 1] = goal.slot .. ":" .. goal.itemLevel .. (goal.met and "+" or "") .. ":" .. table.concat(goal.picks or {}, ",")
+    end
     return table.concat(parts, "|")
 end
 
@@ -308,6 +326,14 @@ function ns.FindUpgrades(done)
         end
         if job == this then job = nil end
         base.list, base.looked, base.waiting, base.stamp, base.version = Finish(found), #candidates, this.waiting, stamp, version
+        -- For SecondOpinion's report: the best several for each goal (found
+        -- is sorted now), so your AI can choose among them.
+        local choices, per = {}, {}
+        for _, item in ipairs(found) do
+            per[item.slot] = (per[item.slot] or 0) + 1
+            if per[item.slot] <= CHOICES_PER_SLOT or item.pick then choices[#choices + 1] = item end
+        end
+        base.choices, base.when = choices, date and date("%Y-%m-%d %H:%M") or nil
         cache = base
         if ns.ForgetTags then ns.ForgetTags() end
         done(base)
@@ -326,8 +352,13 @@ function ns.UpgradeReason(entry)
     local goal = entry and entry.goal
     if not goal then return nil end
     local lines = {}
-    lines[1] = ("Why this: your plan wants %s item level %d+ (you wear %s); this is %d."):format(
-        goal.word, goal.itemLevel, goal.worn and tostring(goal.worn) or "nothing", entry.itemLevel or 0)
+    if entry.pick then
+        lines[1] = ("Your AI's pick %s for your plan's %s goal (item level %d+, you wear %s); this is %d."):format(
+            entry.pick == 1 and "first" or ("#" .. entry.pick), goal.word, goal.itemLevel, goal.worn and tostring(goal.worn) or "nothing", entry.itemLevel or 0)
+    else
+        lines[1] = ("Why this: your plan wants %s item level %d+ (you wear %s); this is %d."):format(
+            goal.word, goal.itemLevel, goal.worn and tostring(goal.worn) or "nothing", entry.itemLevel or 0)
+    end
     local gains = {}
     for _, stat in ipairs(entry.result and entry.result.stats or {}) do
         if stat.up and #gains < 3 then gains[#gains + 1] = stat.text end
@@ -365,3 +396,35 @@ function ns.UpgradeTag(itemID)
     return tag, words
 end
 function ns.ForgetTags() tagCache, tagWhen = {}, 0 end
+
+-- For SecondOpinion's report (its "Gear for sale" part): the items that
+-- meet each open gear goal of your plan, best for your path first, so the
+-- AI you ask can choose. Nil while AuctionMate is still looking (it starts
+-- looking when asked, so a second ask a few seconds later has them):
+--   { when, looked, goals = { { word, itemLevel, worn, picks,
+--     items = { { id, name, itemLevel, price, change, pick } } } } }
+local function Plain(text) return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+function AuctionMate_GearChoices()
+    if not (cache and cache.choices) then
+        if not job then pcall(ns.FindUpgrades, function() end) end
+        if not (cache and cache.choices) then return nil end
+    end
+    local out = { when = cache.when, looked = cache.looked, goals = {} }
+    local bySlot = {}
+    for _, goal in ipairs(cache.goals or {}) do
+        if not goal.met then
+            local copy = { word = goal.word, itemLevel = goal.itemLevel, worn = goal.worn, picks = goal.picks, items = {} }
+            out.goals[#out.goals + 1] = copy
+            bySlot[Group(goal.slot)] = bySlot[Group(goal.slot)] or copy
+        end
+    end
+    for _, item in ipairs(cache.choices) do
+        local goal = bySlot[item.slot]
+        if goal then
+            local ok, change = pcall(ns.CompareText, item.result)
+            goal.items[#goal.items + 1] = { id = item.id, name = item.name, itemLevel = item.itemLevel,
+                price = item.price, change = ok and Plain(change) or "", pick = item.pick }
+        end
+    end
+    return out
+end
