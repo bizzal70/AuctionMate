@@ -3,8 +3,9 @@ local addonName, ns = ...
 -- Upgrades: the gear steps of your SecondOpinion plan ("Main hand, item
 -- level 22 or better"), for the character you're on, matched against
 -- every item AuctionMate or JunkMate has a price for. An item counts when
--- it fits a goal's slot, reaches its item level, you can wear it now or
--- within a few levels, and it's no worse for your talent path (Specs.lua).
+-- it fits a goal's slot, reaches its item level, you can wear it now,
+-- it's better for your talent path (Specs.lua), and it's never a step
+-- back: no less of your main stat, no lighter armour than you wear there.
 -- The plan is the one SecondOpinion shows now (its plan file or a pasted
 -- plan, from SecondOpinion_ActivePlan, 0.9.4+: SecondOpinion owns it);
 -- a goal you already meet is done.
@@ -15,7 +16,6 @@ local addonName, ns = ...
 --     slot, slotWord, from, soon, gain, result, price, priceFrom } },
 --     looked, waiting, spec, specFrom, level, noPlan }
 
-local LOOK_AHEAD = 3        -- levels: "wear at 24"
 local PER_SLOT = 3          -- the best few for each goal
 local BUDGET_MS = 6
 local MAX_ASK = 120         -- unloaded items asked of the server per look
@@ -132,6 +132,43 @@ end
 
 -- One item: an entry (without its price), "wait" (the game is still
 -- loading it), or nil. `ask`: whether the server may be asked for it.
+-- Never a step back for your path, whatever the score says: no less of
+-- your main stat (Strength for Retribution) than you wear, and no lighter
+-- armour than you wear there (no leather for a paladin in mail).
+local MAIN_WORD = { str = "STRENGTH", agi = "AGILITY", int = "INTELLECT" }
+local NO_ARMOUR_TYPE = { INVTYPE_CLOAK = true, INVTYPE_NECK = true, INVTYPE_FINGER = true, INVTYPE_TRINKET = true,
+    INVTYPE_HOLDABLE = true, INVTYPE_SHIELD = true, INVTYPE_RELIC = true }
+local function Amount(stats, word)
+    local sum = 0
+    for key, value in pairs(stats or {}) do
+        if tostring(key):upper():find(word, 1, true) then sum = sum + (tonumber(value) or 0) end
+    end
+    return sum
+end
+local function ArmourType(classID, subclassID, equipLoc)
+    if classID ~= 4 or NO_ARMOUR_TYPE[equipLoc] then return nil end
+    local sub = tonumber(subclassID)
+    return sub and sub >= 1 and sub <= 4 and sub or nil   -- cloth 1, leather 2, mail 3, plate 4
+end
+function ns.FitsPath(stats, worn, weights, classID, subclassID, equipLoc, wornLink)
+    if type(weights) == "table" then
+        local main, top
+        for kind in pairs(MAIN_WORD) do
+            local weight = tonumber(weights[kind]) or 0
+            if weight > 0 and (not top or weight > top) then main, top = kind, weight end
+        end
+        if main and Amount(stats, MAIN_WORD[main]) < Amount(worn, MAIN_WORD[main]) then return false end
+    end
+    local mine = ArmourType(classID, subclassID, equipLoc)
+    local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if mine and type(wornLink) == "string" and instant then
+        local ok, _, _, _, wornLoc, _, wornClass, wornSub = pcall(instant, wornLink)
+        local theirs = ok and ArmourType(wornClass, wornSub, wornLoc)
+        if theirs and mine < theirs then return false end
+    end
+    return true
+end
+
 local function Look(entry, me, gear, plan, ask)
     local quick = Instant(entry.id, me.classFile)
     if not quick then return nil end
@@ -148,7 +185,7 @@ local function Look(entry, me, gear, plan, ask)
     local need, goal = Wanted(plan, slot)
     if not need or (tonumber(itemLevel) or 0) < need then return nil end
     local from = ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }, me.classFile)
-    if not from or from > me.level + LOOK_AHEAD then return nil end
+    if not from or from > me.level then return nil end   -- only what you can wear now
     link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
     -- A random-stats item ("of the Eagle") seen only by its number has no
     -- stats here: nothing to judge.
@@ -159,6 +196,8 @@ local function Look(entry, me, gear, plan, ask)
     if not result then return "wait" end
     -- Item level alone isn't enough: it has to be no worse for your path.
     if result.verdict == "worse" or (result.gain or 0) <= 0 then return nil end
+    if not ns.FitsPath(stats, ns.WornStats(equipLoc, gear), ns.SpecWeights and ns.SpecWeights(me.spec),
+        classID, subclassID, equipLoc, gear[slot]) then return nil end
     return {
         id = entry.id, link = link, name = name, quality = quality, icon = icon, itemLevel = tonumber(itemLevel),
         slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = from > me.level or nil,

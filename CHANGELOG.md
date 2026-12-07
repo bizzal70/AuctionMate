@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.6.6
+
+- **Upgrades only lists gear you can wear now.**
+- **No more odd picks:** an item that lowers your main stat (Strength for Retribution) or is a lighter armour than you wear there (leather or cloth for a paladin in mail) is left out, like Light Leather Pants, Phoenix Pants or Woodworking Gloves for a Ret paladin.
+- Goal headings are shorter, so "(you wear 19)" is no longer cut off.
+
 ## 1.6.5
 
 - **No doubled tooltip lines.** With SecondOpinion 0.10.0, SecondOpinion writes the "meets your plan" lines on every item tooltip, so AuctionMate's own copy of them is left out.

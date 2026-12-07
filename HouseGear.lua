@@ -37,11 +37,11 @@ do
         end)
         local groupDone = {}
         for _, goal in ipairs(goals) do
-            local worn = goal.worn and ("you wear item level " .. goal.worn) or "nothing worn"
+            local worn = goal.worn and ("you wear " .. goal.worn) or "nothing worn"
             if goal.met then
-                rows[#rows + 1] = { head = ("|cff66ff66Done|r  %s: item level %d or better  |cff999999(%s)|r"):format(goal.word, goal.itemLevel, worn) }
+                rows[#rows + 1] = { head = ("|cff66ff66Done|r  %s: item level %d+  |cff999999(%s)|r"):format(goal.word, goal.itemLevel, worn) }
             else
-                rows[#rows + 1] = { head = ("%s: item level %d or better  |cff999999(%s)|r"):format(goal.word, goal.itemLevel, worn) }
+                rows[#rows + 1] = { head = ("%s: item level %d+  |cff999999(%s)|r"):format(goal.word, goal.itemLevel, worn) }
                 local group = (goal.slot == 12 and 11) or (goal.slot == 14 and 13) or goal.slot
                 local items = not groupDone[group] and bySlot[group] or nil
                 groupDone[group] = true

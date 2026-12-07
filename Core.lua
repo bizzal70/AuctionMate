@@ -631,6 +631,7 @@ end
 
 local VERDICTS = { better = { "Better", 0.4, 1, 0.4 }, same = { "About the same", 1, 0.82, 0.3 }, worse = { "Worse", 1, 0.4, 0.4 } }
 ns.VERDICTS = VERDICTS
+ns.WornStats = Worn
 
 -- The stats as one line: gains green, losses red, small changes grey.
 function ns.CompareText(result)

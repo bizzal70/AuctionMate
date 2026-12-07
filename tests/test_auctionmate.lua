@@ -1312,7 +1312,7 @@ do
     UnitLevel = function() return 28 end
     ns.ForgetUpgrades()
     ns.FindUpgrades(function(result) got = result end)
-    check(Names(got):find("Big Maul soon", 1, true) and not Names(got):find("^Big"), "a few levels off: wear at 30, after what you can wear now: " .. Names(got))
+    check(not Names(got):find("Big Maul", 1, true), "a few levels off: not shown, only what you can wear now: " .. Names(got))
     -- SecondOpinion owns the plan.
     SecondOpinion_ActivePlan = nil
     ns.ForgetUpgrades(); ns.ForgetTags()
@@ -1360,8 +1360,8 @@ do
         end
     end
     local all = table.concat(shownText, " | ")
-    check(ns.H.Current() == "gear" and all:find("Main hand: item level 22 or better", 1, true) and all:find("Ironforge Maul", 1, true)
-        and all:find("at 30", 1, true) and all:find("Done", 1, true) and all:find("Chest", 1, true),
+    check(ns.H.Current() == "gear" and all:find("Main hand: item level 22+", 1, true) and all:find("(you wear 19)", 1, true) and all:find("Ironforge Maul", 1, true)
+        and not all:find("at 30", 1, true) and all:find("Done", 1, true) and all:find("Chest", 1, true),
         "the tab lists the plan's goals, what meets each, and what's done: " .. all:sub(1, 500))
     check(ns.ErrorText():find(": 0 errors", 1, true), "and nothing went wrong: " .. ns.ErrorText())
     Fire("AUCTION_HOUSE_CLOSED")
@@ -1371,4 +1371,12 @@ do
         GetNumTalentTabs, GetTalentTabInfo, C_ClassTalents = unpack(saved, 1, 10)
     TalentMateCharDB = nil
     ns.ForgetSpec(); ns.ForgetUpgrades()
+end
+
+-- 1.6.6: never a step back for your path.
+do
+    local w = { str = 5, agi = 2, int = 1 }
+    check(ns.FitsPath({ ITEM_MOD_STRENGTH_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 5 }, { ITEM_MOD_STRENGTH_SHORT = 3 }, w, 4, 3, "INVTYPE_HAND") == false,
+        "less of your main stat: never an upgrade")
+    check(ns.FitsPath({ ITEM_MOD_STRENGTH_SHORT = 4 }, { ITEM_MOD_STRENGTH_SHORT = 3 }, w, 4, 3, "INVTYPE_HAND") == true, "more Strength: fine")
 end
