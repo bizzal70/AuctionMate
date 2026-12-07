@@ -83,7 +83,10 @@ end
 
 -- The recipe picked right now, in whichever window the game shows.
 function ns.SelectedRecipe()
-    local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+    -- CraftingMate's window, standing in for the game's: its recipe.
+    local mate = type(CraftingMate_Recipe) == "function" and select(2, pcall(CraftingMate_Recipe))
+    if Number(mate) then current = mate end
+    local form = not Number(mate) and ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
     if form and form.GetRecipeInfo then
         local ok, info = pcall(form.GetRecipeInfo, form)
         if ok and type(info) == "table" and Number(info.recipeID) then current = info.recipeID end
@@ -605,6 +608,11 @@ end
 
 -- The profession window the game is showing.
 local function ProfessionWindow()
+    -- CraftingMate's window stands in for the game's (which waits unseen).
+    if type(CraftingMate_Window) == "function" then
+        local ok, mate = pcall(CraftingMate_Window)
+        if ok and mate then return mate end
+    end
     for _, name in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
         local frame = _G[name]
         if frame and frame.IsShown and frame:IsShown() then return frame end
@@ -822,9 +830,10 @@ end
 -- (and every 5 seconds regardless, for your other characters' stock).
 local bagsChanged = 0
 local function InputsKey()
-    local id
+    local id = type(CraftingMate_Recipe) == "function" and select(2, pcall(CraftingMate_Recipe)) or nil
+    id = Number(id)
     local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
-    if form and form.GetRecipeInfo then
+    if not id and form and form.GetRecipeInfo then
         local ok, info = pcall(form.GetRecipeInfo, form)
         if ok and type(info) == "table" then id = Number(info.recipeID) end
     end

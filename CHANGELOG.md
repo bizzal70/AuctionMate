@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.5.1
+
+- **With CraftingMate, the cost and profit panel sits beside its window** and follows the recipe you pick there.
+
 ## 1.5.0
 
 - **With BagMate, the recipe list is in the bank window** (its Recipes tab), where the controller reaches it: choose a recipe, then Take for one craft. The separate list beside the bank stays away then; without BagMate, or with the game's own bank window, it shows as before.
