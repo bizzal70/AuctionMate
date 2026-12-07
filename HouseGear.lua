@@ -15,7 +15,7 @@ do
     local lastWaiting, retries = nil, 0
 
     local WHY = {
-        ["no SecondOpinion"] = "Upgrades follow your SecondOpinion plan's gear steps. Install SecondOpinion (free, same author; 0.9.4 or later), ask your AI for a plan with gear goals, and they show here.",
+        ["no SecondOpinion"] = "Let an AI pick your gear. SecondOpinion (free, by the same author) watches how you play and writes a report you give to any AI (ChatGPT, Claude, Gemini). The AI sends back a plan, and the gear it wants shows here: the items for sale that suit your talents, with the AI's own picks first. Get SecondOpinion (0.11.0 or later) on CurseForge.",
         ["no plan"] = "No SecondOpinion plan for this character yet. In SecondOpinion, press Ask my AI and ask for a plan with gear goals (a slot and an item level); they show here.",
         ["no gear goals"] = "Your SecondOpinion plan has no gear steps. Ask your AI for gear goals (a slot and an item level, like Main hand, item level 22) and they show here.",
         ["all met"] = "You meet every gear goal in your SecondOpinion plan. Ask your AI for the next ones.",

@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.7.3
+
+- Without SecondOpinion, the Upgrades tab says plainly what it adds: an AI that picks your gear from what's for sale, free from the same author (SecondOpinion 0.11.0 or later on CurseForge).
+
 ## 1.7.2
 
 - **Items for an empty slot show their stats** ("+3 Strength, +2 Stamina (empty slot)") instead of only "fills an empty slot", on the Upgrades tab, in tooltips and in SecondOpinion's report, so rings and necklaces can be compared and your AI can choose between them.
