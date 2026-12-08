@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.7.5
+
+- **No cost and profit panel left floating on its own.** With CraftingMate, if its window closed while the game's profession window stayed open (unseen), the panel showed by itself beside nothing. It now hides.
+
 ## 1.7.4
 
 - **Look again works every time.** Since 1.7.1 a look in the background (or SecondOpinion asking for the gear list) could stop the one Look again started, so the button seemed to do nothing. Looks asked for at the same time now share one run, and everyone who asked gets the answer.

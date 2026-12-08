@@ -613,6 +613,12 @@ local function ProfessionWindow()
         local ok, mate = pcall(CraftingMate_Window)
         if ok and mate then return mate end
     end
+    -- The game's window is up but CraftingMate keeps it unseen: nothing to
+    -- sit beside (the panel would float there on its own).
+    if type(CraftingMate_GameHidden) == "function" then
+        local ok, hidden = pcall(CraftingMate_GameHidden)
+        if ok and hidden then return nil end
+    end
     for _, name in ipairs({ "ProfessionsFrame", "TradeSkillFrame" }) do
         local frame = _G[name]
         if frame and frame.IsShown and frame:IsShown() then return frame end

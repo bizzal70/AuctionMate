@@ -394,6 +394,17 @@ do
     C_Item.GetItemMaxStackCountByID = nil
     ns.RefreshCraft()
 end
+-- CraftingMate closed but the game's window is still up, kept unseen: the
+-- panel mustn't float beside it on its own.
+do
+    ns.RefreshCraft()
+    local before = panel:IsShown()
+    CraftingMate_GameHidden = function() return true end
+    ns.RefreshCraft()
+    check(before and not panel:IsShown(), "beside a profession window CraftingMate keeps unseen, no panel")
+    CraftingMate_GameHidden = nil
+    ns.RefreshCraft()
+end
 -- The panel sits clear of what sticks out of the profession window (its tabs).
 do
     local win = CreateFrame("Frame")
