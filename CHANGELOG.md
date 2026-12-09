@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.8.0
+
+- **Auction prices on item tooltips:** "Auction (usual over 5 days) 12s 40c each", and what the stack is worth. With JunkMate or Auctionator installed they show the price instead, so you never see two. `/auctionmate tooltip`, or the options, turns it off.
+- **Selling keeps your place (controller):** after you sell all of an item, the cursor goes to the next item in the list instead of back to the top. Selling part of a stack keeps it on that item.
+
 ## 1.7.5
 
 - **No cost and profit panel left floating on its own.** With CraftingMate, if its window closed while the game's profession window stayed open (unseen), the panel showed by itself beside nothing. It now hides.

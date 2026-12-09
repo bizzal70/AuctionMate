@@ -151,8 +151,16 @@ local function Query()
     unsent = H.sentCount == before and early < 6 and GetTime() + 0.5 or nil
 end
 
+-- Where the item being sold was in the list, kept so selling it all
+-- doesn't send the controller's cursor back to the top (Nedd__ on
+-- CurseForge, 2026-12-08): it goes to the item now in that place.
+local lastAt
+
 function H.PickSell(chosen)
     entry, typed, lowest, lowestOwn, pending = chosen, false, nil, nil, nil
+    if chosen and bags then
+        for index, candidate in ipairs(bags.items or {}) do if candidate == chosen then lastAt = index end end
+    end
     H.Disarm()
     price = nil
     waiting, asked, unsent, early = nil, 0, nil, 0
@@ -275,6 +283,24 @@ function H.PressPost()
     H.RefreshSell()
 end
 
+-- The bag row the controller's cursor should be on: the item at that place
+-- in the list, or the nearest one below it (a heading is passed over).
+local function RowAt(index)
+    if not (bags and index) then return nil end
+    local count = #(bags.items or {})
+    if count == 0 then return nil end
+    index = math.min(index, count)
+    for i = index, count do
+        local item = bags.items[i]
+        if item and not item.head then return bags.rows[i] end
+    end
+    for i = index - 1, 1, -1 do
+        local item = bags.items[i]
+        if item and not item.head then return bags.rows[i] end
+    end
+end
+H.SellRowAt = RowAt
+
 function H.RefreshBags()
     if not bags then return end
     dirty = false
@@ -285,17 +311,19 @@ function H.RefreshBags()
     bags:SetItems(list, "Nothing in your bags can be put up for auction.", true)
     if key and at then
         entry = list[at]
+        lastAt = at
         if quantity > Most() then SetQuantity(Most()) end
         bags:Refresh()
     elseif key then
         entry = nil
         competition:SetItems({}, "")
         H.RefreshSell()
-        H.PadRefresh(bags.rows[1])
+        H.PadRefresh(RowAt(lastAt) or bags.rows[1])
         return
     end
     H.RefreshSell()
-    H.PadRefresh()
+    -- Still in your bags (part of a stack sold): the cursor stays on it.
+    H.PadRefresh(at and RowAt(at) or nil)
 end
 
 -- The game says it's up: say so, and on to the next thing.

@@ -115,9 +115,13 @@ Row(panel, -320, function() return "On gear tooltips, say which of your characte
     function() return ns.db.usableBy ~= false end,
     function() ns.db.usableBy = ns.db.usableBy == false end)
 
+Row(panel, -350, function() return "On item tooltips, show the auction price (JunkMate or Auctionator does it when installed)" end,
+    function() return ns.db.priceTooltip ~= false end,
+    function() ns.db.priceTooltip = ns.db.priceTooltip == false end)
+
 local openLists = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate,SecureActionButtonTemplate")
 openLists:SetSize(200, 24)
-openLists:SetPoint("TOPLEFT", 16, -356)
+openLists:SetPoint("TOPLEFT", 16, -386)
 openLists:SetText("Open shopping lists")
 CloseSettingsThen(openLists, function()
     ns.ShowShopping(true)

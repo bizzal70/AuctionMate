@@ -36,6 +36,7 @@ Esc > Options > AddOns > AuctionMate, or type:
 | `/auctionmate` | Open the settings |
 | `/auctionmate on`, `/auctionmate off` | All of AuctionMate on or off: pricing, shopping lists, your auctions, crafting costs |
 | `/auctionmate undercut` | 1 copper under, 5% under, or the same as the lowest listing |
+| `/auctionmate tooltip` | The auction price on item tooltips on or off (shown when JunkMate or Auctionator isn't installed, since they show one) |
 | `/auctionmate warn` | The warning about low prices on or off |
 | `/auctionmate check` | Your auctions, and which are undercut (at the auction house) |
 | `/auctionmate window` | AuctionMate's own auction house window, or the game's |

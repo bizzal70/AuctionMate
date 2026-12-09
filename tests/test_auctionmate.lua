@@ -145,7 +145,7 @@ Auctionator = nil
 
 -- Settings rows and commands.
 local rows = ns.OptionRows()
-check(#rows == 8, "the settings have eight rows")
+check(#rows == 9, "the settings have nine rows")
 rows[8].__scripts.OnClick(rows[8])
 check(ns.db.usableBy == false, "the last row turns the Usable by tooltip line off")
 rows[8].__scripts.OnClick(rows[8])
@@ -1429,4 +1429,32 @@ do
     check(ns.FitsPath({ ITEM_MOD_STRENGTH_SHORT = 1, ITEM_MOD_INTELLECT_SHORT = 5 }, { ITEM_MOD_STRENGTH_SHORT = 3 }, w, 4, 3, "INVTYPE_HAND") == false,
         "less of your main stat: never an upgrade")
     check(ns.FitsPath({ ITEM_MOD_STRENGTH_SHORT = 4 }, { ITEM_MOD_STRENGTH_SHORT = 3 }, w, 4, 3, "INVTYPE_HAND") == true, "more Strength: fine")
+end
+
+-- 1.8.0: the auction price on item tooltips, never twice.
+do
+    local saved, savedAuctionator = JunkMateDB, Auctionator
+    JunkMateDB, Auctionator = nil, nil
+    local realIsLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
+    if C_AddOns then C_AddOns.IsAddOnLoaded = function(name) return false end end
+    ns.NotePrice(2592, 1234)
+    local lines = {}
+    local tip = { AddDoubleLine = function(_, left, right) lines[#lines + 1] = left .. " | " .. right end, Show = function() end,
+        GetOwner = function() return { count = 5 } end }
+    ns.AddPriceLine(tip, { id = 2592 })
+    check(#lines == 1 and lines[1]:find("^Auction %(") and lines[1]:find(" each, ", 1, true) and lines[1]:find(" for 5", 1, true),
+        "an item with a price gets an Auction line, with the stack's worth: " .. tostring(lines[1]))
+    lines = {}
+    ns.AddPriceLine(tip, { id = 999999 })
+    check(#lines == 0, "no price, no line")
+    if C_AddOns then C_AddOns.IsAddOnLoaded = function(name) return name == "JunkMate" end end
+    ns.AddPriceLine(tip, { id = 2592 })
+    check(#lines == 0, "with JunkMate installed it shows the price, not AuctionMate")
+    if C_AddOns then C_AddOns.IsAddOnLoaded = function(name) return false end end
+    SlashCmdList.AUCTIONMATE("tooltip")
+    ns.AddPriceLine(tip, { id = 2592 })
+    check(#lines == 0 and ns.db.priceTooltip == false, "/auctionmate tooltip turns it off")
+    SlashCmdList.AUCTIONMATE("tooltip")
+    if C_AddOns then C_AddOns.IsAddOnLoaded = realIsLoaded end
+    JunkMateDB, Auctionator = saved, savedAuctionator
 end

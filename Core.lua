@@ -16,6 +16,9 @@ local DEFAULTS = {
     enabled = true,
     -- "Usable by" lines on gear tooltips: which of your characters can use it.
     usableBy = true,
+    -- An "Auction" price line on item tooltips, when neither JunkMate nor
+    -- Auctionator is there to show one (Nedd__ on CurseForge, 2026-12-08).
+    priceTooltip = true,
     -- How far under the lowest listing to price: "copper" (1c under),
     -- "percent" (5% under) or "match" (the same price).
     undercut = "copper",
@@ -214,6 +217,32 @@ function ns.UsualPrice(itemID)
     if type(flat) == "number" and flat > 0 and not junkPrice then return flat, "AuctionMate" end
     if junkPrice then return junkPrice, "JunkMate" end
     if type(flat) == "number" and flat > 0 then return flat, "AuctionMate" end
+end
+
+-- The auction price on an item's tooltip: "Auction (usual over 5 days)
+-- 12s 40c each", and the stack's worth when there's more than one. Only
+-- when neither JunkMate nor Auctionator puts one there already, so there
+-- is never a second. Nothing for items with no price (soulbound ones
+-- never get one).
+function ns.AddPriceLine(tooltip, data)
+    if not (ns.db and ns.db.priceTooltip ~= false) then return end
+    if ns.JunkMateLoaded and ns.JunkMateLoaded() then return end
+    if ns.AuctionatorLoaded() then return end
+    local itemID = data and data.id
+    if not Usable(itemID) or type(itemID) ~= "number" then return end
+    local each, source, days = ns.UsualPrice(itemID)
+    if not each then return end
+    local word = ns.PriceWord(source, days)
+    local right = ns.MoneyText(each) .. " each"
+    local count = 1
+    if tooltip.GetOwner then
+        local ok, owner = pcall(tooltip.GetOwner, tooltip)
+        local shown = ok and owner and owner.count
+        if type(shown) == "number" and shown > 1 then count = shown end
+    end
+    if count > 1 then right = right .. ", " .. ns.MoneyText(each * count) .. " for " .. count end
+    tooltip:AddDoubleLine("Auction (" .. word .. ")", right, 1, 0.82, 0.4, 1, 1, 1)
+    tooltip:Show()
 end
 
 -- The words for a price from ns.UsualPrice: "usual" only when several days
@@ -882,6 +911,7 @@ events:SetScript("OnEvent", function(_, event, name)
         if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
                 and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
             TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+                ns.Try("PriceLine", ns.AddPriceLine, tooltip, data)
                 ns.Try("UsableBy", AddUsableBy, tooltip, data)
             end)
         end
@@ -908,6 +938,10 @@ SlashCmdList.AUCTIONMATE = function(message)
     elseif command == "undercut" then
         ns.NextUndercut()
         ns.Print("Suggests " .. ns.UndercutText() .. " listing.")
+    elseif command == "tooltip" or command == "prices" then
+        ns.db.priceTooltip = ns.db.priceTooltip == false
+        ns.Print(ns.db.priceTooltip and "Item tooltips show the auction price (when JunkMate or Auctionator doesn't already)."
+            or "No auction price on item tooltips.")
     elseif command == "warn" then
         ns.db.warn = not ns.db.warn
         ns.Print(ns.db.warn and "Warns when a price is far below the usual." or "No more warnings about low prices.")
@@ -957,6 +991,7 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print("/auctionmate - settings")
         ns.Print("/auctionmate on, off - all of AuctionMate: pricing, shopping lists, your auctions, crafting costs")
         ns.Print("/auctionmate undercut - 1 copper under, 5% under, or the same as the lowest listing")
+        ns.Print("/auctionmate tooltip - the auction price on item tooltips, on or off")
         ns.Print("/auctionmate warn - the warning about prices far below the usual, on or off")
         ns.Print("/auctionmate craft - cost and profit beside the profession window, on or off")
         ns.Print("/auctionmate check - your auctions, and which are undercut (at the auction house)")
