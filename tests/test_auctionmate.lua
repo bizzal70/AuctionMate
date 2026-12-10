@@ -1572,3 +1572,40 @@ do
     if C_AddOns then C_AddOns.IsAddOnLoaded = realIsLoaded end
     JunkMateDB, Auctionator = saved, savedAuctionator
 end
+
+-- 1.10.0: the "Usable by" lines are kept per item, not worked out again on
+-- every tooltip show; a level, gear or talent change starts them afresh.
+do
+    local savedLines, savedInfo = ns.UsableByLines, C_Item.GetItemInfo
+    local made = 0
+    ns.UsableByLines = function(id) made = made + 1; return { { "Usable by: Tankie " .. made, 1, 1, 1 } } end
+    C_Item.GetItemInfo = function(id) if id == 7001 then return "Sword", "link" end end
+    ns.ForgetBetter()
+    local lines = {}
+    local tip = { AddLine = function(_, text) lines[#lines + 1] = text end }
+    local function Show(id) lines = {}; ns.AddUsableBy(tip, { id = id }); return table.concat(lines, " / ") end
+    for _ = 1, 5 do Show(7001) end
+    check(made == 1 and Show(7001) == "Usable by: Tankie 1", "five tooltip shows work the lines out once: " .. made)
+    ns.ForgetBetter()
+    check(Show(7001) == "Usable by: Tankie 2", "new gear or talents: worked out afresh")
+    local savedGUID, savedLevel, savedClass, savedName, savedChars = UnitGUID, UnitLevel, UnitClass, UnitName, ns.db.chars
+    UnitGUID = function() return "Player-11-0001" end
+    UnitLevel = function() return 11 end
+    UnitClass = function() return "Warlock", "WARLOCK" end
+    UnitName = function() return "Shannizz" end
+    ns.RecordCharacter()
+    UnitGUID, UnitLevel, UnitClass, UnitName, ns.db.chars = savedGUID, savedLevel, savedClass, savedName, savedChars
+    check(Show(7001) == "Usable by: Tankie 3", "a new level (the character recorded again): afresh too")
+    NOW = NOW + 31
+    check(Show(7001) == "Usable by: Tankie 4", "and kept no longer than 30 seconds")
+    ns.UsableByLines = function() made = made + 1; return nil end
+    made = 0
+    Show(7002); Show(7002)
+    check(made == 2, "an item the game hasn't loaded yet isn't kept, so the next look can fill it in")
+    made = 0
+    C_Item.GetItemInfo = function(id) return "Linen Cloth", "link" end
+    Show(7004); Show(7004)
+    check(made == 1, "a loaded item with nothing to say is kept as nothing")
+    ns.UsableByLines, C_Item.GetItemInfo = savedLines, savedInfo
+    ns.ForgetBetter()
+end

@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.10.0
+
+- **Lighter gear tooltips:** the "Usable by" lines are worked out once per item and kept, instead of comparing the item with every character's gear each time a tooltip shows. They start afresh when your gear, talents or level change, and after 30 seconds at most. The auction list's "better for" marks now also catch up at once after a level-up.
+
 ## 1.9.0
 
 - **Your own sales no longer pull the usual price down.** Each thing you put up was noted as that day's lowest price, so with "5% under" the usual price crept down a little every day you sold. Only other people's listings count now.

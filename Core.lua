@@ -828,6 +828,9 @@ function ns.RecordCharacter()
         table.sort(keys, function(a, b) return a.seen > b.seen end)
         for i = 31, #keys do ns.db.chars[keys[i].key] = nil end
     end
+    -- A new level, gear or talents: what the tooltips and the auction list
+    -- kept about who can use what is out of date.
+    if ns.ForgetBetter then ns.ForgetBetter() end
 end
 
 -- Your characters on this realm and faction (the ones a bank alt can mail):
@@ -950,7 +953,31 @@ function ns.BetterFor(itemID, link)
     betterCache[link] = #names > 0 and names or false
     return #names > 0 and names or nil
 end
-function ns.ForgetBetter() betterCache, betterWhen = {}, 0 end
+-- The tooltip's "Usable by" lines, kept per item the way BetterFor is
+-- (1.10.0; before, every tooltip show compared the item with each of your
+-- characters' gear again). Dropped after 30 seconds, and at once when gear,
+-- talents or a level change (ForgetBetter, RecordCharacter). An item the
+-- game hasn't loaded yet isn't kept, so the next look can fill it in.
+local usableCache, usableWhen = {}, 0
+local function Loaded(itemID)
+    if not (itemID and C_Item and C_Item.GetItemInfo) then return false end
+    local ok, name = pcall(C_Item.GetItemInfo, itemID)
+    return ok and name ~= nil
+end
+function ns.UsableByLinesKept(itemID, link)
+    local now = GetTime and GetTime() or 0
+    if now - usableWhen > 30 then usableCache, usableWhen = {}, now end
+    local key = type(link) == "string" and link or (itemID and ("item:" .. itemID))
+    if not key then return nil end
+    local kept = usableCache[key]
+    if kept ~= nil then return kept or nil end
+    local lines = ns.UsableByLines(itemID, link)
+    if lines then usableCache[key] = lines
+    elseif Loaded(itemID) then usableCache[key] = false end
+    return lines
+end
+
+function ns.ForgetBetter() betterCache, betterWhen = {}, 0; usableCache, usableWhen = {}, 0 end
 
 local function AddUsableBy(tooltip, data)
     -- Off (/auctionmate off) means off. Auctionator alone doesn't hide these:
@@ -971,7 +998,7 @@ local function AddUsableBy(tooltip, data)
             for line in tostring(words):gmatch("[^\n]+") do tooltip:AddLine(line, 0.4, 0.8, 1, true) end
         end
     end
-    local lines = ns.UsableByLines(itemID, link)
+    local lines = ns.UsableByLinesKept(itemID, link)
     if not lines or not tooltip.AddLine then return end
     for _, line in ipairs(lines) do
         local right = line.right
