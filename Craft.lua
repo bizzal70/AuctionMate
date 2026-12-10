@@ -809,7 +809,7 @@ function ns.ShowSupply(recipe, y)
     local shown = 0
     panel.who:ClearAllPoints()
     panel.who:SetPoint("TOPLEFT", 10, y)
-    panel.who:SetTextColor(0.85, 0.65, 0.40)
+    panel.who:SetTextColor(0.85, 0.63, 0.40)
     panel.who:Show()
     y = y - 16
     for i = 1, #supply.chars do

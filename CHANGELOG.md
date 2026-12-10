@@ -1,5 +1,13 @@
 # AuctionMate
 
+## 1.10.1
+
+- Chat lines now start with the suite's gold-brown name colour, the same as the rest of Bizzal's Forever addons.
+- The Options window's ticks and outlines use the suite's gold-brown, like the other addons' Options.
+- Under the hood: a chat line given a number or nothing no longer causes a Lua error.
+- Under the hood: README's "More from this author" list refreshed (handhelds like the Legion Go, current descriptions).
+- Under the hood: when something inside the addon goes wrong, the error log keeps every answer the code was giving back (a function returning a gap, like 1, nil, 3, lost the 3).
+
 ## 1.10.0
 
 - **Lighter gear tooltips:** the "Usable by" lines are worked out once per item and kept, instead of comparing the item with every character's gear each time a tooltip shows. They start afresh when your gear, talents or level change, and after 30 seconds at most. The auction list's "better for" marks now also catch up at once after a level-up.

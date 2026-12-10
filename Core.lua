@@ -40,7 +40,7 @@ local KEEP_DAYS = 14
 ns.ISSUES = "github.com/bizzal70/AuctionMate/issues"
 
 function ns.Print(message)
-    print("|cffffcc66AuctionMate|r: " .. message)
+    print("|cffd9a066AuctionMate|r: " .. tostring(message))
 end
 
 local function Usable(value)

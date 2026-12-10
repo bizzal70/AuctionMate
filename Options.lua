@@ -27,7 +27,7 @@ end
 -- drawn from plain colours. Everything here can also be set with
 -- /auctionmate.
 
-local ACCENT_R, ACCENT_G, ACCENT_B = 1, 0.8, 0.4
+local ACCENT_R, ACCENT_G, ACCENT_B = 0.85, 0.63, 0.40
 local rows = {}
 local category
 
