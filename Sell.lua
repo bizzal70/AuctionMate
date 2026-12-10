@@ -106,8 +106,8 @@ function ns.SellNote(itemID, price)
     else
         parts[#parts + 1] = "None listed right now"
     end
-    local usual, source, days = ns.UsualPrice(itemID)
-    if usual then parts[#parts + 1] = ns.PriceWord(source, days) .. " " .. ns.MoneyText(usual) end
+    local usual, source, days, seen = ns.UsualPrice(itemID)
+    if usual then parts[#parts + 1] = ns.PriceWord(source, days, false, seen) .. " " .. ns.MoneyText(usual) end
     local text = table.concat(parts, ", ") .. "."
     if ns.db.warn and type(price) == "number" and price > 0 then
         local vendor

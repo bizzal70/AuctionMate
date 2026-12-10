@@ -1117,8 +1117,14 @@ do
     local posts = #calls
     H.PressPost()
     check(#calls == posts, "pressing again before the game answers posts nothing more")
+    local before = {}
+    for i, day in ipairs((ns.db.history[ns.RealmKey()] or {})[2589] or {}) do before[i] = day[1] .. ":" .. day[2] end
     Fire("AUCTION_HOUSE_AUCTION_CREATED", 7)
     check(Said("Up for sale: Linen Cloth x25"), "and it says so when it's up")
+    local after = {}
+    for i, day in ipairs((ns.db.history[ns.RealmKey()] or {})[2589] or {}) do after[i] = day[1] .. ":" .. day[2] end
+    check(table.concat(before, ",") == table.concat(after, ","),
+        "your own post isn't noted as a market price (1.9.0): " .. table.concat(before, ",") .. " -> " .. table.concat(after, ","))
     ns.db.warn = true
     check(ns.PriceWorry(2589, 1) ~= nil, "a price under the vendor's is worrying")
     Note("PostCommodity", true)
@@ -1455,6 +1461,114 @@ do
     ns.AddPriceLine(tip, { id = 2592 })
     check(#lines == 0 and ns.db.priceTooltip == false, "/auctionmate tooltip turns it off")
     SlashCmdList.AUCTIONMATE("tooltip")
+    if C_AddOns then C_AddOns.IsAddOnLoaded = realIsLoaded end
+    JunkMateDB, Auctionator = saved, savedAuctionator
+end
+
+-- 1.9.0: full-read prices carry their date, say how old they are, and go
+-- after 30 days.
+do
+    local saved, savedAuctionator = JunkMateDB, Auctionator
+    JunkMateDB, Auctionator = nil, nil
+    local realIsLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
+    if C_AddOns then C_AddOns.IsAddOnLoaded = function() return false end end
+    local key = ns.RealmKey()
+    local savedLatest, savedAt, savedOld, savedUnknown = ns.db.latest, ns.db.latestAt, ns.db.latestOld, ns.db.latestUnknown
+    local savedClock = clock
+    ns.db.latest, ns.db.latestAt, ns.db.latestOld, ns.db.latestUnknown = { [key] = { [880001] = 500, [880002] = 70 } }, nil, nil, nil
+
+    -- Undated prices from before 1.9.0: still used, with no age claimed,
+    -- and given 30 days from when AuctionMate first finds them.
+    local each, source, days, seen = ns.UsualPrice(880001)
+    check(each == 500 and source == "AuctionMate" and seen == nil and ns.PriceWord(source, days, false, seen) == "last seen",
+        "an undated price is still used, with no age claimed")
+    ns.PruneHistory()
+    check(ns.db.latestUnknown[key] == clock and ns.db.latest[key][880001] == 500, "pruning dates undated prices from now")
+
+    -- A full read: dated, and what it no longer finds is kept under the day
+    -- it was last seen (undated prices not seen again are let go).
+    check(ns.StoreFullRead({ [880001] = 480.4 }) == 1, "a full read is stored")
+    check(ns.db.latest[key][880001] == 480 and ns.db.latest[key][880002] == nil and ns.db.latestAt[key] == clock
+        and ns.db.latestUnknown[key] == nil, "it replaces the last read and is dated")
+    each, source, days, seen = ns.UsualPrice(880001)
+    check(each == 480 and seen == clock and ns.PriceWord(source, days, false, seen) == "last seen", "a read from today: just last seen")
+    clock = clock + 86400
+    check(ns.StoreFullRead({ [880003] = 10 }) == 1, "a read a day later")
+    each, source, days, seen = ns.UsualPrice(880001)
+    check(each == 480 and ns.PriceWord(source, days, false, seen) == "last seen yesterday",
+        "an item not listed any more keeps its price, last seen yesterday: " .. ns.PriceWord(source, days, false, seen))
+    clock = clock + 11 * 86400
+    each, source, days, seen = ns.UsualPrice(880003)
+    check(each == 10 and ns.PriceWord(source, days, true, seen) == "Last seen 11 days ago",
+        "an old read says how old: " .. ns.PriceWord(source, days, true, seen))
+
+    -- The tooltip line says it too.
+    local lines = {}
+    local tip = { AddDoubleLine = function(_, left, right) lines[#lines + 1] = left .. " | " .. right end, Show = function() end }
+    ns.AddPriceLine(tip, { id = 880003 })
+    check(lines[1] and lines[1]:find("Auction (last seen 11 days ago)", 1, true), "the tooltip says how old: " .. tostring(lines[1]))
+
+    -- Past 30 days: not used, and pruned away.
+    clock = clock + 20 * 86400
+    check(ns.UsualPrice(880003) == nil and ns.UsualPrice(880001) == nil, "prices more than 30 days old aren't used")
+    ns.PruneHistory()
+    check(ns.db.latest[key] == nil and ns.db.latestOld[key] == nil, "and are pruned away")
+
+    -- Undated prices go 30 days after they were first found undated.
+    ns.db.latest[key] = { [880004] = 9 }
+    ns.db.latestAt[key] = nil
+    ns.PruneHistory()
+    check(ns.UsualPrice(880004) == 9, "a newly found undated price is used")
+    clock = clock + 31 * 86400
+    check(ns.UsualPrice(880004) == nil, "but not 30 days on")
+    ns.PruneHistory()
+    check(ns.db.latest[key] == nil and ns.db.latestUnknown[key] == nil, "and then it's pruned")
+
+    -- Searched prices on one day say their age too; several days stay "usual".
+    ns.NotePrice(880005, 300)
+    clock = clock + 3 * 86400
+    each, source, days, seen = ns.UsualPrice(880005)
+    check(each == 300 and ns.PriceWord(source, days, false, seen) == "last seen 3 days ago", "one searched day says its age")
+    check(ns.PriceWord("AuctionMate", 4, false, clock - 9 * 86400) == "usual (over 4 days)", "a usual price has no age")
+
+    clock = savedClock
+    ns.db.latest, ns.db.latestAt, ns.db.latestOld, ns.db.latestUnknown = savedLatest, savedAt, savedOld, savedUnknown
+    if C_AddOns then C_AddOns.IsAddOnLoaded = realIsLoaded end
+    JunkMateDB, Auctionator = saved, savedAuctionator
+end
+
+-- 1.9.0: /auctionmate off silences the tooltip lines; Auctionator alone
+-- keeps "Usable by".
+do
+    local saved, savedAuctionator, savedLines = JunkMateDB, Auctionator, ns.UsableByLines
+    JunkMateDB, Auctionator = nil, nil
+    local realIsLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
+    if C_AddOns then C_AddOns.IsAddOnLoaded = function() return false end end
+    ns.NotePrice(2592, 1234)
+    ns.UsableByLines = function() return { { "Usable by: Tankie", 1, 1, 1 } } end
+    local lines = {}
+    local tip = { AddDoubleLine = function(_, left, right) lines[#lines + 1] = left .. " | " .. right end,
+        AddLine = function(_, text) lines[#lines + 1] = text end, Show = function() end }
+    local function Both() lines = {}; ns.AddPriceLine(tip, { id = 2592 }); ns.AddUsableBy(tip, { id = 2592 }); return table.concat(lines, " / ") end
+    check(Both():find("^Auction") and Both():find("Usable by: Tankie", 1, true), "on: both tooltip lines")
+    SlashCmdList.AUCTIONMATE("off")
+    check(Both() == "" and PRINTED[#PRINTED]:find("tooltip lines", 1, true), "off: no tooltip lines at all")
+    SlashCmdList.AUCTIONMATE("on")
+    Auctionator = {}
+    check(Both() == "Usable by: Tankie", "with Auctionator: its price, but still Usable by")
+    Auctionator = nil
+    PRINTED = PRINTED or {}
+    local from = #PRINTED + 1
+    SlashCmdList.AUCTIONMATE("help")
+    local help, errorsLines = {}, 0
+    for i = from, #PRINTED do
+        help[#help + 1] = PRINTED[i]
+        if PRINTED[i]:find("/auctionmate errors", 1, true) then errorsLines = errorsLines + 1 end
+    end
+    help = table.concat(help, "\n")
+    check(errorsLines == 1, "the help lists /auctionmate errors once: " .. errorsLines)
+    check(help:find("SecondOpinion plan", 1, true) and not help:find("beats what you wear", 1, true), "Upgrades is the plan's gear goals")
+    ns.UsableByLines = savedLines
     if C_AddOns then C_AddOns.IsAddOnLoaded = realIsLoaded end
     JunkMateDB, Auctionator = saved, savedAuctionator
 end

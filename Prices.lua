@@ -7,8 +7,9 @@ local addonName, ns = ...
 --    allows one every 15 minutes), but only when JunkMate isn't installed:
 --    JunkMate does that read already, and AuctionMate uses its prices, so
 --    the two never share the game's limit.
--- Everything goes into the same 14-day history as the sell window's
--- look-ups (Core.lua, ns.NotePrice).
+-- Searches go into the same 14-day history as the sell window's look-ups
+-- (Core.lua, ns.NotePrice); a full read is kept as one dated price per
+-- item (Core.lua, ns.StoreFullRead), used for 30 days.
 
 local SCAN_WAIT = 15 * 60
 local BUDGET_MS = 6        -- reading listings stops for the frame after this long
@@ -83,14 +84,10 @@ local function ReadReplicate()
         else
             scanning, reading = false, false
             ns.scan.reading, ns.scan.finished = false, time()
-            -- One latest price per item: the saved data stays small.
-            local latest, count = ns.LatestStore(), 0
-            for itemID, each in pairs(low) do
-                latest[itemID] = math.floor(each + 0.5)
-                count = count + 1
-            end
+            -- One latest price per item, and when the read was: the saved
+            -- data stays small, and old prices can say how old they are.
+            local count = ns.StoreFullRead(low)
             ns.scan.items = count
-            ns.priceVersion = (ns.priceVersion or 0) + 1
             if not quietRead then ns.Print(("Auction prices read: %d items."):format(count)) end
             quietRead = false
         end

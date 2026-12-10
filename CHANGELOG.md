@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.9.0
+
+- **Your own sales no longer pull the usual price down.** Each thing you put up was noted as that day's lowest price, so with "5% under" the usual price crept down a little every day you sold. Only other people's listings count now.
+- **Old prices say how old they are.** A price from a full read of the auction house weeks ago used to look current. Now it says "last seen 12 days ago" (on tooltips, in Sell, Buy, shopping lists and Upgrades), and prices older than 30 days aren't used at all. Prices saved before this version have no date: they're used as before, and let go after 30 days or at the next full read.
+- **Off means off.** `/auctionmate off` (or the options) now also hides AuctionMate's lines on item tooltips: the auction price and "Usable by". With Auctionator installed, "Usable by" still shows.
+- `/auctionmate` help: Upgrades is the gear your SecondOpinion plan wants, and `/auctionmate errors` is listed.
+
 ## 1.8.0
 
 - **Auction prices on item tooltips:** "Auction (usual over 5 days) 12s 40c each", and what the stack is worth. With JunkMate or Auctionator installed they show the price instead, so you never see two. `/auctionmate tooltip`, or the options, turns it off.

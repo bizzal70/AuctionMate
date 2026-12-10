@@ -13,7 +13,7 @@ local addonName, ns = ...
 -- ns.FindUpgrades(done) looks through the items a little each frame and
 -- calls done(result) once:
 --   { plan, goals, list = { { id, link, name, quality, icon, itemLevel,
---     slot, slotWord, from, soon, gain, result, price, priceFrom } },
+--     slot, slotWord, from, soon, gain, result, price, priceFrom, priceSeen } },
 --     looked, waiting, spec, specFrom, level, noPlan }
 
 local PER_SLOT = 3          -- the best few for each goal
@@ -324,11 +324,11 @@ function ns.FindUpgrades(done)
                 end
             end
             if type(entry) == "table" then
-                local price, priceFrom = ns.UsualPrice(entry.id)
+                local price, priceFrom, _, priceSeen = ns.UsualPrice(entry.id)
                 if price then
                     local copy = {}
                     for k, v in pairs(entry) do copy[k] = v end
-                    copy.price, copy.priceFrom = price, priceFrom
+                    copy.price, copy.priceFrom, copy.priceSeen = price, priceFrom, priceSeen
                     -- The goal as the plan has it now (its words can change).
                     local _, goal = Wanted(plan, copy.slot)
                     copy.goal = goal or copy.goal

@@ -88,7 +88,7 @@ note:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -8)
 note:SetWidth(520)
 note:SetJustifyH("LEFT")
 
-Row(panel, -110, function() return "AuctionMate on: pricing, shopping lists, your auctions, crafting costs" end,
+Row(panel, -110, function() return "AuctionMate on: pricing, lists, your auctions, crafting costs, tooltips" end,
     function() return ns.db.enabled end,
     function() ns.db.enabled = not ns.db.enabled end)
 Row(panel, -140, function() return "Price at: " .. ns.UndercutText() .. " listing (click to change)" end, nil,

@@ -138,6 +138,22 @@ function ns.NotePrice(itemID, each)
     while #days > 0 and days[1][1] <= today - KEEP_DAYS do table.remove(days, 1) end
 end
 
+-- Where the dates of the full reads are kept, per auction house:
+--  latestAt[key]      when the prices in latest[key] were read;
+--  latestOld[key]     { [day] = { [itemID] = price } }: items a later read
+--                     didn't find any more, under the day they were last seen
+--                     (few: most items are listed again every read);
+--  latestUnknown[key] prices from before 1.9.0 had no date: when AuctionMate
+--                     first found them undated, so they still go in 30 days.
+local function Dates(name, key)
+    ns.db[name] = type(ns.db[name]) == "table" and ns.db[name] or {}
+    if key then
+        if name == "latestOld" then ns.db[name][key] = type(ns.db[name][key]) == "table" and ns.db[name][key] or {} end
+        return ns.db[name][key]
+    end
+    return ns.db[name]
+end
+
 -- Forgets what's too old to use: price days past KEEP_DAYS (an item never
 -- searched again kept its days forever), items left with none, the flat
 -- latest prices of auction houses with no history left, and the records
@@ -161,9 +177,41 @@ function ns.PruneHistory()
             if next(items) == nil and key ~= current then history[key] = nil end
         end
     end
+    for _, name in ipairs({ "latest", "latestAt", "latestOld", "latestUnknown" }) do
+        if type(ns.db[name]) == "table" then
+            for key in pairs(ns.db[name]) do
+                if type(key) == "string" and key:sub(1, 1) == "-" and key ~= current then ns.db[name][key] = nil end
+            end
+        end
+    end
+    -- Full reads: undated prices (saved before 1.9.0) get a date to go by,
+    -- and whatever is more than 30 days old goes.
+    local now, fresh = time(), 30 * 86400
     if type(ns.db.latest) == "table" then
-        for key in pairs(ns.db.latest) do
-            if type(key) == "string" and key:sub(1, 1) == "-" and key ~= current then ns.db.latest[key] = nil end
+        local at, unknown = Dates("latestAt"), Dates("latestUnknown")
+        for key, items in pairs(ns.db.latest) do
+            if type(items) ~= "table" or next(items) == nil then
+                if type(items) ~= "table" then ns.db.latest[key] = nil end
+            elseif type(at[key]) == "number" then
+                if now - at[key] > fresh then ns.db.latest[key], at[key] = nil, nil end
+            elseif type(unknown[key]) ~= "number" then
+                unknown[key] = now
+            elseif now - unknown[key] > fresh then
+                ns.db.latest[key], unknown[key] = nil, nil
+            end
+        end
+    end
+    if type(ns.db.latestOld) == "table" then
+        local oldest = today - fresh / 86400
+        for key, byDay in pairs(ns.db.latestOld) do
+            if type(byDay) == "table" then
+                for day in pairs(byDay) do
+                    if type(day) ~= "number" or day < oldest then byDay[day] = nil end
+                end
+                if next(byDay) == nil then ns.db.latestOld[key] = nil end
+            else
+                ns.db.latestOld[key] = nil
+            end
         end
     end
 end
@@ -179,7 +227,68 @@ function ns.LatestStore()
 end
 
 local JUNKMATE_FRESH = 30 * 86400   -- JunkMate's own limit for acting on a price
+local FLAT_FRESH = 30 * 86400       -- the same limit for AuctionMate's own full reads
 local STALE_DAYS = 3                 -- history this old gives way to a fresher full read
+
+-- A full read has finished: `low` is { [itemID] = copper each } for every
+-- item listed now. It replaces the last read; what that read had and this
+-- one doesn't keep their price under the day they were last seen.
+function ns.StoreFullRead(low)
+    local key = ns.RealmKey()
+    local old, oldAt = ns.LatestStore(), Dates("latestAt")[key]
+    local fresh, count = {}, 0
+    for itemID, each in pairs(low) do
+        fresh[itemID] = math.floor(each + 0.5)
+        count = count + 1
+    end
+    -- Undated prices (from before 1.9.0) that weren't seen again are of no
+    -- known age: they're let go.
+    if type(oldAt) == "number" then
+        local older = Dates("latestOld", key)
+        local day = math.floor(oldAt / 86400)
+        for itemID, each in pairs(old) do
+            if not fresh[itemID] then
+                older[day] = older[day] or {}
+                older[day][itemID] = each
+            end
+        end
+    end
+    ns.db.latest[key] = fresh
+    Dates("latestAt")[key] = time()
+    Dates("latestUnknown")[key] = nil
+    ns.priceVersion = (ns.priceVersion or 0) + 1
+    return count
+end
+
+-- AuctionMate's own full-read price for an item, and when it was read
+-- (nil: before 1.9.0, date unknown), or nil when it has none, or only one
+-- older than 30 days.
+local function FlatPrice(itemID)
+    local key = ns.RealmKey()
+    local latest = type(ns.db.latest) == "table" and ns.db.latest[key]
+    local flat = type(latest) == "table" and latest[itemID]
+    if type(flat) == "number" and flat > 0 then
+        local at = type(ns.db.latestAt) == "table" and ns.db.latestAt[key]
+        if type(at) == "number" then
+            if time() - at <= FLAT_FRESH then return flat, at end
+        else
+            local since = type(ns.db.latestUnknown) == "table" and ns.db.latestUnknown[key]
+            if not (type(since) == "number" and time() - since > FLAT_FRESH) then return flat, nil end
+        end
+    end
+    -- Not in the last read: the newest earlier day that had it.
+    local older = type(ns.db.latestOld) == "table" and ns.db.latestOld[key]
+    if type(older) ~= "table" then return nil end
+    local bestDay, bestPrice
+    local oldest = Today() - FLAT_FRESH / 86400
+    for day, items in pairs(older) do
+        local each = type(items) == "table" and items[itemID]
+        if type(day) == "number" and day >= oldest and type(each) == "number" and each > 0 and (not bestDay or day > bestDay) then
+            bestDay, bestPrice = day, each
+        end
+    end
+    if bestDay then return bestPrice, bestDay * 86400 end
+end
 
 -- JunkMate's price for an item and when it was seen (nil when unknown),
 -- or nil when it has none recent enough.
@@ -192,8 +301,10 @@ local function JunkMatePrice(itemID)
     return price, seen
 end
 
--- Copper each, where it came from ("AuctionMate" or "JunkMate"), and how
--- many days of prices it rests on (nil for a single full read).
+-- Copper each, where it came from ("AuctionMate" or "JunkMate"), how many
+-- days of prices it rests on (nil for a single full read), and, when it's
+-- one sighting, when that was (time(), or nil when not known). Prices more
+-- than 30 days old aren't used.
 function ns.UsualPrice(itemID)
     local days = History()[itemID]
     local junkPrice, junkSeen = JunkMatePrice(itemID)
@@ -205,18 +316,19 @@ function ns.UsualPrice(itemID)
             -- Two days that don't agree don't make a usual price: the newer
             -- is only the last one seen.
             local one, two = days[1][2], days[2] and days[2][2]
-            if #days == 2 and math.max(one, two) > 1.5 * math.min(one, two) then return two, "AuctionMate", 1 end
+            if #days == 2 and math.max(one, two) > 1.5 * math.min(one, two) then return two, "AuctionMate", 1, days[2][1] * 86400 end
+            if #days == 1 then return one, "AuctionMate", 1, days[1][1] * 86400 end
             local sorted = {}
             for i, day in ipairs(days) do sorted[i] = day[2] end
             table.sort(sorted)
             return sorted[math.floor((#sorted + 1) / 2)], "AuctionMate", #days
         end
     end
-    local latest = ns.db.latest and ns.db.latest[ns.RealmKey()]
-    local flat = latest and latest[itemID]
-    if type(flat) == "number" and flat > 0 and not junkPrice then return flat, "AuctionMate" end
-    if junkPrice then return junkPrice, "JunkMate" end
-    if type(flat) == "number" and flat > 0 then return flat, "AuctionMate" end
+    local flat, flatSeen = FlatPrice(itemID)
+    -- Both: the newer read (JunkMate's when either date isn't known).
+    if flat and junkPrice and not (flatSeen and junkSeen and flatSeen > junkSeen) then flat = nil end
+    if flat then return flat, "AuctionMate", nil, flatSeen end
+    if junkPrice then return junkPrice, "JunkMate", nil, junkSeen end
 end
 
 -- The auction price on an item's tooltip: "Auction (usual over 5 days)
@@ -225,14 +337,16 @@ end
 -- is never a second. Nothing for items with no price (soulbound ones
 -- never get one).
 function ns.AddPriceLine(tooltip, data)
-    if not (ns.db and ns.db.priceTooltip ~= false) then return end
+    -- /auctionmate off silences the tooltips too (ns.Active() is also false
+    -- with Auctionator, which is checked on its own below).
+    if not (ns.db and ns.db.enabled and ns.db.priceTooltip ~= false) then return end
     if ns.JunkMateLoaded and ns.JunkMateLoaded() then return end
     if ns.AuctionatorLoaded() then return end
     local itemID = data and data.id
     if not Usable(itemID) or type(itemID) ~= "number" then return end
-    local each, source, days = ns.UsualPrice(itemID)
+    local each, source, days, seen = ns.UsualPrice(itemID)
     if not each then return end
-    local word = ns.PriceWord(source, days)
+    local word = ns.PriceWord(source, days, false, seen)
     local right = ns.MoneyText(each) .. " each"
     local count = 1
     if tooltip.GetOwner then
@@ -246,9 +360,16 @@ function ns.AddPriceLine(tooltip, data)
 end
 
 -- The words for a price from ns.UsualPrice: "usual" only when several days
--- back it up, else "last seen". `capital` starts it with a capital letter.
-function ns.PriceWord(source, days, capital)
+-- back it up, else "last seen", with how long ago when that's a day or
+-- more ("last seen 12 days ago": a price that old may have moved).
+-- `capital` starts it with a capital letter; `seen` is when it was seen
+-- (the 4th value of ns.UsualPrice; nil when not known).
+function ns.PriceWord(source, days, capital, seen)
     local word = (days and days >= 2) and ("usual (over %d days)"):format(days) or "last seen"
+    if not (days and days >= 2) and type(seen) == "number" then
+        local ago = Today() - math.floor(seen / 86400)
+        if ago == 1 then word = word .. " yesterday" elseif ago >= 2 then word = word .. (" %d days ago"):format(ago) end
+    end
     if source == "JunkMate" then word = word .. " (JunkMate's read)" end
     if capital then word = word:sub(1, 1):upper() .. word:sub(2) end
     return word
@@ -832,7 +953,9 @@ end
 function ns.ForgetBetter() betterCache, betterWhen = {}, 0 end
 
 local function AddUsableBy(tooltip, data)
-    if not (ns.db and ns.db.usableBy ~= false) then return end
+    -- Off (/auctionmate off) means off. Auctionator alone doesn't hide these:
+    -- it says nothing about which of your characters can use an item.
+    if not (ns.db and ns.db.enabled and ns.db.usableBy ~= false) then return end
     local itemID = type(data) == "table" and Usable(data.id) and data.id or nil
     -- The tooltip's own item, with its "of the Bear" stats if it has them.
     local link
@@ -861,6 +984,8 @@ local function AddUsableBy(tooltip, data)
         end
     end
 end
+
+ns.AddUsableBy = AddUsableBy   -- for the tests
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
@@ -934,7 +1059,7 @@ SlashCmdList.AUCTIONMATE = function(message)
     elseif command == "on" or command == "off" then
         ns.db.enabled = command == "on"
         ns.Print(ns.db.enabled and "On: it suggests prices for what you sell, and shows your shopping lists, your auctions and crafting costs."
-            or "Off: no pricing, shopping lists, auction checks or crafting costs until /auctionmate on.")
+            or "Off: no pricing, shopping lists, auction checks, crafting costs or tooltip lines until /auctionmate on.")
     elseif command == "undercut" then
         ns.NextUndercut()
         ns.Print("Suggests " .. ns.UndercutText() .. " listing.")
@@ -989,7 +1114,7 @@ SlashCmdList.AUCTIONMATE = function(message)
         end
     else
         ns.Print("/auctionmate - settings")
-        ns.Print("/auctionmate on, off - all of AuctionMate: pricing, shopping lists, your auctions, crafting costs")
+        ns.Print("/auctionmate on, off - all of AuctionMate: pricing, shopping lists, your auctions, crafting costs, tooltip lines")
         ns.Print("/auctionmate undercut - 1 copper under, 5% under, or the same as the lowest listing")
         ns.Print("/auctionmate tooltip - the auction price on item tooltips, on or off")
         ns.Print("/auctionmate warn - the warning about prices far below the usual, on or off")
@@ -997,9 +1122,10 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print("/auctionmate check - your auctions, and which are undercut (at the auction house)")
         ns.Print("/auctionmate window - AuctionMate's own auction house window, or the game's")
         ns.Print("/auctionmate lists - your shopping lists (they also open with the auction house)")
-        ns.Print("/auctionmate upgrades - gear for sale that beats what you wear (at the auction house)")
+        ns.Print("/auctionmate upgrades - gear for sale that your SecondOpinion plan wants (at the auction house)")
         ns.Print("/auctionmate scan - read the open auction house's prices now (once every 15 minutes)")
         ns.Print("/auctionmate scan auto - read it every time it opens, on or off")
+        ns.Print("/auctionmate errors - errors AuctionMate noted (errors copy: for a bug report)")
         ns.Print("/auctionmate debug - version and key facts, for a bug report at " .. ns.ISSUES)
     end
 end

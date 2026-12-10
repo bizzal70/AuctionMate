@@ -219,8 +219,8 @@ function H.RefreshSell()
     if waiting then parts[#parts + 1] = "Looking up the lowest..."
     elseif lowest then parts[#parts + 1] = "Lowest now " .. ns.MoneyText(lowest) .. (lowestOwn and " (yours)" or "")
     else parts[#parts + 1] = "None for sale now" end
-    local usual, source, days = ns.UsualPrice(entry.itemID)
-    if usual then parts[#parts + 1] = ns.PriceWord(source, days) .. " " .. ns.MoneyText(usual) end
+    local usual, source, days, seen = ns.UsualPrice(entry.itemID)
+    if usual then parts[#parts + 1] = ns.PriceWord(source, days, false, seen) .. " " .. ns.MoneyText(usual) end
     facts:SetText(table.concat(parts, "   "))
     local most = Most()
     qtyLabel:SetText(("How many, of %d"):format(most))
@@ -332,7 +332,8 @@ local function Done()
     posted = nil
     H.Say(("Up for sale: %s%s at %s%s."):format(was.name, was.quantity > 1 and (" x" .. was.quantity) or "", ns.MoneyText(was.price),
         was.quantity > 1 and " each" or ""))
-    ns.NotePrice(entry and entry.name == was.name and entry.itemID or nil, was.price)
+    -- Your own listing isn't a market price: noting it made the usual price
+    -- follow your undercut down a little every day you sold.
     dirty = true
     H.RefreshSell()
 end

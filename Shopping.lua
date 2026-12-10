@@ -165,9 +165,9 @@ end
 -- there's no price).
 function ns.StillNeeded(item)
     local need = math.max(0, item.want - ns.HaveCount(item))
-    local each, source, days = nil, nil, nil
-    if item.id then each, source, days = ns.UsualPrice(item.id) end
-    return need, each and each * need or nil, each, source, days
+    local each, source, days, seen = nil, nil, nil, nil
+    if item.id then each, source, days, seen = ns.UsualPrice(item.id) end
+    return need, each and each * need or nil, each, source, days, seen
 end
 
 ----------------------------------------------------------------------------
@@ -451,12 +451,12 @@ function ns.ShowItemTip(row)
     local list = ns.CurrentList()
     local item = list and list.items[row.index]
     if not item then return end
-    local need, cost, each, source, days = ns.StillNeeded(item)
+    local need, cost, each, source, days, seen = ns.StillNeeded(item)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(item.name, 1, 1, 1)
     GameTooltip:AddLine(("Have %d of %d wanted"):format(math.min(item.want, ns.HaveCount(item)), item.want), 0.85, 0.85, 0.85)
     if each then
-        GameTooltip:AddLine(ns.PriceWord(source, days, true) .. ": " .. ns.MoneyText(each) .. " each" .. (need > 0 and cost and (", " .. ns.MoneyText(cost) .. " for the rest") or ""), 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine(ns.PriceWord(source, days, true, seen) .. ": " .. ns.MoneyText(each) .. " each" .. (need > 0 and cost and (", " .. ns.MoneyText(cost) .. " for the rest") or ""), 0.85, 0.85, 0.85, true)
     elseif not item.id then
         GameTooltip:AddLine("AuctionMate doesn't know this item yet: shift-click it from your bags or the auction house to add it with its price.", 0.6, 0.6, 0.6, true)
     else

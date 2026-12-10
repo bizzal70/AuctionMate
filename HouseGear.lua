@@ -161,7 +161,7 @@ do
                     if item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
                     if Owned(item.id) then tip:AddLine("You have one in your bags: equip it to meet this goal.", 0.4, 0.8, 1, true) end
                     if item.soon then tip:AddLine(("Buy now, wear at level %d."):format(item.from), 1, 0.82, 0.3) end
-                    tip:AddLine(("About %s (%s)."):format(ns.MoneyText(item.price), ns.PriceWord(item.priceFrom, nil)), 0.8, 0.8, 0.8)
+                    tip:AddLine(("About %s (%s)."):format(ns.MoneyText(item.price), ns.PriceWord(item.priceFrom, nil, false, item.priceSeen)), 0.8, 0.8, 0.8)
                 end)
             end,
         })

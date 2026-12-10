@@ -11,7 +11,7 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 - **Shopping lists:** named lists of things to buy, with how many you have and what's still to buy.
 - **Upgrades:** the gear for sale that your SecondOpinion plan wants, for the character you're on (see below).
 - **Shows what a craft costs and makes,** beside the profession window: each reagent's auction price, the whole cost, what the result sells for after the auction house's 5% cut, and the profit or loss.
-- **Learns prices as you go.** The usual price is the middle of the lowest prices seen on each of the last 14 days. With JunkMate installed, its prices stand in for what AuctionMate hasn't seen.
+- **Learns prices as you go.** The usual price is the middle of the lowest prices seen on each of the last 14 days. With JunkMate installed, its prices stand in for what AuctionMate hasn't seen. A price seen only once says how old it is ("last seen 12 days ago"), and prices older than 30 days aren't used. Your own listings never count as a price.
 - **Never posts, buys or cancels anything by itself.**
 - **Stays out of Auctionator's way.** With Auctionator installed, AuctionMate does nothing at all.
 
@@ -34,7 +34,7 @@ Esc > Options > AddOns > AuctionMate, or type:
 | Command | What it does |
 | --- | --- |
 | `/auctionmate` | Open the settings |
-| `/auctionmate on`, `/auctionmate off` | All of AuctionMate on or off: pricing, shopping lists, your auctions, crafting costs |
+| `/auctionmate on`, `/auctionmate off` | All of AuctionMate on or off: pricing, shopping lists, your auctions, crafting costs, and its tooltip lines |
 | `/auctionmate undercut` | 1 copper under, 5% under, or the same as the lowest listing |
 | `/auctionmate tooltip` | The auction price on item tooltips on or off (shown when JunkMate or Auctionator isn't installed, since they show one) |
 | `/auctionmate warn` | The warning about low prices on or off |
@@ -45,6 +45,7 @@ Esc > Options > AddOns > AuctionMate, or type:
 | `/auctionmate craft` | Cost and profit beside the profession window on or off |
 | `/auctionmate scan` | Read the open auction house's prices now (once every 15 minutes; JunkMate's read when it's installed) |
 | `/auctionmate scan auto` | Read it every time it opens, on or off |
+| `/auctionmate errors` | Errors AuctionMate noted; `errors copy` opens them ready to paste into a bug report |
 | `/auctionmate debug` | Version and key facts, to paste into a [bug report](https://github.com/bizzal70/AuctionMate/issues) |
 
 ## Good to know
