@@ -146,10 +146,13 @@ Auctionator = nil
 -- Settings rows and commands.
 local rows = ns.OptionRows()
 check(#rows == 9, "the settings have nine rows")
+check(ns.db.usableBy == true and ns.db.usableByAll == false, "Usable by starts on blue gear and better")
 rows[8].__scripts.OnClick(rows[8])
-check(ns.db.usableBy == false, "the last row turns the Usable by tooltip line off")
+check(ns.db.usableBy == true and ns.db.usableByAll == true, "the Usable by row goes on to all gear")
 rows[8].__scripts.OnClick(rows[8])
-check(ns.db.usableBy == true, "and on again")
+check(ns.db.usableBy == false and ns.db.usableByAll == false, "then off")
+rows[8].__scripts.OnClick(rows[8])
+check(ns.db.usableBy == true and ns.db.usableByAll == false, "and back to blue gear and better")
 rows[2].__scripts.OnClick(rows[2])
 check(ns.db.undercut == "percent", "the price row cycles the undercut")
 SlashCmdList.AUCTIONMATE("undercut")
@@ -1546,6 +1549,7 @@ do
     if C_AddOns then C_AddOns.IsAddOnLoaded = function() return false end end
     ns.NotePrice(2592, 1234)
     ns.UsableByLines = function() return { { "Usable by: Tankie", 1, 1, 1 } } end
+    ns.db.usableByAll = true   -- the test items are white
     local lines = {}
     local tip = { AddDoubleLine = function(_, left, right) lines[#lines + 1] = left .. " | " .. right end,
         AddLine = function(_, text) lines[#lines + 1] = text end, Show = function() end }
@@ -1569,8 +1573,40 @@ do
     check(errorsLines == 1, "the help lists /auctionmate errors once: " .. errorsLines)
     check(help:find("SecondOpinion plan", 1, true) and not help:find("beats what you wear", 1, true), "Upgrades is the plan's gear goals")
     ns.UsableByLines = savedLines
+    ns.db.usableByAll = false
     if C_AddOns then C_AddOns.IsAddOnLoaded = realIsLoaded end
     JunkMateDB, Auctionator = saved, savedAuctionator
+end
+
+-- 1.11.0: full "Usable by" lines only on blue gear and better (and on
+-- anything at the auction house); green and white gear gets at most one
+-- "Upgrade for" line naming your other characters.
+do
+    local savedLines, savedInfo, savedBetter = ns.UsableByLines, C_Item.GetItemInfo, ns.BetterFor
+    local quality = { [8001] = 2, [8002] = 3, [8003] = 4, [8004] = 1 }
+    C_Item.GetItemInfo = function(id) return "Gear", "link", quality[id] end
+    ns.UsableByLines = function() return { { "Usable by: Tankie", 1, 1, 1 }, { " Tankie", 1, 1, 1 } } end
+    local better = { "you", "Tankie" }
+    ns.BetterFor = function() return better end
+    ns.ForgetBetter()
+    local lines = {}
+    local tip = { AddLine = function(_, text) lines[#lines + 1] = text end, AddDoubleLine = function(_, l) lines[#lines + 1] = l end }
+    local function Show(id) lines = {}; ns.AddUsableBy(tip, { id = id }); return table.concat(lines, " / ") end
+    check(Show(8001) == "Upgrade for Tankie", "a green: one short line, only your other characters: " .. Show(8001))
+    better = { "you" }
+    check(Show(8004) == "", "a white that's only better for you: nothing (the game compares it for you)")
+    better = nil
+    check(Show(8001) == "", "a green no one would wear: nothing")
+    check(Show(8002):find("^Usable by: Tankie"), "a blue: the full lines")
+    check(Show(8003):find("^Usable by: Tankie"), "a purple: the full lines")
+    ns.atAuctionHouse = true
+    check(Show(8001):find("^Usable by: Tankie"), "at the auction house: the full lines on a green too")
+    ns.atAuctionHouse = false
+    ns.db.usableByAll = true
+    check(Show(8004):find("^Usable by: Tankie"), "set to all gear: the full lines on a white")
+    ns.db.usableByAll = false
+    ns.UsableByLines, C_Item.GetItemInfo, ns.BetterFor = savedLines, savedInfo, savedBetter
+    ns.ForgetBetter()
 end
 
 -- 1.10.0: the "Usable by" lines are kept per item, not worked out again on
@@ -1578,6 +1614,7 @@ end
 do
     local savedLines, savedInfo = ns.UsableByLines, C_Item.GetItemInfo
     local made = 0
+    ns.db.usableByAll = true   -- the test sword has no quality
     ns.UsableByLines = function(id) made = made + 1; return { { "Usable by: Tankie " .. made, 1, 1, 1 } } end
     C_Item.GetItemInfo = function(id) if id == 7001 then return "Sword", "link" end end
     ns.ForgetBetter()
@@ -1607,6 +1644,7 @@ do
     Show(7004); Show(7004)
     check(made == 1, "a loaded item with nothing to say is kept as nothing")
     ns.UsableByLines, C_Item.GetItemInfo = savedLines, savedInfo
+    ns.db.usableByAll = false
     ns.ForgetBetter()
 end
 

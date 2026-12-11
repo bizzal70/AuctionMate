@@ -12,6 +12,7 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 - **Upgrades:** the gear for sale that your SecondOpinion plan wants, for the character you're on (see below).
 - **Shows what a craft costs and makes,** beside the profession window: each reagent's auction price, the whole cost, what the result sells for after the auction house's 5% cut, and the profit or loss.
 - **Learns prices as you go.** The usual price is the middle of the lowest prices seen on each of the last 14 days. With JunkMate installed, its prices stand in for what AuctionMate hasn't seen. A price seen only once says how old it is ("last seen 12 days ago"), and prices older than 30 days aren't used. Your own listings never count as a price.
+- **Says which of your characters can use gear,** on its tooltip: on blue (rare) gear and better, who can wear it and what it changes for each of them. On green and white gear, which drops all the time, just one short "Upgrade for" line, and only when one of your other characters would wear it. At the auction house every piece of gear gets the full lines. Options can show them on all gear, or turn them off.
 - **Never posts, buys or cancels anything by itself.**
 - **Stays out of Auctionator's way.** With Auctionator installed, AuctionMate does nothing at all.
 

@@ -16,6 +16,11 @@ local DEFAULTS = {
     enabled = true,
     -- "Usable by" lines on gear tooltips: which of your characters can use it.
     usableBy = true,
+    -- 1.11.0: the full "Usable by" lines only on blue (rare) gear and
+    -- better, and on anything while the auction house is open; on green and
+    -- white gear just one short "Upgrade for" line when one of your other
+    -- characters would wear it. true shows the full lines on all gear.
+    usableByAll = false,
     -- An "Auction" price line on item tooltips, when neither JunkMate nor
     -- Auctionator is there to show one (Nedd__ on CurseForge, 2026-12-08).
     priceTooltip = true,
@@ -979,6 +984,14 @@ end
 
 function ns.ForgetBetter() betterCache, betterWhen = {}, 0; usableCache, usableWhen = {}, 0 end
 
+-- An item's quality (0 grey ... 3 blue, 4 purple), or 0 when the game
+-- hasn't loaded it yet.
+function ns.ItemQuality(item)
+    if item == nil or not (C_Item and C_Item.GetItemInfo) then return 0 end
+    local ok, _, _, quality = pcall(C_Item.GetItemInfo, item)
+    return ok and type(quality) == "number" and quality or 0
+end
+
 local function AddUsableBy(tooltip, data)
     -- Off (/auctionmate off) means off. Auctionator alone doesn't hide these:
     -- it says nothing about which of your characters can use an item.
@@ -997,6 +1010,19 @@ local function AddUsableBy(tooltip, data)
         if words and tooltip.AddLine then
             for line in tostring(words):gmatch("[^\n]+") do tooltip:AddLine(line, 0.4, 0.8, 1, true) end
         end
+    end
+    if not ns.db.usableByAll and not ns.atAuctionHouse and ns.ItemQuality(link or itemID) < 3 then
+        -- Green and white gear drops all the time: one short line at most,
+        -- naming only your other characters it's better for.
+        local names = ns.BetterFor(itemID, link)
+        local others = {}
+        for _, name in ipairs(names or {}) do
+            if name ~= "you" then others[#others + 1] = name end
+        end
+        if #others > 0 and tooltip.AddLine then
+            tooltip:AddLine("Upgrade for " .. table.concat(others, ", "), 0.4, 1, 0.4, true)
+        end
+        return
     end
     local lines = ns.UsableByLinesKept(itemID, link)
     if not lines or not tooltip.AddLine then return end
@@ -1019,6 +1045,8 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+pcall(events.RegisterEvent, events, "AUCTION_HOUSE_SHOW")
+pcall(events.RegisterEvent, events, "AUCTION_HOUSE_CLOSED")
 for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "CHARACTER_POINTS_CHANGED" }) do
     pcall(events.RegisterEvent, events, event)
 end
@@ -1034,6 +1062,9 @@ events:SetScript("OnEvent", function(_, event, name)
             if ns.db[key] == nil then ns.db[key] = value end
         end
         if ns.db.welcomed == nil then ns.db.welcomed = not newInstall end
+    elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
+        -- Shopping: the full "Usable by" lines on all gear.
+        ns.atAuctionHouse = event == "AUCTION_HOUSE_SHOW"
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         -- Several slots change at once (a gear set): one look after.
         if not gearSoon and C_Timer and C_Timer.After then

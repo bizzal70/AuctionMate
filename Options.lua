@@ -111,9 +111,17 @@ Row(panel, -290, function() return "Close the bags when that window opens (its S
     function() return ns.db.hideBags end,
     function() ns.db.hideBags = not ns.db.hideBags end)
 
-Row(panel, -320, function() return "On gear tooltips, say which of your characters can use it (\"Usable by\")" end,
-    function() return ns.db.usableBy ~= false end,
-    function() ns.db.usableBy = ns.db.usableBy == false end)
+-- Cycles: blue and better (the default) -> all gear -> off.
+local function UsableByText()
+    if ns.db.usableBy == false then return "Off" end
+    return ns.db.usableByAll and "all gear" or "blue and better"
+end
+Row(panel, -320, function() return "Your characters on gear tooltips: " .. UsableByText() end, nil,
+    function()
+        if ns.db.usableBy == false then ns.db.usableBy, ns.db.usableByAll = true, false
+        elseif not ns.db.usableByAll then ns.db.usableByAll = true
+        else ns.db.usableBy, ns.db.usableByAll = false, false end
+    end)
 
 Row(panel, -350, function() return "On item tooltips, show the auction price (JunkMate or Auctionator does it when installed)" end,
     function() return ns.db.priceTooltip ~= false end,

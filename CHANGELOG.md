@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.11.0
+
+- Less on loot tooltips: the "Usable by" lines (which of your characters can use gear, and what it changes for each) now show only on blue gear and better. Green and white gear gets one short "Upgrade for" line, and only when one of your other characters would wear it. At the auction house every piece of gear still gets the full lines.
+- The Options row cycles: blue and better (the new default), all gear, or off.
+
 ## 1.10.1
 
 - Chat lines now start with the suite's gold-brown name colour, the same as the rest of Bizzal's Forever addons.
