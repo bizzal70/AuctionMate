@@ -265,6 +265,16 @@ do
     check(runs == 2, "and when the bags change")
     for _ = 1, 10 do tick(ns.craftWatcher, 0.6) end
     check(runs == 3, "and every 5 seconds regardless")
+    -- Another recipe picked in CraftingMate: on the next frame.
+    local picked = 9101
+    CraftingMate_Recipe = function() return picked end
+    tick(ns.craftWatcher, 0.01)
+    runs, picked = 0, 9102
+    tick(ns.craftWatcher, 0.01)
+    check(runs == 1, "another recipe in CraftingMate: its costs at once, not half a second later")
+    tick(ns.craftWatcher, 0.01)
+    check(runs == 1, "and not again while it stays the same")
+    CraftingMate_Recipe = nil
     ns.RefreshCraft = real
 end
 -- Who can make it: AltGlance's holders (this realm and faction only).

@@ -883,9 +883,16 @@ local function InputsKey()
 end
 
 local watcher = CreateFrame("Frame")
-local elapsedTotal, sinceFull, lastKey = 0, 0, nil
+local elapsedTotal, sinceFull, lastKey, lastMate = 0, 0, nil, nil
 watcher:SetScript("OnUpdate", function(_, elapsed)
     elapsedTotal = elapsedTotal + elapsed
+    -- Another recipe picked in CraftingMate: at once, so its neighbour's
+    -- figures never stand beside it.
+    local _, mate = pcall(CraftingMate_Recipe or tostring, "")
+    if mate ~= lastMate then
+        lastMate = mate
+        if type(mate) == "number" then elapsedTotal = math.max(elapsedTotal, 0.5) end
+    end
     if elapsedTotal < 0.5 then return end
     sinceFull = sinceFull + elapsedTotal
     elapsedTotal = 0

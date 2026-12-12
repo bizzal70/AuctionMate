@@ -2,7 +2,7 @@
 ## Title: AuctionMate
 ## Notes: A clean auction house window for keyboard, controller and touch: fills in a price for what you sell, shows the usual price, keeps shopping lists, says which of your auctions are undercut, and shows crafting cost and profit. Type /auctionmate.
 ## Author: bizzal70
-## Version: 1.11.0
+## Version: 1.11.1
 ## SavedVariables: AuctionMateDB
 ## X-Curse-Project-ID: 1838071
 ## IconTexture: Interface\Icons\INV_Misc_Coin_04
