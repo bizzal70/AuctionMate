@@ -18,6 +18,9 @@ local function Usable(value) return ns.Usable(value) end
 local function Number(value) return Usable(value) and type(value) == "number" and value or nil end
 local function Text(value) return Usable(value) and type(value) == "string" and value ~= "" and value or nil end
 
+-- Names the game hasn't loaded yet: asked for, and the panel fills them in
+-- half a second later (see the watcher).
+local namesWanted, asked = false, {}
 local function ItemName(itemID)
     if C_Item and C_Item.GetItemNameByID then
         local ok, name = pcall(C_Item.GetItemNameByID, itemID)
@@ -27,6 +30,10 @@ local function ItemName(itemID)
         local ok, name = pcall(C_Item.GetItemInfo, itemID)
         if ok and Text(name) then return name end
     end
+    -- Not for ever: some item IDs never load.
+    asked[itemID] = (asked[itemID] or 0) + 1
+    if asked[itemID] <= 10 then namesWanted = true end
+    if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
     return "item " .. itemID
 end
 
@@ -897,8 +904,8 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     sinceFull = sinceFull + elapsedTotal
     elapsedTotal = 0
     local ok, key = pcall(InputsKey)
-    if ok and key == lastKey and sinceFull < 5 then return end
-    lastKey, sinceFull = ok and key or nil, 0
+    if ok and key == lastKey and sinceFull < 5 and not namesWanted then return end
+    lastKey, sinceFull, namesWanted = ok and key or nil, 0, false
     ns.Try("RefreshCraft", ns.RefreshCraft)
 end)
 watcher:Hide()

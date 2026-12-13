@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.11.2
+
+- Cost and profit: a material the game hadn't loaded yet gets its name a moment later, not "item 2672".
+- "Upgrade for" uses full names when two of your characters share a first name, and doesn't show on the gear you're wearing.
+- A row's tooltip keeps up with its row: after the list changed, the old item's tooltip stayed over the new one.
+
 ## 1.11.1
 
 - Cost and profit: picking another recipe in CraftingMate shows its figures at once. For up to half a second the last recipe's costs stood beside the new one.

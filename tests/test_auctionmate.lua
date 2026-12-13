@@ -1665,3 +1665,28 @@ do
     ok = pcall(ns.Print, 5)
     check(ok and PRINTED[#PRINTED] == "|cffd9a066AuctionMate|r: 5", "ns.Print(5) prints the number")
 end
+
+-- 1.11.2: two characters with one first name go by their full names, and
+-- what you wear isn't offered to anyone.
+do
+    local savedGlance, savedChars, savedGUID, savedItem = AltGlanceDB, ns.db.chars, UnitGUID, C_Item
+    UnitGUID = function() return "Player-91-01" end
+    ns.db.chars = {}
+    AltGlanceDB = { chars = {
+        ["Player-91-01"] = { name = "Bizzshan", fullName = "Bizzshan Wolfbane", classFile = "WARRIOR", level = 10 },
+        ["Player-91-02"] = { name = "Bizzshan", fullName = "Bizzshan Wolfsbane", classFile = "WARRIOR", level = 20 },
+        ["Player-91-03"] = { name = "Shannbizz", fullName = "Shannbizz Wolfbane", classFile = "DRUID", level = 30 },
+    } }
+    local names = {}
+    for _, char in ipairs(ns.MyCharacters()) do names[char.name] = true end
+    check(names["Bizzshan Wolfsbane"] and names["Bizzshan Wolfbane"] and names["Shannbizz"], "full names only where a first name is shared")
+    AltGlanceDB, ns.db.chars, UnitGUID = savedGlance, savedChars, savedGUID
+    local worn, count = true, 1
+    C_Item = { IsEquippedItem = function() return worn end, GetItemCount = function() return count end }
+    check(ns.OnlyWorn(5), "the one you wear")
+    count = 2
+    check(not ns.OnlyWorn(5), "a second one in your bags can go to someone")
+    worn = false
+    check(not ns.OnlyWorn(5), "not worn")
+    C_Item = savedItem
+end

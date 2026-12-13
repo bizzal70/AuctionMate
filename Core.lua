@@ -853,7 +853,7 @@ function ns.MyCharacters()
         if faction and record.faction and record.faction ~= faction then return end
         if type(record.name) ~= "string" or type(record.classFile) ~= "string" then return end
         found[key] = true
-        list[#list + 1] = { name = record.name, classFile = record.classFile,
+        list[#list + 1] = { key = key, name = record.name, classFile = record.classFile,
             level = tonumber(record.level) or 1, me = key == guid, gear = type(record.gear) == "table" and record.gear or nil,
             spec = type(record.spec) == "string" and record.spec or nil }
         if key == guid and ns.MySpec then list[#list].spec = ns.MySpec() end
@@ -861,6 +861,15 @@ function ns.MyCharacters()
     if ns.db and type(ns.db.chars) == "table" then for key, record in pairs(ns.db.chars) do Add(key, record) end end
     if type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" then
         for key, record in pairs(AltGlanceDB.chars) do Add(key, record) end
+    end
+    -- Two with the same first name: both go by their full names (AltGlance
+    -- knows them), so a line says which one it means.
+    local glance = type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" and AltGlanceDB.chars or {}
+    local sharing = {}
+    for _, char in ipairs(list) do sharing[char.name] = (sharing[char.name] or 0) + 1 end
+    for _, char in ipairs(list) do
+        local full = sharing[char.name] > 1 and type(glance[char.key]) == "table" and glance[char.key].fullName
+        if type(full) == "string" and full ~= "" then char.name = full end
     end
     table.sort(list, function(a, b)
         if a.me ~= b.me then return a.me end
@@ -992,6 +1001,15 @@ function ns.ItemQuality(item)
     return ok and type(quality) == "number" and quality or 0
 end
 
+-- Whether the only one you have is the one you're wearing.
+function ns.OnlyWorn(item)
+    if not (item and C_Item and C_Item.IsEquippedItem and C_Item.GetItemCount) then return false end
+    local ok, worn = pcall(C_Item.IsEquippedItem, item)
+    if not ok or not Usable(worn) or not worn then return false end
+    local okCount, count = pcall(C_Item.GetItemCount, item)
+    return okCount and Usable(count) and type(count) == "number" and count <= 1
+end
+
 local function AddUsableBy(tooltip, data)
     -- Off (/auctionmate off) means off. Auctionator alone doesn't hide these:
     -- it says nothing about which of your characters can use an item.
@@ -1012,6 +1030,8 @@ local function AddUsableBy(tooltip, data)
         end
     end
     if not ns.db.usableByAll and not ns.atAuctionHouse and ns.ItemQuality(link or itemID) < 3 then
+        -- What you're wearing isn't on offer to anyone.
+        if ns.OnlyWorn(link or itemID) then return end
         -- Green and white gear drops all the time: one short line at most,
         -- naming only your other characters it's better for.
         local names = ns.BetterFor(itemID, link)
