@@ -105,6 +105,35 @@ function ns.SelectedRecipe()
     return ns.ClassicRecipe()
 end
 
+-- What vendors sell for money without running out (Refreshing Spring Water):
+-- learned whenever you open a shop, the price of one in copper. The auction
+-- house isn't the place to buy those.
+function ns.NoteVendor()
+    if not (ns.db and GetMerchantNumItems and GetMerchantItemID and C_MerchantFrame and C_MerchantFrame.GetItemInfo) then return end
+    ns.db.vendorSells = type(ns.db.vendorSells) == "table" and ns.db.vendorSells or {}
+    local okCount, count = pcall(GetMerchantNumItems)
+    for index = 1, okCount and Number(count) or 0 do
+        local okID, itemID = pcall(GetMerchantItemID, index)
+        local ok, info = pcall(C_MerchantFrame.GetItemInfo, index)
+        if okID and Number(itemID) and ok and type(info) == "table" then
+            local price, stack, left = Number(info.price), Number(info.stackCount) or 1, Number(info.numAvailable)
+            if price and price > 0 and left == -1 and not info.hasExtendedCost then
+                ns.db.vendorSells[itemID] = price / math.max(1, stack)
+            end
+        end
+    end
+end
+function ns.VendorSells(itemID)
+    local known = ns.db and type(ns.db.vendorSells) == "table" and ns.db.vendorSells[itemID]
+    return type(known) == "number" and known or nil
+end
+do
+    local shop = CreateFrame("Frame")
+    pcall(shop.RegisterEvent, shop, "MERCHANT_SHOW")
+    pcall(shop.RegisterEvent, shop, "MERCHANT_UPDATE")
+    shop:SetScript("OnEvent", function() ns.Try("NoteVendor", ns.NoteVendor) end)
+end
+
 -- The figures for a recipe: rows = { { name, n, each, total } }, cost (of
 -- the priced reagents), missing (names without a price), each (the
 -- result's price), sells (the result after the cut, for all made) and
@@ -112,9 +141,10 @@ end
 function ns.CraftNumbers(recipe)
     local result = { rows = {}, cost = 0, missing = {} }
     for _, reagent in ipairs(recipe.reagents) do
-        local each = ns.UsualPrice(reagent.id)
+        local vendor = ns.VendorSells(reagent.id)
+        local each = vendor or ns.UsualPrice(reagent.id)
         local name = ItemName(reagent.id)
-        local row = { name = name, n = reagent.n, each = each, total = each and each * reagent.n or nil }
+        local row = { name = name, vendor = vendor and true or nil, n = reagent.n, each = each, total = each and each * reagent.n or nil }
         result.rows[#result.rows + 1] = row
         if each then result.cost = result.cost + row.total else result.missing[#result.missing + 1] = name end
     end
@@ -267,8 +297,8 @@ do
 end
 panel.shop:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Buy these: add to shopping list")
-    GameTooltip:AddLine("Puts one craft's reagents on your shopping list (a press each). At the auction house the list shows what you want, what you have and what's left to buy.", 1, 1, 1, true)
+    GameTooltip:AddLine(self.label:GetText())
+    GameTooltip:AddLine("Puts one craft's reagents on your shopping list (a press each). At the auction house the list shows what you want, what you have and what's left to buy. Things a vendor sells are named in chat instead, once you've opened that vendor's shop.", 1, 1, 1, true)
     GameTooltip:Show()
 end)
 panel.shop:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -324,9 +354,17 @@ panel.plan:SetScript("OnClick", function() ns.PlanRecipe(ns.SelectedRecipe()) en
 -- "Crafting" list).
 function ns.AddRecipeToList(recipe)
     if not (recipe and ns.AddToList) then return nil end
+    -- What vendors sell stays off the auction house list.
+    local buy, vendor = {}, {}
+    for _, reagent in ipairs(recipe.reagents) do
+        if ns.VendorSells(reagent.id) then vendor[#vendor + 1] = ("%s x%d"):format(ItemName(reagent.id), reagent.n)
+        else buy[#buy + 1] = reagent end
+    end
+    if #vendor > 0 then ns.Print(("Buy from a vendor: %s."):format(table.concat(vendor, ", "))) end
+    if #buy == 0 then return nil end
     local list = ns.CurrentList() or ns.NewList("Crafting")
     local names = {}
-    for _, reagent in ipairs(recipe.reagents) do
+    for _, reagent in ipairs(buy) do
         local item = ns.AddToList(list, reagent.id, ItemName(reagent.id), reagent.n)
         names[#names + 1] = ("%s x%d"):format(item.name, reagent.n)
     end
@@ -675,12 +713,19 @@ local function Anchor(window)
         panel:ClearAllPoints()
         panel:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0)
         panel:SetPoint("TOPRIGHT", dock, "TOPRIGHT", 0, 0)
+        -- On CraftingMate's layer, which moves up over an open quest window.
+        local okStrata, strata = pcall(dock.GetFrameStrata, dock)
+        if okStrata and Text(strata) and panel.strata ~= strata then
+            panel.strata = strata
+            pcall(panel.SetFrameStrata, panel, strata)
+        end
         pcall(panel.SetFrameLevel, panel, (tonumber(dock:GetFrameLevel()) or 1) + 5)
         return
     end
     if panel:GetParent() ~= UIParent then
         panel:SetParent(UIParent)
         panel:SetFrameStrata("HIGH")
+        panel.strata = nil
         panel:SetClampedToScreen(true)
     end
     panel:ClearAllPoints()
@@ -707,7 +752,7 @@ function ns.RefreshCraft()
     for i = 1, MAX_ROWS do
         local line, row = panel.rows[i], figures.rows[i]
         if row and i <= shown then
-            line.left:SetText(("%s x%d"):format(row.name, row.n))
+            line.left:SetText(("%s x%d%s"):format(row.name, row.n, row.vendor and " |cffaaaaaa(vendor)|r" or ""))
             line.right:SetText(Money(row.total))
             line.left:Show(); line.right:Show()
         else
@@ -761,7 +806,10 @@ function ns.RefreshCraft()
     panel.shop.label:SetTextColor(nobody and 1 or 0.9, nobody and 0.82 or 0.9, nobody and 0.3 or 0.9)
     panel.plan.label:SetTextColor(altsHelp and 0.4 or 0.9, altsHelp and 0.9 or 0.9, altsHelp and 0.4 or 0.9)
     panel.altsHelp, panel.nobodyHas = altsHelp, nobody
-    if type(AltGlance_PlanAdd) == "function" and recipe.name then
+    -- With all of it in hand, buying is for making more.
+    panel.shop.label:SetText(mine > 0 and "Buy more: add to shopping list" or "Buy these: add to shopping list")
+    -- Only when your alts hold something that gets you more.
+    if altsHelp and type(AltGlance_PlanAdd) == "function" and recipe.name then
         panel.plan:ClearAllPoints()
         panel.plan:SetPoint("TOPLEFT", 10, bottom - 30)
         panel.plan:Show()

@@ -311,9 +311,35 @@ do
     panel.plan.__scripts.OnClick(panel.plan)
     check(planned and planned.r.name == "Bolt of Linen" and #planned.r.reagents == 2 and planned.n == 1
         and PRINTED[#PRINTED]:find("Planned Bolt of Linen x3 here", 1, true), "pressing it plans one craft, with its reagents: " .. PRINTED[#PRINTED])
+    -- Alts hold nothing that helps: no plan button, and buying is "more" once you have it all.
+    local realHolders = AltGlance_Holders
+    AltGlance_Holders = function() return {} end
+    ns.RefreshCraft()
+    check(not panel.plan:IsShown() and panel.shop.label:GetText() == "Buy these: add to shopping list", "alts with none of it: no plan button")
+    C_Item.GetItemCount = function(id) return 10 end
+    ns.RefreshCraft()
+    check(not panel.plan:IsShown() and panel.shop.label:GetText() == "Buy more: add to shopping list", "everything in hand: Buy more, no plan button")
+    AltGlance_Holders = realHolders
     AltGlance_PlanAdd = nil
     ns.RefreshCraft()
     check(not panel.plan:IsShown(), "without AltGlance, no plan button")
+    -- A vendor's unlimited goods: learned at the shop, priced there, kept off the auction list.
+    local SHOP = { { 2320, 50, 5, -1 }, { 2589, 10, 1, 3 }, { 777, 10, 1, -1, true } }
+    local realMerchant = C_MerchantFrame
+    GetMerchantNumItems = function() return #SHOP end
+    GetMerchantItemID = function(i) return SHOP[i][1] end
+    C_MerchantFrame = { GetItemInfo = function(i) local s = SHOP[i] return { price = s[2], stackCount = s[3], numAvailable = s[4], hasExtendedCost = s[5] or false } end }
+    Fire("MERCHANT_SHOW")
+    check(ns.VendorSells(2320) == 10 and not ns.VendorSells(2589) and not ns.VendorSells(777), "unlimited goods for money are learned, by the one; limited stock and tokens aren't")
+    local rows = ns.CraftNumbers(recipe).rows
+    check(rows[2].vendor and rows[2].each == 10 and not rows[1].vendor, "the craft costs the vendor's price for it")
+    local realAdd, added = ns.AddToList, {}
+    ns.AddToList = function(_, id, name) added[#added + 1] = id; return { name = name } end
+    ns.AddRecipeToList(recipe)
+    check(#added == 1 and added[1] == 2589 and PRINTED[#PRINTED - 1]:find("Buy from a vendor: Coarse Thread x1.", 1, true), "only the rest goes on the list, the vendor's is named: " .. tostring(PRINTED[#PRINTED - 1]))
+    ns.AddToList = realAdd
+    ns.db.vendorSells, C_MerchantFrame, GetMerchantNumItems, GetMerchantItemID = nil, realMerchant, nil, nil
+    if ns.db.lists then for i = #ns.db.lists, 1, -1 do if ns.db.lists[i].name == "Crafting" then table.remove(ns.db.lists, i) end end end
     AltGlance_Holders, C_Item.GetItemCount = nil, realCount
 end
 -- Get these from my bank (1.0.11): one craft's worth (2 linen, 1 thread).

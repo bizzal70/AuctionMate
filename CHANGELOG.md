@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.11.3
+
+- Cost and profit: "Get these from my alts" shows only when your alts hold something that gets you more. It showed for every recipe.
+- With everything in hand, the other button says "Buy more", not "Buy these".
+- Things vendors always have (spring water, thread) use the vendor's price, marked "vendor", and stay off your auction house shopping list: chat names them instead. AuctionMate learns them when you open a vendor's shop.
+
 ## 1.11.2
 
 - Cost and profit: a material the game hadn't loaded yet gets its name a moment later, not "item 2672".
