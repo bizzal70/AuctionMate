@@ -862,8 +862,22 @@ function ns.MyCharacters()
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     faction = Usable(faction) and faction or nil
     local found, list = {}, {}
+    -- Forgotten in AltGlance, JunkMate, MailMate or BagMate (a deleted
+    -- character) and not played since: not one of yours any more.
+    local alts = type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" and AltGlanceDB.chars or {}
+    local function Gone(key, record)
+        if key == guid then return false end
+        local seen = math.max(tonumber(record.seen) or 0, tonumber(type(alts[key]) == "table" and alts[key].seen) or 0)
+        for _, name in ipairs({ "AltGlanceDB", "JunkMateDB", "MailMateDB", "BagMateDB" }) do
+            local db = _G[name]
+            local when = type(db) == "table" and type(db.forgotten) == "table" and tonumber(db.forgotten[key])
+            if when and seen <= when then return true end
+        end
+        return false
+    end
     local function Add(key, record)
         if type(key) ~= "string" or type(record) ~= "table" or found[key] then return end
+        if Gone(key, record) then return end
         if server and key:match("^Player%-(%d+)%-") ~= server then return end
         if faction and record.faction and record.faction ~= faction then return end
         if type(record.name) ~= "string" or type(record.classFile) ~= "string" then return end

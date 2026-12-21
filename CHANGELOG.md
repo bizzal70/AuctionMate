@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.11.6
+
+- Characters you deleted (and removed in AltGlance, JunkMate, MailMate or BagMate) are gone from "Usable by" and "Upgrade for" on tooltips too.
+
 ## 1.11.5
 
 - Upgrades, just after login: it waits for the game to load what you wear. It said "you wear 0" and called gear goals you already meet open.

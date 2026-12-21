@@ -595,6 +595,24 @@ do
     ns.db.chars["Player-11-0002"] = nil
     AltGlanceDB = nil
     check(ns.UsableByLines(1) == nil, "with only this character known, no line")
+    do
+        local chars, glance, guid = ns.db.chars, AltGlanceDB, UnitGUID("player")
+        local server = guid:match("^Player%-(%d+)%-")
+        local gone = "Player-" .. server .. "-0DEAD001"
+        local function Names()
+            local names = {}
+            for _, char in ipairs(ns.MyCharacters()) do names[char.name] = true end
+            return names
+        end
+        ns.db.chars = { [gone] = { name = "Oldie", classFile = "WARRIOR", level = 11, seen = 100 } }
+        AltGlanceDB = { chars = {}, forgotten = {} }
+        check(Names().Oldie, "a character of yours is listed")
+        AltGlanceDB.forgotten[gone] = 200
+        check(not Names().Oldie, "deleted and forgotten in AltGlance: not listed any more")
+        ns.db.chars[gone].seen = 300
+        check(Names().Oldie, "played again since: listed again")
+        ns.db.chars, AltGlanceDB = chars, glance
+    end
     C_Item.GetItemInfo, AltGlanceDB = savedInfo, savedAlts
     UnitGUID, UnitLevel, UnitClass, UnitName = savedGUID, savedLevel, savedClass, savedName
     ns.db.chars = nil
