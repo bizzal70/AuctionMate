@@ -1303,6 +1303,13 @@ do
     C_Item.GetItemStats = function(link) return STATS[link] end
     local holy = ns.GearCompare("int:staff", "INVTYPE_2HWEAPON", { [16] = "str:mace" }, "PALADIN", "PALADIN/holy")
     local ret = ns.GearCompare("int:staff", "INVTYPE_2HWEAPON", { [16] = "str:mace" }, "PALADIN", "PALADIN/retribution")
+    -- 1.11.4: a Protection character's shield is never traded for a two-hander.
+    local both = { [16] = "int:staff", [17] = "int:staff" }
+    local prot = ns.GearCompare("str:mace", "INVTYPE_2HWEAPON", both, "WARRIOR", "WARRIOR/protection")
+    check(prot.verdict == "worse" and prot.gain < 0 and prot.stats[1].text == "no shield", "Protection: a two-hander costs the shield, so it's worse")
+    local arms = ns.GearCompare("str:mace", "INVTYPE_2HWEAPON", both, "WARRIOR", "WARRIOR/arms")
+    check(arms.verdict == "better", "Arms: the same two-hander is better: " .. arms.verdict)
+    check(not ns.CostsShield("WARRIOR/protection", "INVTYPE_WEAPON") and not ns.CostsShield("WARRIOR/protection", "INVTYPE_SHIELD"), "one-handers and shields are fine for Protection")
     check(holy.verdict == "better" and holy.spec == "PALADIN/holy" and holy.gain > 0, "a caster staff is better for a Holy paladin")
     check(ret.verdict == "worse" and ret.gain < 0, "and worse for a Retribution one")
 

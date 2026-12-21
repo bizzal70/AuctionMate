@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.11.4
+
+- **Protection keeps its shield.** For a Protection warrior or paladin, a two-handed weapon (or anything else that takes the shield's place) is no longer called better or listed under Upgrades, however its stats add up. Its comparison says "no shield".
+
 ## 1.11.3
 
 - Cost and profit: "Get these from my alts" shows only when your alts hold something that gets you more. It showed for every recipe.

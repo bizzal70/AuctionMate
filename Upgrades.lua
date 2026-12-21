@@ -207,6 +207,7 @@ local function Look(entry, me, gear, plan, ask)
     -- Item level alone isn't enough: it has to be no worse for your path.
     if not pick then
         if result.verdict == "worse" or (result.gain or 0) <= 0 then return nil end
+        if ns.CostsShield(me.spec, equipLoc) then return nil end
         if not ns.FitsPath(stats, ns.WornStats(equipLoc, gear), ns.SpecWeights and ns.SpecWeights(me.spec),
             classID, subclassID, equipLoc, gear[slot]) then return nil end
     end

@@ -727,6 +727,16 @@ local function Weight(classFile, entry, spec)
     return weight, weight == 0
 end
 
+-- Specs built around a shield: a two-hander, or anything else in the off
+-- hand, is never an upgrade for them, whatever its stats add up to (seen
+-- 2026-12-20: a two-handed sword suggested to a Protection warrior, its
+-- Stamina outweighing the shield's Armor).
+local SHIELD_SPECS = { ["WARRIOR/protection"] = true, ["PALADIN/protection"] = true }
+local NO_SHIELD = { INVTYPE_2HWEAPON = true, INVTYPE_WEAPONOFFHAND = true, INVTYPE_HOLDABLE = true }
+function ns.CostsShield(specKey, equipLoc)
+    return SHIELD_SPECS[specKey] == true and NO_SHIELD[equipLoc] == true
+end
+
 -- The comparison for one character: { verdict = "better", "same" or
 -- "worse", stats = { { text, up } } (what matters to the class first),
 -- small = how many small changes were left out, instead = what it replaces
@@ -785,6 +795,11 @@ function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
     elseif score >= 1 then result.verdict = "better"
     elseif score <= -1 then result.verdict = "worse"
     else result.verdict = "same" end
+    -- It would take off the shield their spec is built around.
+    if gear[17] and ns.CostsShield(specKey, equipLoc) then
+        result.verdict, result.gain = "worse", math.min(score, -1)
+        table.insert(result.stats, 1, { text = "no shield", up = false })
+    end
     return result
 end
 
