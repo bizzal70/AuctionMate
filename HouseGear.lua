@@ -22,6 +22,7 @@ do
         ["no SecondOpinion"] = "Let an AI pick your gear. SecondOpinion (free, by the same author) watches how you play and writes a report you give to any AI (ChatGPT, Claude, Gemini). The AI sends back a plan, and the gear it wants shows here: the items for sale that suit your talents, with the AI's own picks first. Get SecondOpinion (0.11.0 or later) on CurseForge.",
         ["no plan"] = "No SecondOpinion plan for this character yet. In SecondOpinion, press Ask my AI and ask for a plan with gear goals (a slot and an item level); they show here.",
         ["no gear goals"] = "Your SecondOpinion plan has no gear steps. Ask your AI for gear goals (a slot and an item level, like Main hand, item level 22) and they show here.",
+        ["loading"] = "The game is still loading the gear you wear. One moment...",
         ["all met"] = "You meet every gear goal in your SecondOpinion plan. Ask your AI for the next ones.",
     }
 
@@ -41,7 +42,7 @@ do
         end)
         local groupDone = {}
         for _, goal in ipairs(goals) do
-            local worn = goal.worn and ("you wear " .. goal.worn) or "nothing worn"
+            local worn = goal.worn and ("you wear " .. goal.worn) or goal.loading and "still loading what you wear" or "nothing worn"
             if goal.met then
                 rows[#rows + 1] = { head = ("|cff66ff66Done|r  %s: item level %d+  |cff999999(%s)|r"):format(goal.word, goal.itemLevel, worn) }
             else
@@ -49,7 +50,9 @@ do
                 local group = (goal.slot == 12 and 11) or (goal.slot == 14 and 13) or goal.slot
                 local items = not groupDone[group] and bySlot[group] or nil
                 groupDone[group] = true
-                if items then
+                if goal.loading then
+                    -- Nothing to say yet.
+                elseif items then
                     for _, item in ipairs(items) do rows[#rows + 1] = item end
                 else
                     rows[#rows + 1] = { head = "|cff999999   Nothing for sale yet that meets it and suits your path.|r" }

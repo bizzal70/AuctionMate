@@ -41,16 +41,18 @@ local PLAN_SLOTS = { head = 1, neck = 2, shoulder = 3, back = 15, cloak = 15, ch
 local GROUP = { [12] = 11, [14] = 13 }
 local function Group(slot) return GROUP[slot] or slot end
 
--- The item level of what you wear in a slot, or nil for an empty one.
+-- The item level of what you wear in a slot, or nil for an empty one; nil
+-- and true while the game is still loading it (just after login).
 local function WornLevel(slot)
     local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
     if type(link) ~= "string" then return nil end
     if C_Item and C_Item.GetDetailedItemLevelInfo then
         local ok, level = pcall(C_Item.GetDetailedItemLevelInfo, link)
-        if ok and tonumber(level) then return tonumber(level) end
+        if ok and (tonumber(level) or 0) > 0 then return tonumber(level) end
     end
     local ok, name, _, _, level = pcall(C_Item.GetItemInfo, link)
-    return ok and name and tonumber(level) or 0
+    if ok and name and (tonumber(level) or 0) > 0 then return tonumber(level) end
+    return nil, true
 end
 
 -- The plan you follow now and its gear goals, each with where it's worn
@@ -71,8 +73,9 @@ function ns.ActivePlan()
         local level = tonumber(goal.itemLevel)
         if slot and level and not seen[slot] then
             seen[slot] = true
-            local worn = WornLevel(slot)
+            local worn, loading = WornLevel(slot)
             local met = worn ~= nil and worn >= level
+            if loading then out.loading = (out.loading or 0) + 1 end
             -- The AI's picks for this goal (item numbers, best first).
             local picks, rank = {}, {}
             for _, id in ipairs(type(goal.picks) == "table" and goal.picks or {}) do
@@ -80,8 +83,8 @@ function ns.ActivePlan()
                 if id and not rank[id] then picks[#picks + 1] = id; rank[id] = #picks end
             end
             out.goals[#out.goals + 1] = { slot = slot, word = SLOT_WORDS[slot], itemLevel = level,
-                text = goal.text, why = goal.why, worn = worn, met = met, picks = picks, pickRank = rank }
-            if not met then out.open = out.open + 1 end
+                text = goal.text, why = goal.why, worn = worn, loading = loading, met = met, picks = picks, pickRank = rank }
+            if not met and not loading then out.open = out.open + 1 end
         end
     end
     if #out.goals == 0 then return out, "no gear goals" end
@@ -93,7 +96,7 @@ end
 local function Wanted(plan, slot)
     local need, which
     for _, goal in ipairs(plan and plan.goals or {}) do
-        if not goal.met and Group(goal.slot) == slot and (not need or goal.itemLevel < need) then need, which = goal.itemLevel, goal end
+        if not goal.met and not goal.loading and Group(goal.slot) == slot and (not need or goal.itemLevel < need) then need, which = goal.itemLevel, goal end
     end
     return need, which
 end
@@ -266,7 +269,7 @@ local function Stamp(me, gear, plan)
     local parts = { tostring(me.name), tostring(me.level), tostring(me.spec) }
     for slot = 1, 18 do parts[#parts + 1] = type(gear) == "table" and tostring(gear[slot] or "") or "" end
     for _, goal in ipairs(plan.goals) do
-        parts[#parts + 1] = goal.slot .. ":" .. goal.itemLevel .. (goal.met and "+" or "") .. ":" .. table.concat(goal.picks or {}, ",")
+        parts[#parts + 1] = goal.slot .. ":" .. goal.itemLevel .. (goal.met and "+" or goal.loading and "?" or "") .. ":" .. table.concat(goal.picks or {}, ",")
     end
     return table.concat(parts, "|")
 end
@@ -280,7 +283,9 @@ function ns.FindUpgrades(done)
     local base = { plan = plan, goals = plan and plan.goals or {}, list = {}, looked = 0, waiting = 0,
         spec = me.spec, specFrom = specFrom, level = me.level, me = me }
     if not plan or why or plan.open == 0 then
-        base.noPlan = why or (plan and plan.open == 0 and "all met") or "no plan"
+        base.noPlan = why or (plan and (plan.loading and "loading" or plan.open == 0 and "all met")) or "no plan"
+        -- What you wear is still loading: ask again in a moment.
+        if base.noPlan == "loading" then base.waiting = plan.loading end
         cache = nil
         done(base)
         return
@@ -343,7 +348,7 @@ function ns.FindUpgrades(done)
             return
         end
         if job == this then job = nil end
-        base.list, base.looked, base.waiting, base.stamp, base.version = Finish(found), #candidates, this.waiting, stamp, version
+        base.list, base.looked, base.waiting, base.stamp, base.version = Finish(found), #candidates, this.waiting + (plan.loading or 0), stamp, version
         -- For SecondOpinion's report: the best several for each goal (found
         -- is sorted now), so your AI can choose among them.
         local choices, per = {}, {}
@@ -439,7 +444,7 @@ function AuctionMate_GearChoices()
     local out = { when = result.when, looked = result.looked, waiting = result.waiting, goals = {} }
     local bySlot = {}
     for _, goal in ipairs(result.goals or {}) do
-        if not goal.met then
+        if not goal.met and not goal.loading then
             local copy = { word = goal.word, itemLevel = goal.itemLevel, worn = goal.worn, picks = goal.picks, items = {} }
             out.goals[#out.goals + 1] = copy
             bySlot[Group(goal.slot)] = bySlot[Group(goal.slot)] or copy
@@ -462,7 +467,7 @@ end
 local function Settle(pass)
     if pass > 20 or job then return end
     ns.FindUpgrades(function(result)
-        if (result.waiting or 0) > 0 and not result.noPlan and C_Timer and C_Timer.After then
+        if (result.waiting or 0) > 0 and (not result.noPlan or result.noPlan == "loading") and C_Timer and C_Timer.After then
             C_Timer.After(5, function()
                 if cache == result then cache = nil end
                 ns.Try("SettleUpgrades", Settle, pass + 1)

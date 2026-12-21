@@ -386,7 +386,7 @@ function view.build(_, parent)
     bags = H.List(parent, {
         icon = true, nameTitle = "In your bags",
         columns = {
-            { key = "count", title = "Have", width = 36 },
+            { key = "count", title = "Have", width = 48 },
             { key = "worth", title = "Usual, each", width = 96 },
         },
         fill = function(row, candidate)

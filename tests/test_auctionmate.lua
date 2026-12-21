@@ -1415,6 +1415,27 @@ do
     ns.ForgetUpgrades()
     ns.FindUpgrades(function(result) got = result end)
     check(not Names(got):find("Big Maul", 1, true), "a few levels off: not shown, only what you can wear now: " .. Names(got))
+    -- Just after login what you wear isn't loaded: wait, don't call goals open.
+    do
+        local mace, tunic = INFO["str:mace"], INFO["chest:worn"]
+        local real = C_Item.GetDetailedItemLevelInfo
+        C_Item.GetDetailedItemLevelInfo = function() return 0 end
+        INFO["chest:worn"] = nil
+        ns.ForgetUpgrades()
+        ns.FindUpgrades(function(result) got = result end)
+        local worn
+        for _, goal in ipairs(got.goals) do if goal.slot == 5 then worn = goal end end
+        check(got.plan.open == 2 and worn.loading and not worn.worn and got.waiting >= 1, "a goal whose worn item is still loading isn't open, and it looks again")
+        INFO["str:mace"] = nil
+        local goals = PLAN.goals
+        PLAN.goals = { goals[1], goals[3] }
+        ns.ForgetUpgrades()
+        ns.FindUpgrades(function(result) got = result end)
+        check(got.noPlan == "loading" and got.waiting == 2 and #got.list == 0, "nothing loaded yet: it says so, not that all is met")
+        PLAN.goals = goals
+        INFO["str:mace"], INFO["chest:worn"], C_Item.GetDetailedItemLevelInfo = mace, tunic, real
+        ns.ForgetUpgrades()
+    end
     -- SecondOpinion owns the plan.
     SecondOpinion_ActivePlan = nil
     ns.ForgetUpgrades(); ns.ForgetTags()

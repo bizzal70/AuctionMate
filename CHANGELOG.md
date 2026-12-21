@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.11.5
+
+- Upgrades, just after login: it waits for the game to load what you wear. It said "you wear 0" and called gear goals you already meet open.
+- Sell: the "Have" heading is no longer cut off.
+- Buy says "1 kind of thing found", not "1 kinds".
+
 ## 1.11.4
 
 - **Protection keeps its shield.** For a Protection warrior or paladin, a two-handed weapon (or anything else that takes the shield's place) is no longer called better or listed under Upgrades, however its stats add up. Its comparison says "no shield".

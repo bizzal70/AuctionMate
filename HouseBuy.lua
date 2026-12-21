@@ -318,7 +318,7 @@ function H.ShowResults(keep, added)
     end
     results:SetItems(list, message, keep)
     if H.Current() == "buy" and not item then
-        if #list > 0 then H.Say(("%d%s kinds of thing found."):format(#list, FullResults() and "" or "+")) end
+        if #list > 0 then H.Say(("%d%s %s of thing found."):format(#list, FullResults() and "" or "+", #list == 1 and FullResults() and "kind" or "kinds")) end
         H.PadRefresh(not keep and not drilling and results.rows[1] and results.rows[1]:IsShown() and results.rows[1] or nil)
     end
 end
