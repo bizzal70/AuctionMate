@@ -193,8 +193,11 @@ function ns.CraftSupply(recipe)
         local mineMail = 0
         for _, holder in ipairs(holders or {}) do
             if holder.me then
+                -- Your own name stays your own: AltGlance's name for you
+                -- (its full "Bizzal Wolfbane" when a name is shared) made the
+                -- line read "Bizzal (you)" or "Bizzal Wolfbane (you)"
+                -- depending on whether AltGlance listed you as a holder.
                 mineMail = holder.mail or 0
-                if holder.name then you.name = holder.name end
             else
                 local char = Char(holder.key or holder.name, holder.name, holder.classFile, false)
                 char.have[reagent.id] = (char.have[reagent.id] or 0) + (holder.total or 0)

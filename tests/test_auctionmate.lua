@@ -280,6 +280,10 @@ end
 -- Who can make it: AltGlance's holders (this realm and faction only).
 do
     local realCount = C_Item.GetItemCount
+    local realUnitName = UnitName
+    -- 1.11.7: your own line keeps your own name, even when AltGlance knows
+    -- you by your full one (it said "Bizzal (you)" or "Bizzal Wolfbane (you)").
+    UnitName = function(unit) if unit == "player" then return "Shannizz" end return realUnitName(unit) end
     C_Item.GetItemCount = function(id) return ({ [2589] = 2, [2320] = 0 })[id] or 0 end
     AltGlance_Holders = function(id)
         if id == 2589 then
@@ -292,15 +296,15 @@ do
     local supply = ns.CraftSupply(recipe)
     local byName = {}
     for _, char in ipairs(supply.chars) do byName[char.name] = char end
-    check(byName["Bank Alt"].crafts == 1 and byName["Shannizz Wolfbane"].crafts == 0 and byName["Crafter"].crafts == 0,
+    check(byName["Bank Alt"].crafts == 1 and byName["Shannizz"].crafts == 0 and byName["Crafter"].crafts == 0,
         "each character's crafts from what they hold (2 linen and 1 thread a craft)")
-    check(byName["Shannizz Wolfbane"].have[2589] == 4 and byName["Shannizz Wolfbane"].me, "you: your bags and bank now, plus mail waiting")
+    check(byName["Shannizz"].have[2589] == 4 and byName["Shannizz"].me, "you: your bags and bank now, plus mail waiting")
     check(supply.chars[1].name == "Bank Alt" and supply.together == 4, "who makes most first; all together makes 4")
     ns.RefreshCraft()
     local text = PanelText()
     check(text:find("ON YOUR CHARACTERS", 1, true) and text:find("Bank Alt", 1, true) and text:find("makes 1", 1, true)
         and text:find("Linen Cloth 9/2", 1, true) and text:find("All together", 1, true) and text:find("makes 4", 1, true)
-        and text:find("Shannizz Wolfbane (you)", 1, true), "the panel lists them, what they hold, and all together: " .. text)
+        and text:find("Shannizz (you)", 1, true) and not text:find("Shannizz Wolfbane", 1, true), "the panel lists them, what they hold, and all together: " .. text)
     -- Plan this craft here: AltGlance takes it, one craft a press.
     local planned
     AltGlance_PlanAdd = function(profession, r, n) planned = { r = r, n = n }; return 3 end
@@ -340,7 +344,7 @@ do
     ns.AddToList = realAdd
     ns.db.vendorSells, C_MerchantFrame, GetMerchantNumItems, GetMerchantItemID = nil, realMerchant, nil, nil
     if ns.db.lists then for i = #ns.db.lists, 1, -1 do if ns.db.lists[i].name == "Crafting" then table.remove(ns.db.lists, i) end end end
-    AltGlance_Holders, C_Item.GetItemCount = nil, realCount
+    AltGlance_Holders, C_Item.GetItemCount, UnitName = nil, realCount, realUnitName
 end
 -- Get these from my bank (1.0.11): one craft's worth (2 linen, 1 thread).
 do

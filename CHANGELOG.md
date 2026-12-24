@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.11.7
+
+- **Your own line in "On your characters" always uses your own name.** It used to switch between "Bizzal (you)" and "Bizzal Wolfbane (you)" from one recipe to the next, depending on whether AltGlance had you down as holding a reagent.
+
 ## 1.11.6
 
 - Characters you deleted (and removed in AltGlance, JunkMate, MailMate or BagMate) are gone from "Usable by" and "Upgrade for" on tooltips too.
