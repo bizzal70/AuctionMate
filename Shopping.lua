@@ -484,7 +484,7 @@ function ns.ShowItemTip(row)
     local item = list and list.items[row.index]
     if not item then return end
     local need, cost, each, source, days, seen = ns.StillNeeded(item)
-    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    if not ns.PadHints.Own(row, "ANCHOR_RIGHT") then return end
     GameTooltip:SetText(item.name, 1, 1, 1)
     GameTooltip:AddLine(("Have %d of %d wanted"):format(math.min(item.want, ns.HaveCount(item)), item.want), 0.85, 0.85, 0.85)
     if each then

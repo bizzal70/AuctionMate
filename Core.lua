@@ -1110,6 +1110,29 @@ local function HouseTip(tooltip, data)
     end
 end
 
+-- The same for the strip along the bottom of the window (PadHints.lua):
+-- better or worse for you, your plan, and which of your characters.
+function ns.StripLines(tip, itemID, link)
+    local function Add(lines)
+        for _, line in ipairs(lines or {}) do
+            if line.right then
+                tip:AddDoubleLine(line[1], line.right[1], line[2], line[3], line[4], line.right[2], line.right[3], line.right[4])
+            else
+                tip:AddLine(line[1], line[2], line[3], line[4])
+            end
+        end
+        return lines and lines[1] ~= nil
+    end
+    if Add(ns.ForYouLines(itemID, link)) and ns.H then ns.H.compared = true end
+    local _, words
+    if ns.UpgradeTag then _, words = ns.UpgradeTag(itemID) end
+    for line in tostring(words or ""):gmatch("[^\n]+") do tip:AddLine(line, 0.4, 0.8, 1) end
+    if ns.db and ns.db.enabled and ns.db.usableBy ~= false then
+        local lines = ns.UsableByLinesKept(itemID, link)
+        if lines then Add(ns.ShortUsable(lines)) end
+    end
+end
+
 local function AddUsableBy(tooltip, data)
     -- Who could use what you're already wearing is no help, and long.
     if IsEquippedTip(tooltip) then return end

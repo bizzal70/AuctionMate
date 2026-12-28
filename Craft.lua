@@ -299,7 +299,7 @@ do
     panel.shop.label:SetText("Buy these: add to shopping list")
 end
 panel.shop:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if not ns.PadHints.Own(self, "ANCHOR_RIGHT") then return end
     GameTooltip:AddLine(self.label:GetText())
     GameTooltip:AddLine("Puts one craft's reagents on your shopping list (a press each). At the auction house the list shows what you want, what you have and what's left to buy. Things a vendor sells are named in chat instead, once you've opened that vendor's shop.", 1, 1, 1, true)
     GameTooltip:Show()
@@ -323,7 +323,7 @@ do
     panel.plan.label:SetText("Get these from my alts: plan it here")
 end
 panel.plan:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if not ns.PadHints.Own(self, "ANCHOR_RIGHT") then return end
     GameTooltip:AddLine("Get these from my alts: plan it here")
     GameTooltip:AddLine("Adds one of this craft to AltGlance's plan, with this character as the crafter. When you log in to your other characters, those holding the reagents are reminded to send them here.", 1, 1, 1, true)
     GameTooltip:Show()
@@ -628,7 +628,7 @@ do
     panel.bank.label:SetText("Get these from my bank")
 end
 panel.bank:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if not ns.PadHints.Own(self, "ANCHOR_RIGHT") then return end
     GameTooltip:AddLine("Get these from my bank")
     GameTooltip:AddLine("Takes one craft's reagents out of this character's bank into your bags (a press each). At the bank it happens straight away. Anywhere else, the recipe goes to the top of AuctionMate's list beside your bank: press it there.", 1, 1, 1, true)
     for _, step in ipairs(ns.BankFetchPlan(ns.SelectedRecipe())) do

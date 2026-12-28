@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.14.0
+
+- **What a thing is, always in sight.** With a controller and no room beside the window for a tooltip, as on a handheld, the window has a strip along the bottom that says what the cursor is on: an item in the game's own words, or what a button does. Nothing to press and nothing covered. For gear it also says better or worse for you, and which of your characters could use it. With room beside the window, the tooltip sits there. **X Details** opens an item's whole tooltip, with what your other addons add to it; X again puts it away.
+- **The game's "Equipped" tooltip no longer lies on top of the window** unless you hold Shift or asked for details with X.
+
 ## 1.13.0
 
 - **Tooltips no longer cover the prices.** The game puts its "Equipped" tooltip on top of the auction house window when there is no room beside it. That one is now hidden, and the item's own tooltip says what it changes for you: better or worse, the stats, and what it takes the place of. Hold Shift as you point at an item to see the game's comparison anyway.

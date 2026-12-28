@@ -796,7 +796,7 @@ function view.build(_, parent)
             H.Tip(row, Fill)
             if not H.KnownLink(entry.name, entry.itemKey.itemID) then
                 H.PeekSoon(entry, function()
-                    if GameTooltip.IsOwned and GameTooltip:IsOwned(row) then H.Tip(row, Fill) end
+                    if ns.PadHints.Telling(row) or (GameTooltip.IsOwned and GameTooltip:IsOwned(row)) then H.Tip(row, Fill) end
                 end)
             end
         end,

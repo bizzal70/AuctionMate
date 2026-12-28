@@ -1897,3 +1897,42 @@ do
     for _, key in ipairs({ "GetLeft", "GetRight", "GetTop", "GetHeight" }) do rawset(frame, key, nil) end
     frame.__shown = savedShown
 end
+
+-- The strip along the bottom of the real window: the controller in use and
+-- no room beside it. The window grows, the pages keep their height.
+do
+    local H = ns.H
+    local hints, frame = ns.PadHints, H.Frame()
+    local pad, realHeight, heights, bottoms = hints.PadUI, frame.SetSize, {}, {}
+    local width, shown = UIParent.GetWidth, frame.IsVisible
+    UIParent.GetWidth = function() return 1000 end
+    hints.PadUI = function() return true end
+    frame.IsVisible = function() return true end
+    frame.GetRect = function() return 40, 0, 900, 600 end
+    frame.SetSize = function(_, _, h) heights[#heights + 1] = h end
+    H.Layout()
+    check(#heights == 2 and heights[2] > heights[1] and H.stripHeight == heights[2] - heights[1], "strip: the window grows by just the strip")
+    check(frame.padStrip.on and frame.padStrip.__shown, "strip: and it shows")
+    local row = CreateFrame("Button", nil, frame)
+    row.GetParent = function() return frame end
+    row.IsVisible = function() return true end
+    local owners, realOwner = 0, GameTooltip.SetOwner
+    GameTooltip.SetOwner = function() owners = owners + 1 end
+    H.Tip(row, function(tip) tip:SetText("Name"); tip:AddLine("What it does.") end)
+    check(owners == 0 and (frame.padStrip.columns[1].__text or ""):find("What it does.", 1, true), "strip: a tooltip of this window is written there, not opened")
+    do
+        local you, usable, info = ns.ForYouLines, ns.UsableByLinesKept, C_TooltipInfo
+        ns.ForYouLines = function() return { { "For you: Better", 0.4, 1, 0.4 } } end
+        ns.UsableByLinesKept = function() return nil end
+        C_TooltipInfo = { GetItemByID = function(id) return { id = id, lines = { { leftText = "Hat" } } } end }
+        H.Tip(row, function(tip) tip:SetItemByID(5) end)
+        local said = ""
+        for _, column in ipairs(frame.padStrip.columns) do said = said .. (column.__text or "") end
+        check(said:find("Hat", 1, true) and said:find("For you: Better", 1, true), "strip: an item says better or worse for you too")
+        ns.ForYouLines, ns.UsableByLinesKept, C_TooltipInfo = you, usable, info
+    end
+    hints.PadUI, heights = function() return false end, {}
+    H.Layout()
+    check(#heights == 1 and H.stripHeight == 0 and not frame.padStrip.__shown, "strip: without the controller the window is as it was")
+    hints.PadUI, UIParent.GetWidth, frame.IsVisible, frame.SetSize, frame.GetRect, GameTooltip.SetOwner = pad, width, shown, realHeight, nil, realOwner
+end

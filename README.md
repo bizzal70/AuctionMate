@@ -5,6 +5,9 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 ## What it does
 
 - **Its own auction house window,** in place of the game's, for keyboard and mouse, controller, or touch. "Game's window" swaps to the game's for a visit.
+
+With a controller, tooltips keep off the window: beside it where there is room. Where there isn't, as on a handheld, a strip along the bottom of the window says what the cursor is on: an item in the game's own words, or what a button does. **X** opens an item's whole tooltip, and X again puts it away.
+
 - **Tooltips keep clear of the prices.** They open beside the window and say what a piece of gear changes for you; hold Shift for the game's own comparison. The Buy panel says it too, next to the Buy button.
 - **Buy:** opens on what's still to buy on your shopping lists and what you looked at lately. Search, browse by kind, filter, and see how a price compares with the usual one.
 - **Sell:** what's in your bags, with the price filled in: 1 copper under the lowest listing (or 5% under, or the same: your choice). If the lowest is your own, it matches it. It warns you when the price is far under the usual, or when a vendor would pay more.
