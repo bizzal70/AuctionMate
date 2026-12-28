@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.12.0
+
+- **With a controller, the hints at the bottom say what each button does right now,** and change as you move: "A Buy", "Y Post", not "A choose, Y green button".
+- **Pictures that match your controller:** Cross and Circle on a PlayStation controller, A and B on an Xbox one, and Nintendo's letters on theirs. They are the game's own pictures. The Y picture on green buttons follows your controller too; it could stay an Xbox Y before.
+
 ## 1.11.8
 
 - **Shopping lists with a controller:** "Search next" on the game's own auction window no longer changes that window itself. It only asks the auction house, and the game shows the results. Changing the game's window from an addon can stop the controller's buttons working until a /reload.

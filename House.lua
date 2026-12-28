@@ -126,6 +126,7 @@ function H.PadGlyph(button, rank)
         H.glyphFrom = "drawn"
     end
     glyph:Hide()
+    glyph.art, glyph.atlas = art, known and atlas or nil
     button.glyph, button.yRank = glyph, rank or 1
     goButtons[#goButtons + 1] = button
 end
@@ -144,6 +145,12 @@ function H.MarkGo()
     local target = H.PadUI() and H.GoTarget()
     for _, button in ipairs(goButtons) do
         local on = button == target
+        -- The picture follows the controller in use (made before one was,
+        -- it stayed an Xbox Y on a PlayStation controller).
+        if on and button.glyph.atlas then
+            local atlas = ns.PadHints.Atlas("Y")
+            if atlas and atlas ~= button.glyph.atlas and pcall(button.glyph.art.SetAtlas, button.glyph.art, atlas) then button.glyph.atlas = atlas end
+        end
         if button.glyphOn ~= on then
             button.glyphOn = on
             button.glyph:SetShown(on)
@@ -657,8 +664,18 @@ function H.Layout()
     H.MarkGo()
     for _, layout in ipairs(layouts) do ns.Try("layout", layout, M) end
     if sizeButton then sizeButton:SetLabel(SIZE_LABEL[ns.db.houseSize] or SIZE_LABEL.auto) end
-    if hintText then
-        hintText:SetText(H.PadUI() and "LB RB tabs   A choose   Y green button   B back" .. (ns.db.hideBags and "" or "   LT RT bags") or "")
+    H.ShowHint()
+end
+
+-- The footer's hints: what the controller's buttons do right now.
+function H.ShowHint()
+    if not (hintText and frame) then return end
+    local line = ns.PadHints.Line(frame, { front = "{LB}{RB} Tabs", go = H.GoTarget(), close = "Back",
+        back = not ns.db.hideBags and "{LT}{RT} Bags" or nil })
+    local text = line and ns.PadHints.Fill(line, 20) or ""
+    if hintText.words ~= text then
+        hintText.words = text
+        hintText:SetText(text)
     end
 end
 function H.OnLayout(fn) layouts[#layouts + 1] = fn end
@@ -832,6 +849,7 @@ local function Create()
     footer:SetPoint("LEFT", 12, 0)
     footer:SetPoint("RIGHT", hintText, "LEFT", -12, 0)
     footer:SetWordWrap(false)
+    ns.PadHints.Watch(frame, H.ShowHint)
 
     -- LB and RB press these; they are never on screen.
     for name, by in pairs({ AuctionMateHousePrev = -1, AuctionMateHouseNext = 1 }) do
