@@ -37,7 +37,7 @@ local function NoteAll(low)
 end
 
 local function Lower(low, itemID, each)
-    if type(itemID) ~= "number" or type(each) ~= "number" or each <= 0 then return end
+    if not itemID or type(each) ~= "number" or each <= 0 then return end
     if not low[itemID] or each < low[itemID] then low[itemID] = each end
 end
 
@@ -69,11 +69,13 @@ local function ReadReplicate()
         local started = Clock()
         while index < total do
             -- count is the 3rd value, the buyout the 10th, the item ID the 17th.
-            local ok, _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = pcall(get, index)
+            local ok, _, _, count, quality, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = pcall(get, index)
             if ok and type(count) == "number" and count > 0 and type(buyout) == "number" and buyout > 0
                     and type(itemID) == "number" and Usable(count) and Usable(buyout) then
                 local each = buyout / count
-                if not low[itemID] or each < low[itemID] then low[itemID] = each end
+                Lower(low, itemID, each)
+                local version = ns.ListingVersion(index, itemID, quality)
+                if version then Lower(low, version, each) end
             end
             index = index + 1
             if index % 50 == 0 and Clock() - started > BUDGET_MS then break end

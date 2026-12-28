@@ -13,7 +13,7 @@ local addonName, ns = ...
 local FAR_BELOW = 0.5       -- warn under half the usual price
 
 local notes = {}            -- sell frame -> { big, small } lines of text
-local lowestSeen = {}       -- item ID -> { each, own } from the latest look-up
+local lowestSeen = {}       -- item ID, or its ending (ns.VersionKey) -> { each, own, others } from the latest look-up
 
 local function SellFrames()
     local house = AuctionHouseFrame
@@ -35,6 +35,16 @@ function ns.SellItemID(frame)
     if okID and ns.Usable(itemID) and type(itemID) == "number" then return itemID end
 end
 
+-- And its link, for the ending.
+local function SellLink(frame)
+    if not (frame and frame.GetItem and C_Item and C_Item.GetItemLink) then return nil end
+    local ok, location = pcall(frame.GetItem, frame)
+    if not ok or not location then return nil end
+    local okLink, link = pcall(C_Item.GetItemLink, location)
+    return okLink and ns.Usable(link) and link or nil
+end
+local function Seen(itemID, link) return lowestSeen[ns.VersionKey(itemID, link) or itemID] end
+
 local function PriceInput(frame)
     return frame.PriceInput or (frame.GetPriceInput and frame:GetPriceInput())
 end
@@ -49,9 +59,12 @@ end
 
 -- The lowest current listing of an item, from the game's look-up: copper
 -- each and whether it's your own. Commodities (stackable goods) are listed
--- by unit price, other items by buyout.
-function ns.ReadLowest(itemID, itemKey)
-    local cheapest, own
+-- by unit price, other items by buyout. With a link to gear with a random
+-- ending, only that ending's listings; the third value is then the lowest
+-- of the other endings.
+function ns.ReadLowest(itemID, itemKey, link)
+    local cheapest, own, others
+    local version = ns.VersionKey(itemID, link)
     if C_AuctionHouse.GetNumCommoditySearchResults then
         local okCount, count = pcall(C_AuctionHouse.GetNumCommoditySearchResults, itemID)
         if okCount and type(count) == "number" then
@@ -69,44 +82,50 @@ function ns.ReadLowest(itemID, itemKey)
             for i = 1, math.min(count, 50) do
                 local ok, info = pcall(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
                 local each = ok and type(info) == "table" and info.buyoutAmount
+                if version and type(each) == "number" and each > 0 and ns.VersionKey(itemID, info.itemLink) ~= version then
+                    if not (info.containsOwnerItem or info.containsAccountItem) and (not others or each < others) then others = each end
+                    each = nil
+                end
                 if type(each) == "number" and each > 0 and (not cheapest or each < cheapest) then
                     cheapest, own = each, (info.containsOwnerItem or info.containsAccountItem) and true or false
                 end
             end
         end
     end
-    return cheapest, own
+    return cheapest, own, others
 end
 
 -- The suggested price for an item from the latest look-up, or nil.
-function ns.SuggestedPrice(itemID)
-    local seen = lowestSeen[itemID]
-    return seen and ns.PostPrice(seen[1], seen[2]) or nil
+function ns.SuggestedPrice(itemID, link)
+    local seen = Seen(itemID, link)
+    return seen and seen[1] and ns.PostPrice(seen[1], seen[2]) or nil
 end
 
 -- The big line under the Post button: the price to type, or that you have.
 -- Text and colour (r, g, b), or nil when there's nothing to go by.
-function ns.SuggestLine(itemID, price)
-    local suggested = ns.SuggestedPrice(itemID)
+function ns.SuggestLine(itemID, price, link)
+    local suggested = ns.SuggestedPrice(itemID, link)
     if not suggested then return nil end
     if price == suggested then
         return "Priced at the suggestion: " .. ns.MoneyText(suggested), 0.35, 0.85, 0.35
     end
-    local why = lowestSeen[itemID][2] and "the same as your own listing" or (ns.UndercutText() .. " listing")
+    local why = Seen(itemID, link)[2] and "the same as your own listing" or (ns.UndercutText() .. " listing")
     return "Price it at " .. ns.MoneyText(suggested) .. "\n|cffbbbbbb(" .. why .. ")|r", 1, 0.82, 0.2
 end
 
 -- What the smaller lines under it say for a price: text and colour
 -- (r, g, b), or nil.
-function ns.SellNote(itemID, price)
+function ns.SellNote(itemID, price, link)
     local parts, r, g, b = {}, 0.8, 0.8, 0.8
-    local seen = lowestSeen[itemID]
-    if seen then
+    local seen = Seen(itemID, link)
+    if seen and not seen[1] then
+        parts[#parts + 1] = "None like this listed, other versions from " .. ns.MoneyText(seen[3])
+    elseif seen then
         parts[#parts + 1] = "Lowest listed: " .. ns.MoneyText(seen[1]) .. (seen[2] and " (yours)" or "")
     else
         parts[#parts + 1] = "None listed right now"
     end
-    local usual, source, days, seen = ns.UsualPrice(itemID)
+    local usual, source, days, seen = ns.UsualPrice(itemID, link)
     if usual then parts[#parts + 1] = ns.PriceWord(source, days, false, seen) .. " " .. ns.MoneyText(usual) end
     local text = table.concat(parts, ", ") .. "."
     if ns.db.warn and type(price) == "number" and price > 0 then
@@ -157,12 +176,12 @@ local function RefreshNote(frame)
     local itemID = ns.SellItemID(frame)
     if not itemID or not ns.Active() then HideNote(notes[frame]); return end
     local note = Note(frame)
-    local price = ns.GetSellPrice(frame)
-    local big, r, g, b = ns.SuggestLine(itemID, price)
+    local price, link = ns.GetSellPrice(frame), SellLink(frame)
+    local big, r, g, b = ns.SuggestLine(itemID, price, link)
     note[1]:SetText(big or " ")
     if big then note[1]:SetTextColor(r, g, b) end
     note[1]:Show()
-    local text, r2, g2, b2 = ns.SellNote(itemID, price)
+    local text, r2, g2, b2 = ns.SellNote(itemID, price, link)
     note[2]:SetText(text)
     note[2]:SetTextColor(r2, g2, b2)
     note[2]:Show()
@@ -174,12 +193,14 @@ function ns.OnSearchResults(itemID, itemKey)
     for _, frame in ipairs(SellFrames()) do
         local slotID = ns.SellItemID(frame)
         if slotID and slotID == itemID then
-            local lowest, own = ns.ReadLowest(itemID, itemKey)
-            if lowest then
-                lowestSeen[itemID] = { lowest, own }
-                if not own then ns.NotePrice(itemID, lowest) end
+            local link = SellLink(frame)
+            local lowest, own, others = ns.ReadLowest(itemID, itemKey, link)
+            local key = ns.VersionKey(itemID, link) or itemID
+            if lowest or others then
+                lowestSeen[key] = { lowest, own, others }
+                if lowest and not own then ns.NotePrice(key, lowest) end
             else
-                lowestSeen[itemID] = nil
+                lowestSeen[key] = nil
             end
             RefreshNote(frame)
         end

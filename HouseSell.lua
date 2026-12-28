@@ -18,6 +18,7 @@ local entry                  -- what is being sold: an item from Sellable()
 local quantity, price = 1, nil
 local typed = false          -- the price was changed by hand: leave it be
 local lowest, lowestOwn      -- its lowest listing, when known
+local lowestOther            -- the lowest of its other endings, when none like it is for sale
 local waiting, asked = nil, 0  -- when the look-up went out (nil: none), and how many tries
 local unsent                 -- the game ignored the look-up: when to ask again
 local unloaded, readAgain = false, 0  -- things whose details the game was still loading, and looks since
@@ -28,6 +29,12 @@ local dirty = false
 local function Duration()
     local value = ns.db.houseLength or tonumber(Call(GetCVar or function() end, "auctionHouseDurationDropdown"))
     return value == 1 and 1 or value == 3 and 3 or 2
+end
+
+-- What the list of other listings says when it's empty.
+local function Nobody()
+    local version = entry and not entry.commodity and ns.VersionKey(entry.itemID, entry.link)
+    return version and "Nobody else is selling this version right now." or "Nobody else is selling this right now."
 end
 
 local function Locate(bag, slot)
@@ -64,7 +71,8 @@ function ns.Sellable()
                         have = { key = key, itemID = itemID, bag = bag, slot = slot, location = location, commodity = commodity,
                             count = tonumber(info.stackCount) or 1, icon = info.iconFileID, quality = info.quality, link = info.hyperlink,
                             name = (info.hyperlink and info.hyperlink:match("%[(.-)%]")) or info.itemName or ("item " .. itemID) }
-                        have.usual = ns.UsualPrice(itemID)
+                        have.usual = ns.UsualPrice(itemID, info.hyperlink)
+                        have.other = not have.usual and ns.OtherVersions(itemID, info.hyperlink) or nil
                         seen[key] = have
                         list[#list + 1] = have
                     end
@@ -73,7 +81,7 @@ function ns.Sellable()
         end
     end
     table.sort(list, function(a, b)
-        local worthA, worthB = (a.usual or 0) * a.count, (b.usual or 0) * b.count
+        local worthA, worthB = (a.usual or a.other or 0) * a.count, (b.usual or b.other or 0) * b.count
         if worthA ~= worthB then return worthA > worthB end
         return a.name < b.name
     end)
@@ -157,7 +165,7 @@ end
 local lastAt
 
 function H.PickSell(chosen)
-    entry, typed, lowest, lowestOwn, pending = chosen, false, nil, nil, nil
+    entry, typed, lowest, lowestOwn, lowestOther, pending = chosen, false, nil, nil, nil, nil
     if chosen and bags then
         for index, candidate in ipairs(bags.items or {}) do if candidate == chosen then lastAt = index end end
     end
@@ -175,7 +183,9 @@ function H.PickSell(chosen)
     end
     bags:Refresh()
     H.RefreshSell()
-    if entry then H.PadRefresh(postButton) end
+    -- Nothing to post at yet, only what other versions cost: the cursor goes
+    -- to Like others, not to a greyed-out Post.
+    if entry then H.PadRefresh(not price and entry.other and priceButtons.usual or postButton) end
 end
 
 -- Something right-clicked in the bags.
@@ -195,9 +205,9 @@ function H.SellLocation(location)
 end
 
 -- What's worrying about a price, or nil.
-function ns.PriceWorry(itemID, each)
+function ns.PriceWorry(itemID, each, link)
     if not (ns.db.warn and each and each > 0) then return nil end
-    local vendor, usual = Vendor(itemID), ns.UsualPrice(itemID)
+    local vendor, usual = Vendor(itemID), ns.UsualPrice(itemID, link)
     if vendor and vendor > 0 and each * 0.95 < vendor then
         return "A vendor pays more: " .. ns.MoneyText(vendor) .. " each."
     elseif usual and each < usual * 0.5 then
@@ -218,8 +228,12 @@ function H.RefreshSell()
     local parts = {}
     if waiting then parts[#parts + 1] = "Looking up the lowest..."
     elseif lowest then parts[#parts + 1] = "Lowest now " .. ns.MoneyText(lowest) .. (lowestOwn and " (yours)" or "")
+    elseif lowestOther then parts[#parts + 1] = "None like this for sale, other versions from " .. ns.MoneyText(lowestOther)
+    elseif not entry.commodity and ns.VersionKey(entry.itemID, entry.link) then parts[#parts + 1] = "None like this for sale"
     else parts[#parts + 1] = "None for sale now" end
-    local usual, source, days, seen = ns.UsualPrice(entry.itemID)
+    local usual, source, days, seen = ns.UsualPrice(entry.itemID, entry.link)
+    local other = not usual and (lowestOther or entry.other) or nil
+    if other and not lowestOther then parts[#parts + 1] = "other versions from " .. ns.MoneyText(other) end
     if usual then parts[#parts + 1] = ns.PriceWord(source, days, false, seen) .. " " .. ns.MoneyText(usual) end
     facts:SetText(table.concat(parts, "   "))
     local most = Most()
@@ -230,12 +244,12 @@ function H.RefreshSell()
     end
     local suggestion = ns.PostPrice(lowest, lowestOwn)
     priceButtons.suggest:Allow(suggestion ~= nil)
-    priceButtons.usual:Allow(usual ~= nil)
-    priceButtons.usual:SetLabel((days and days >= 2 or not usual) and "Usual" or "Last seen")
+    priceButtons.usual:Allow(usual ~= nil or other ~= nil)
+    priceButtons.usual:SetLabel(other and "Like others" or (days and days >= 2 or not usual) and "Usual" or "Last seen")
     if price then
         local total, deposit = price * quantity, Deposit()
         sums:SetText(("You get %s when sold   (deposit %s)"):format(ns.MoneyText(total * 0.95), ns.MoneyText(deposit)))
-        local worry = ns.PriceWorry(entry.itemID, price)
+        local worry = ns.PriceWorry(entry.itemID, price, entry.link)
         warning:SetText(worry or "")
         local label
         if pending then label = "The game asks: sure? Post anyway"
@@ -246,7 +260,7 @@ function H.RefreshSell()
         postButton:Allow(not posted and not (GetMoney and (tonumber(Call(GetMoney)) or 0) < deposit))
         if GetMoney and (tonumber(Call(GetMoney)) or 0) < deposit then warning:SetText("You can't pay the deposit.") end
     else
-        sums:SetText("Give it a price.")
+        sums:SetText(other and "Give it a price, or press Like others." or "Give it a price.")
         warning:SetText("")
         postButton:SetLabel("Post")
         postButton:Allow(false)
@@ -267,7 +281,7 @@ function H.PressPost()
         H.RefreshSell()
         return
     end
-    if ns.PriceWorry(entry.itemID, price)
+    if ns.PriceWorry(entry.itemID, price, entry.link)
             and not H.Arm(postButton, entry.key, "Sure? Post anyway", H.RefreshSell) then return end
     local length = Duration()
     local ok, needsConfirm
@@ -362,13 +376,20 @@ end
 local function Answer(itemID, itemKey)
     if not (entry and entry.itemID == itemID) then return end
     waiting = nil
-    lowest, lowestOwn = ns.ReadLowest(itemID, itemKey)
-    if lowest and not lowestOwn then
+    local list = ReadCompetition(itemID, itemKey)
+    local version = not entry.commodity and ns.VersionKey(itemID, entry.link) or nil
+    lowest, lowestOwn, lowestOther = ns.ReadLowest(itemID, itemKey, entry.link)
+    if lowest then lowestOther = nil end
+    if version then
+        for _, other in ipairs(list) do other.different = ns.VersionKey(itemID, other.link) ~= version end
+        ns.NoteVersions(itemID, list)
+    elseif lowest and not lowestOwn then
         ns.NotePrice(itemID, lowest)
-        entry.usual = ns.UsualPrice(itemID) or entry.usual
-        bags:Refresh()
     end
-    competition:SetItems(ReadCompetition(itemID, itemKey), "Nobody else is selling this right now.")
+    entry.usual = ns.UsualPrice(itemID, entry.link) or entry.usual
+    if entry.usual then entry.other = nil end
+    bags:Refresh()
+    competition:SetItems(list, Nobody())
     local suggestion = ns.PostPrice(lowest, lowestOwn)
     if suggestion and not typed then
         price = ToGame(suggestion)
@@ -387,14 +408,18 @@ function view.build(_, parent)
         icon = true, nameTitle = "In your bags",
         columns = {
             { key = "count", title = "Have", width = 48 },
-            { key = "worth", title = "Usual, each", width = 96 },
+            { key = "worth", title = "Usual, each", width = 112 },
         },
         fill = function(row, candidate)
             row.icon:SetTexture(candidate.icon)
             row.name:SetText(candidate.name)
             row.name:SetTextColor(H.QualityColor(candidate.quality))
             row.count:SetText(tostring(candidate.count))
-            row.worth:SetText(candidate.usual and ns.MoneyText(candidate.usual) or "")
+            -- Grey: only other endings of it have been seen.
+            local worth = candidate.usual or candidate.other
+            row.worth:SetText(worth and ((candidate.usual and "" or "from ") .. ns.MoneyText(worth)) or "")
+            local shade = candidate.usual and 1 or 0.6
+            row.worth:SetTextColor(shade, shade, shade)
         end,
         chosen = function(candidate) return entry and candidate.key == entry.key end,
         click = function(candidate) H.PickSell(candidate) end,
@@ -461,7 +486,10 @@ function view.build(_, parent)
             local suggestion = ns.PostPrice(lowest, lowestOwn)
             if suggestion then SetPrice(suggestion); typed = false end
         end),
-        usual = H.Button(body, "Usual", 64, function() local usual = entry and ns.UsualPrice(entry.itemID); if usual then SetPrice(usual, true) end end),
+        usual = H.Button(body, "Usual", 64, function()
+            local usual = entry and (ns.UsualPrice(entry.itemID, entry.link) or lowestOther or entry.other)
+            if usual then SetPrice(usual, true) end
+        end),
         down = H.Button(body, "-5%", 48, function() if price then SetPrice(math.min(price - 1, math.floor(price * 0.95)), true) end end),
         up = H.Button(body, "+5%", 48, function() if price then SetPrice(math.max(price + 1, math.ceil(price * 1.05)), true) end end),
     }
@@ -491,7 +519,7 @@ function view.build(_, parent)
         fill = function(row, other)
             row.name:SetText(ns.MoneyText(other.price))
             row.count:SetText(tostring(other.count))
-            row.who:SetText(other.mine and "|cff66ccffyours|r" or "")
+            row.who:SetText(other.mine and "|cff66ccffyours|r" or other.different and "|cff999999other version|r" or "")
         end,
         click = function(other) SetPrice(other.mine and other.price or ns.PostPrice(other.price) or other.price, true) end,
         tip = function(other, row)

@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.16.0
+
+- **Each random ending has its own price.** An Oak Mallet "of Magic" and one "of the Bear" are different things, but shared one price: the lowest of any. Now each keeps its own, on tooltips, the Sell tab, "Against usual" and Upgrades.
+- **Sell compares like with like.** "Lowest now" and the suggested price only look at the same ending. The others are still listed, marked "other version".
+- **When none like yours is for sale, it says so,** with what the other versions cost. No price is filled in from them; "Like others" takes theirs with one press, and the controller's cursor starts there.
+- Prices you already have are kept, as the lowest of any version. The new ones fill in with the next full read of the auction house and as you look at listings.
+
 ## 1.15.0
 
 - **Shorter tooltips in the auction window.** Instead of who can use a thing and who it's no better for, one line names only the characters it helps: "Better for", or "Later" when somebody grows into it. Tooltips elsewhere keep the full lines.

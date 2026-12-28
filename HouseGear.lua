@@ -144,7 +144,7 @@ do
                 row.change:SetText(ns.CompareText(item.result))
                 -- Already yours (bought, looted): say so, rather than "for sale".
                 row.wear:SetText(Owned(item.id) and "|cff66ccffin bags|r" or item.soon and ("|cffffd100at " .. item.from .. "|r") or "|cff66ff66now|r")
-                row.price:SetText(ns.MoneyText(item.price))
+                row.price:SetText((item.priceOther and "|cff999999from|r " or "") .. ns.MoneyText(item.price))
             end,
             click = function(item)
                 H.Say(("Searching for %s."):format(item.name))
@@ -165,7 +165,8 @@ do
                     if not H.compared and item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
                     if Owned(item.id) then tip:AddLine("You have one in your bags: equip it to meet this goal.", 0.4, 0.8, 1, true) end
                     if item.soon then tip:AddLine(("Buy now, wear at level %d."):format(item.from), 1, 0.82, 0.3) end
-                    tip:AddLine(("About %s (%s)."):format(ns.MoneyText(item.price), ns.PriceWord(item.priceFrom, nil, false, item.priceSeen)), 0.8, 0.8, 0.8)
+                    if item.priceOther then tip:AddLine(("This version not seen for sale yet, others from %s."):format(ns.MoneyText(item.price)), 0.8, 0.8, 0.8, true)
+                    else tip:AddLine(("About %s (%s)."):format(ns.MoneyText(item.price), ns.PriceWord(item.priceFrom, nil, false, item.priceSeen)), 0.8, 0.8, 0.8) end
                 end)
             end,
         })

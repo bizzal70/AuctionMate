@@ -514,12 +514,12 @@ local function SetQuantity(value)
 end
 
 -- "12% under usual", and its colour.
-function ns.AgainstUsual(itemID, price, itemKey)
-    -- "of the Falcon" and the like share one item ID, and one price, with
-    -- every other ending.
-    if type(itemKey) == "table" and (tonumber(itemKey.itemSuffix) or 0) ~= 0 then return nil end
+function ns.AgainstUsual(itemID, price, itemKey, link)
+    -- "of the Falcon" and the like share one item ID with every other
+    -- ending: compared only when a link says which one it is.
+    if not ns.VersionKey(itemID, link) and type(itemKey) == "table" and (tonumber(itemKey.itemSuffix) or 0) ~= 0 then return nil end
     -- "Usual" takes several days of prices; one read says nothing.
-    local usual, _, days = ns.UsualPrice(itemID)
+    local usual, _, days = ns.UsualPrice(itemID, link)
     if not (days and days >= 2) then return nil end
     if not (usual and usual > 0 and price and price > 0) then return nil end
     local percent = math.floor((price / usual - 1) * 100 + 0.5)
@@ -636,12 +636,14 @@ function H.RefreshItem()
     title:SetTextColor(H.QualityColor(item.quality))
     itemIcon:SetTexture(item.icon)
     local usual, source, days, seen = ns.UsualPrice(item.itemID)
-    usualText:SetText(usual and (ns.PriceWord(source, days, true, seen) .. ": " .. ns.MoneyText(usual) .. " each") or "No usual price known yet")
+    local versions = false
+    for _, entry in ipairs(listed) do if ns.VersionKey(item.itemID, entry.link) then versions = true break end end
+    usualText:SetText(usual and ((versions and "Cheapest version, " or "") .. ns.PriceWord(source, days, not versions, seen) .. ": " .. ns.MoneyText(usual) .. " each") or "No usual price known yet")
     listings.heads.who:SetText(item.commodity and "Seller" or "Time left")
     -- No heading over a column with nothing in it.
     local compares = false
     for _, entry in ipairs(listed) do
-        if ns.AgainstUsual(item.itemID, entry.price, item.itemKey) then compares = true break end
+        if ns.AgainstUsual(item.itemID, entry.price, item.itemKey, entry.link) then compares = true break end
     end
     listings.heads.against:SetText(compares and "Against usual" or "")
     listings:SetItems(listed, item.waiting and "Looking it up..." or "None for sale right now.", true)
@@ -903,7 +905,7 @@ function view.build(_, parent)
         fill = function(row, entry)
             row.name:SetText(entry.price and ns.MoneyText(entry.price) or ("bid " .. ns.MoneyText(entry.bid or 0)))
             row.count:SetText(tostring(entry.quantity))
-            local text, r, g, b = ns.AgainstUsual(item and item.itemID, entry.price, item and item.itemKey)
+            local text, r, g, b = ns.AgainstUsual(item and item.itemID, entry.price, item and item.itemKey, entry.link)
             row.against:SetText(text or "")
             if text then row.against:SetTextColor(r, g, b) end
             local who = entry.seller or ""
@@ -1134,6 +1136,7 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
             item.commodity, item.waiting = false, false
             local before = picked and picked.auctionID
             ReadListings()
+            ns.NoteVersions(item.itemID, listed)
             picked = nil
             for _, entry in ipairs(listed) do if before and entry.auctionID == before then picked = entry end end
             H.RefreshItem()

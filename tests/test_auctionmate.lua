@@ -1971,3 +1971,80 @@ do
     check(#short == 1 and short[1][1] == "Better for: Alt7", "tips: the seventh character counts too: " .. tostring(short[1] and short[1][1]))
     ns.MyCharacters, ns.GearCompare, C_Item.GetItemInfo = facts, compare, info
 end
+
+-- 1.16.0: each random ending has its own price.
+do
+    local MAGIC = "|cnIQ2:|Hitem:3193::::::::20:1491:::1:12918::::::|h[Oak Mallet of Magic]|h|r"
+    local MAGIC2 = "|cnIQ2:|Hitem:3193::::::::10:1490::1:1:12918:1:28:5250:::::|h[Oak Mallet of Magic]|h|r"
+    local BEAR = "|cnIQ2:|Hitem:3193::::::::10:1490:::1:12722::::::|h[Oak Mallet of the Bear]|h|r"
+    check(ns.VersionKey(3193, MAGIC) == "3193:12918" and ns.VersionKey(3193, MAGIC2) == "3193:12918" and ns.VersionKey(3193, BEAR) == "3193:12722",
+        "endings: told apart by the link's bonus number, whoever looks and wherever it dropped")
+    check(ns.VersionKey(3193, "|Hitem:3193::::::::20:1491:::::::::|h[Oak Mallet]|h") == nil and ns.VersionKey(1, MAGIC) == nil
+        and ns.VersionKey(3193, nil) == nil and ns.VersionKey(5, "|Hitem:5::::::::20:1491:::1:3524::::::|h[Sageblade]|h") == nil,
+        "endings: none on plain things or named gear")
+    local api, junk, H = C_AuctionHouse, JunkMateDB, ns.H
+    JunkMateDB = nil
+    ns.NotePrice(3193, 2080)
+    check(ns.UsualPrice(3193, MAGIC) == nil and ns.OtherVersions(3193, MAGIC) == 2080 and ns.UsualPrice(3193) == 2080, "endings: another's price isn't this one's")
+    check(ns.PriceWorry(3193, 500, MAGIC) == nil or not ns.PriceWorry(3193, 500, MAGIC):find("usual", 1, true), "endings: no warning from another's price")
+    C_AuctionHouse = setmetatable({ GetNumCommoditySearchResults = function() return 0 end, GetNumItemSearchResults = function() return 2 end,
+        GetItemSearchResultInfo = function(_, i) return i == 1 and { itemLink = BEAR, buyoutAmount = 4078 } or { itemLink = MAGIC, buyoutAmount = 6000 } end }, { __index = api })
+    local lowest, own, others = ns.ReadLowest(3193, { itemID = 3193 }, MAGIC)
+    check(lowest == 6000 and own == false and others == 4078, "endings: the lowest is of the same ending")
+    lowest, own, others = ns.ReadLowest(3193, { itemID = 3193 }, "|Hitem:3193::::::::10:1490:::1:12726::::::|h[Oak Mallet of the Wolf]|h")
+    check(lowest == nil and others == 4078, "endings: none like it, and what the others cost")
+    check(ns.ReadLowest(3193, { itemID = 3193 }) == 4078, "endings: without a link, the lowest of all, as before")
+    ns.NoteVersions(3193, { { price = 4078, link = BEAR, mine = 0 }, { price = 6000, link = MAGIC, mine = 0 }, { price = 10, link = MAGIC, mine = 1 }, { link = MAGIC, mine = 0 } })
+    check(ns.UsualPrice(3193, MAGIC) == 6000 and ns.UsualPrice(3193, BEAR) == 4078 and ns.OtherVersions(3193, MAGIC) == nil, "endings: a look notes each, yours and bids left out")
+    local history = ns.db.history[ns.RealmKey()]
+    local today = math.floor(time() / 86400)
+    history["3193:12918"] = { { today - 1, 5000 }, { today, 5000 } }
+    check(ns.AgainstUsual(3193, 4000, { itemID = 3193, itemSuffix = 7 }, MAGIC) == "20% under", "endings: compared with its own usual price")
+    check(ns.AgainstUsual(3193, 4000, { itemID = 3193, itemSuffix = 7 }) == nil, "endings: still not without a link")
+
+    check(ns.db.history[ns.RealmKey()][3193][1][2] == 2080, "endings: a look at some endings isn't noted as the lowest of all")
+    JunkMateDB = { auction = { [ns.RealmKey()] = { prices = { [3193] = 1400 }, seen = { [3193] = time() } } } }
+    history[3193] = { { today - 1, 720 }, { today, 612 } }
+    local WOLF = "|Hitem:3193::::::::10:1490:::1:12726::::::|h[Oak Mallet of the Wolf]|h"
+    check(ns.OtherVersions(3193, WOLF) == 1400, "endings: the others' price is the newest read, not a listing gone since")
+    JunkMateDB.auction[ns.RealmKey()].seen[3193] = time() - 3 * 86400
+    check(ns.OtherVersions(3193, WOLF) == 612, "endings: or the newest search, when that is newer")
+    JunkMateDB, history[3193] = nil, { { today, 2080 } }
+
+    -- The Sell tab.
+    local kept = { C_Container, C_Item.DoesItemExist, C_AuctionHouse, C_Item.GetItemInfo }
+    local suffix = "|cnIQ2:|Hitem:3193::::::::10:1490:::1:12726::::::|h[Oak Mallet of the Wolf]|h|r"
+    C_Container = { GetContainerNumSlots = function(i) return i == 0 and 1 or 0 end,
+        GetContainerItemInfo = function(b, s) return b == 0 and s == 1 and { itemID = 3193, stackCount = 1, iconFileID = 1, quality = 2, hyperlink = suffix } or nil end }
+    C_Item.DoesItemExist = function(location) return location.slot == 1 end
+    C_AuctionHouse.GetItemCommodityStatus = function() return 1 end
+    C_AuctionHouse.GetItemKeyFromItem = function() return { itemID = 3193, itemLevel = 0, itemSuffix = 0 } end
+    C_AuctionHouse.CalculateItemDeposit = function() return 5 end
+    C_AuctionHouse.SendSearchQuery = function() end
+    AuctionMateHouse:Show()
+    local refresh, target = H.PadRefresh, nil
+    H.PadRefresh = function(button) target = button or target end
+    H.SellLocation(ItemLocation:CreateFromBagAndSlot(0, 1))
+    H.PadRefresh = refresh
+    check(target and rawget(target, "label") and target.label.__text == "Like others", "endings: the controller's cursor starts on Like others, not on a greyed-out Post")
+    check(ns.Sellable()[1].usual == nil and ns.Sellable()[1].other == 2080, "endings: the bag list knows it's the others' price")
+    Fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 3193, itemLevel = 0, itemSuffix = 0 })
+    local facts, likeOthers, marked, post
+    for _, f in ipairs(Frames()) do
+        local text, label = rawget(f, "__text"), rawget(f, "label")
+        if type(text) == "string" then
+            if text:find("None like this for sale, other versions from", 1, true) then facts = f end
+            if text:find("other version|r", 1, true) then marked = f end
+            if text == "Give it a price, or press Like others." then post = f end
+        end
+        if label and label.__text == "Like others" then likeOthers = f end
+    end
+    check(facts and marked and post, "endings: none like it for sale is said, the others are marked, and no price is filled in from them")
+    check(likeOthers and likeOthers.allowed ~= false, "endings: one press takes the others' price instead")
+    likeOthers.__scripts.OnClick(likeOthers)
+    local sums
+    for _, f in ipairs(Frames()) do local text = rawget(f, "__text"); if type(text) == "string" and text:find("^You get") then sums = text end end
+    check(sums and sums:find(ns.MoneyText(4078 * 0.95), 1, true), "endings: and that is what it is priced at: " .. tostring(sums))
+    C_Container, C_Item.DoesItemExist, C_AuctionHouse, C_Item.GetItemInfo = unpack(kept, 1, 4)
+    C_AuctionHouse, JunkMateDB = api, junk
+end

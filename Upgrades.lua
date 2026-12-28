@@ -330,10 +330,14 @@ function ns.FindUpgrades(done)
                 end
             end
             if type(entry) == "table" then
-                local price, priceFrom, _, priceSeen = ns.UsualPrice(entry.id)
+                local price, priceFrom, _, priceSeen = ns.UsualPrice(entry.id, entry.link)
+                -- Only other endings of it seen for sale: said so in the list.
+                local other = not price and ns.OtherVersions(entry.id, entry.link) or nil
+                price = price or other
                 if price then
                     local copy = {}
                     for k, v in pairs(entry) do copy[k] = v end
+                    copy.priceOther = other ~= nil
                     copy.price, copy.priceFrom, copy.priceSeen = price, priceFrom, priceSeen
                     -- The goal as the plan has it now (its words can change).
                     local _, goal = Wanted(plan, copy.slot)

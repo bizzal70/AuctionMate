@@ -127,9 +127,46 @@ end
 
 local function Today() return math.floor(time() / 86400) end
 
+-- Gear with a random ending ("of Magic", "of the Bear") shares one item ID,
+-- but each ending is its own thing with its own price. On Forever the ending
+-- is the link's bonus number (after the count of them, the 13th and 14th
+-- parts). Its price is kept under "itemID:bonus", beside the item ID's own
+-- (the lowest of any ending). Nil for anything without an ending.
+local NOT_ENDINGS = { ["3524"] = true }   -- on named dungeon gear; always the same
+function ns.VersionKey(itemID, link)
+    if type(itemID) ~= "number" or not Usable(link) or type(link) ~= "string" then return nil end
+    local parts, body = {}, link:match("item:([%-%d:]+)")
+    if not body then return nil end
+    for part in (body .. ":"):gmatch("([^:]*):") do parts[#parts + 1] = part end
+    if tonumber(parts[1]) ~= itemID then return nil end
+    for i = 14, 13 + math.min(tonumber(parts[13]) or 0, 8) do
+        if parts[i] and parts[i] ~= "" and not NOT_ENDINGS[parts[i]] then return itemID .. ":" .. parts[i] end
+    end
+end
+
+-- The full read: a listing's ending, for green to purple gear only (nothing
+-- else has one, and asking costs a little time for every listing).
+local gearIDs = {}
+function ns.ListingVersion(index, itemID, quality)
+    if not (Usable(quality) and type(quality) == "number" and quality >= 2 and quality <= 4) then return nil end
+    if not C_AuctionHouse.GetReplicateItemLink then return nil end
+    if gearIDs[itemID] == nil then
+        local classID
+        if C_Item and C_Item.GetItemInfoInstant then
+            local ok, _, _, _, _, _, class = pcall(C_Item.GetItemInfoInstant, itemID)
+            classID = ok and class or nil
+        end
+        gearIDs[itemID] = classID == nil or classID == 2 or classID == 4
+    end
+    if not gearIDs[itemID] then return nil end
+    local ok, link = pcall(C_AuctionHouse.GetReplicateItemLink, index)
+    local read = ok and Usable(link) and type(link) == "string"
+    return read and ns.VersionKey(itemID, link) or nil, read
+end
+
 -- Notes the lowest listing seen for an item now (copper each).
 function ns.NotePrice(itemID, each)
-    if type(itemID) ~= "number" or type(each) ~= "number" or each <= 0 then return end
+    if not itemID or type(each) ~= "number" or each <= 0 then return end
     local history, today = History(), Today()
     ns.priceVersion = (ns.priceVersion or 0) + 1
     local days = history[itemID] or {}
@@ -141,6 +178,22 @@ function ns.NotePrice(itemID, each)
         days[#days + 1] = { today, each }
     end
     while #days > 0 and days[1][1] <= today - KEEP_DAYS do table.remove(days, 1) end
+end
+
+-- Notes what a look at one item's listings showed: { price, link, mine }.
+-- Each ending's lowest; not the item's own price (the lowest of any ending),
+-- as the game answers a look-up of one ending with that ending only. Yours
+-- aren't a market price.
+function ns.NoteVersions(itemID, list)
+    local low = {}
+    for _, listing in ipairs(list) do
+        local version = ns.VersionKey(itemID, listing.link)
+        local mine = listing.mine and listing.mine ~= 0
+        if version and not mine and type(listing.price) == "number" then
+            if not low[version] or listing.price < low[version] then low[version] = listing.price end
+        end
+    end
+    for key, each in pairs(low) do ns.NotePrice(key, each) end
 end
 
 -- Where the dates of the full reads are kept, per auction house:
@@ -244,7 +297,7 @@ function ns.StoreFullRead(low)
     local fresh, count = {}, 0
     for itemID, each in pairs(low) do
         fresh[itemID] = math.floor(each + 0.5)
-        count = count + 1
+        if type(itemID) == "number" then count = count + 1 end   -- an ending isn't another item
     end
     -- Undated prices (from before 1.9.0) that weren't seen again are of no
     -- known age: they're let go.
@@ -310,7 +363,23 @@ end
 -- days of prices it rests on (nil for a single full read), and, when it's
 -- one sighting, when that was (time(), or nil when not known). Prices more
 -- than 30 days old aren't used.
-function ns.UsualPrice(itemID)
+-- With a link to gear with a random ending: that ending's price, or nil
+-- when it hasn't been seen (ns.OtherVersions has the others' then).
+local Known
+function ns.UsualPrice(itemID, link) return Known(ns.VersionKey(itemID, link) or itemID) end
+function ns.OtherVersions(itemID, link)
+    local version = ns.VersionKey(itemID, link)
+    if not version or Known(version) then return nil end
+    -- What they cost now, not usually: the newest price there is.
+    local days = History()[itemID]
+    local last = days and days[#days]
+    local each, seen = FlatPrice(itemID)
+    local junk, junkSeen = JunkMatePrice(itemID)
+    if junk and not (each and seen and junkSeen and seen > junkSeen) then each, seen = junk, junkSeen end
+    if last and not (each and (not seen or math.floor(seen / 86400) >= last[1])) then each = last[2] end
+    return each
+end
+function Known(itemID)
     local days = History()[itemID]
     local junkPrice, junkSeen = JunkMatePrice(itemID)
     if days and #days > 0 then
@@ -349,7 +418,18 @@ function ns.AddPriceLine(tooltip, data)
     if ns.AuctionatorLoaded() then return end
     local itemID = data and data.id
     if not Usable(itemID) or type(itemID) ~= "number" then return end
-    local each, source, days, seen = ns.UsualPrice(itemID)
+    local link = Usable(data.hyperlink) and data.hyperlink or nil
+    if not link and tooltip.GetItem then
+        local ok, _, shown = pcall(tooltip.GetItem, tooltip)
+        link = ok and Usable(shown) and shown or nil
+    end
+    local each, source, days, seen = ns.UsualPrice(itemID, link)
+    local other = not each and ns.OtherVersions(itemID, link)
+    if other then
+        tooltip:AddDoubleLine("Auction (other versions)", "from " .. ns.MoneyText(other), 1, 0.82, 0.4, 1, 1, 1)
+        tooltip:Show()
+        return
+    end
     if not each then return end
     local word = ns.PriceWord(source, days, false, seen)
     local right = ns.MoneyText(each) .. " each"
@@ -1333,7 +1413,7 @@ SlashCmdList.AUCTIONMATE = function(message)
     elseif command == "debug" then
         local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "?"
         local items = 0
-        for _ in pairs(History()) do items = items + 1 end
+        for itemID in pairs(History()) do if type(itemID) == "number" then items = items + 1 end end
         ns.Print(("version %s; %s; undercut %s; warn %s; Auctionator %s; JunkMate prices %s; %d items remembered on %s; sell window API %s."):format(
             tostring(version), ns.db.enabled and "on" or "off", tostring(ns.db.undercut), ns.db.warn and "on" or "off",
             ns.AuctionatorLoaded() and "installed" or "not installed", type(JunkMateDB) == "table" and "available" or "not available",
