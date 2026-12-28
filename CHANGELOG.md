@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.15.0
+
+- **Shorter tooltips in the auction window.** Instead of who can use a thing and who it's no better for, one line names only the characters it helps: "Better for", or "Later" when somebody grows into it. Tooltips elsewhere keep the full lines.
+- **Every character is compared.** With more than five others, the rest were left out.
+- With SwiftQuest 0.13.1 and JunkMate 0.53.1, their lines no longer repeat "For you" or tell you how to sell what you're about to buy.
+
 ## 1.14.0
 
 - **What a thing is, always in sight.** With a controller and no room beside the window for a tooltip, as on a handheld, the window has a strip along the bottom that says what the cursor is on: an item in the game's own words, or what a button does. Nothing to press and nothing covered. For gear it also says better or worse for you, and which of your characters could use it. With room beside the window, the tooltip sits there. **X Details** opens an item's whole tooltip, with what your other addons add to it; X again puts it away.

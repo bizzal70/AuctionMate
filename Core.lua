@@ -936,7 +936,7 @@ function ns.UsableByLines(itemID, link)
     if not facts then return nil end
     local chars = ns.MyCharacters()
     if #chars < 2 then return nil end
-    local now, later, compared, unknown = {}, {}, {}, {}
+    local now, later, laterAlts, compared, unknown = {}, {}, {}, {}, {}
     link = type(link) == "string" and link or ("item:" .. itemID)
     for _, char in ipairs(chars) do
         local from = ns.GearLevelFor(facts, char.classFile)
@@ -950,9 +950,19 @@ function ns.UsableByLines(itemID, link)
                 if result then compared[#compared + 1] = { label = label, result = result }
                 elseif not char.gear then unknown[#unknown + 1] = label end   -- worn gear not seen yet
             end
-        elseif from then later[#later + 1] = ("%s at %d"):format(label, from) end
+        elseif from then
+            later[#later + 1] = ("%s at %d"):format(label, from)
+            if not char.me then laterAlts[#laterAlts + 1] = later[#later] end
+        end
     end
-    local lines = {}
+    -- For the auction window's one line (ShortUsable): every other character.
+    local helps = { better = {}, worse = {}, unknown = unknown, later = laterAlts }
+    for _, entry in ipairs(compared) do
+        local verdict = entry.result.verdict
+        local group = verdict == "better" and helps.better or helps.worse   -- "about the same" is no help either
+        group[#group + 1] = entry.label
+    end
+    local lines = { helps = helps }
     if #now > 0 then lines[#lines + 1] = { "Usable by: " .. table.concat(now, ", "), 0.4, 1, 0.4 } end
     for i = 1, math.min(5, #compared) do
         local entry = compared[i]
@@ -972,21 +982,25 @@ function ns.UsableByLines(itemID, link)
     return lines
 end
 
--- The same lines, shorter: in the auction house window a tooltip must leave
--- room for the prices. Characters it's worse for share one line.
+-- The auction house window's version: one line with only the characters it
+-- could help ("For you" says it for the one you're on). The full lines are
+-- on tooltips everywhere else.
 function ns.ShortUsable(lines)
-    local kept, worse, skipping = {}, {}, false
-    for _, line in ipairs(lines) do
-        if line.right then
-            skipping = line.right == ns.VERDICTS.worse
-            if skipping then worse[#worse + 1] = line.who end
-        elseif line[1]:sub(1, 4) ~= "    " then
-            skipping = false
-        end
-        if not skipping then kept[#kept + 1] = line end
+    local helps = lines.helps
+    if not helps then return lines end
+    local parts = {}
+    local function Add(words, names)
+        if #names > 0 then parts[#parts + 1] = words .. table.concat(names, ", ") end
     end
-    if #worse > 0 then kept[#kept + 1] = { "Not better for: " .. table.concat(worse, ", "), 0.6, 0.6, 0.6 } end
-    return kept
+    Add("Better for: ", helps.better)
+    Add("Log in once to compare: ", helps.unknown)
+    if #parts == 0 then Add("Later: ", helps.later) end
+    if #parts > 0 then return { { table.concat(parts, "   "), 0.4, 1, 0.4 } } end
+    if #helps.worse > 0 then return { { "No better for your other characters", 0.6, 0.6, 0.6 } } end
+    for _, line in ipairs(lines) do
+        if line[1]:find("^None of your characters") then return { line } end
+    end
+    return {}
 end
 
 -- What a piece of gear would change for the character you're on: a verdict,
@@ -1131,6 +1145,20 @@ function ns.StripLines(tip, itemID, link)
         local lines = ns.UsableByLinesKept(itemID, link)
         if lines then Add(ns.ShortUsable(lines)) end
     end
+end
+
+-- For SwiftQuest and JunkMate, whose lines on the same tooltip would say it
+-- again, or say how to sell a thing you are about to buy.
+function AuctionMate_SaysForYou(tooltip, link)
+    local H = ns.H
+    if not (H and H.OwnTip and H.OwnTip(tooltip)) or H.KeepClear() then return false end
+    local itemID = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+    return itemID ~= nil and ns.ForYouLines(itemID, link) ~= nil
+end
+local BUYING = { buy = true, lists = true, gear = true }
+function AuctionMate_Buying(tooltip)
+    local H = ns.H
+    return H ~= nil and H.OwnTip ~= nil and H.OwnTip(tooltip) and BUYING[H.Current() or ""] or false
 end
 
 local function AddUsableBy(tooltip, data)

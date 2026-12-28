@@ -1855,13 +1855,17 @@ do
     check(not H.OwnTip(GameTooltip), "tips: closed, it's anyone's again")
 
     -- Shorter lines about your other characters.
-    local worse, better = ns.VERDICTS.worse, ns.VERDICTS.better
-    local short = ns.ShortUsable({ { "Usable by: A, B, C", 1, 1, 1 }, { " A", 1, 1, 1, right = worse, who = "A" }, { "    -1 Stamina", 1, 1, 1 },
-        { "    instead of X", 1, 1, 1 }, { " B", 1, 1, 1, right = better, who = "B" }, { "    +1 Stamina", 1, 1, 1 },
-        { " C", 1, 1, 1, right = worse, who = "C" }, { "    -2 Stamina", 1, 1, 1 }, { "Later: D at 12", 1, 1, 1 } })
-    local words = {}
-    for _, line in ipairs(short) do words[#words + 1] = line[1] end
-    check(table.concat(words, "/") == "Usable by: A, B, C/ B/    +1 Stamina/Later: D at 12/Not better for: A, C", "tips: who it's worse for shares one line: " .. table.concat(words, "/"))
+    local better = ns.VERDICTS.better
+    local function Short(helps)
+        local words = {}
+        for _, line in ipairs(ns.ShortUsable({ { "Usable by: A, B, C" }, { "None of your characters can use this" }, helps = helps })) do words[#words + 1] = line[1] end
+        return table.concat(words, "/")
+    end
+    check(Short({ better = { "A", "B" }, worse = { "C" }, unknown = {}, later = { "D at 12" } }) == "Better for: A, B", "tips: one line, only who it helps")
+    check(Short({ better = { "A" }, worse = {}, unknown = { "E" }, later = {} }) == "Better for: A   Log in once to compare: E", "tips: and who can't be compared yet")
+    check(Short({ better = {}, worse = { "C" }, unknown = {}, later = { "D at 12" } }) == "Later: D at 12", "tips: nobody now, somebody later")
+    check(Short({ better = {}, worse = { "C" }, unknown = {}, later = {} }) == "No better for your other characters", "tips: nobody at all: it says so")
+    check(Short({ better = {}, worse = {}, unknown = {}, later = {} }) == "None of your characters can use this", "tips: nobody can wear it")
 
     -- What it changes for you, and nothing about others on the Equipped one.
     local info, stats, class, level, worn = C_Item.GetItemInfo, C_Item.GetItemStats, UnitClass, UnitLevel, ns.WornGear
@@ -1935,4 +1939,35 @@ do
     H.Layout()
     check(#heights == 1 and H.stripHeight == 0 and not frame.padStrip.__shown, "strip: without the controller the window is as it was")
     hints.PadUI, UIParent.GetWidth, frame.IsVisible, frame.SetSize, frame.GetRect, GameTooltip.SetOwner = pad, width, shown, realHeight, nil, realOwner
+end
+
+-- What the other addons ask before adding their lines to this window's tooltip.
+do
+    local H = ns.H
+    local own, clear, you, current = H.OwnTip, H.KeepClear, ns.ForYouLines, H.Current
+    local tab, mine, stays = "buy", true, false
+    H.OwnTip, H.KeepClear, H.Current = function() return mine end, function() return stays end, function() return tab end
+    ns.ForYouLines = function(id) return id == 5 and { { "For you" } } or nil end
+    check(AuctionMate_SaysForYou(GameTooltip, "|Hitem:5::|h[Hat]|h") and not AuctionMate_SaysForYou(GameTooltip, "|Hitem:6::|h[Rock]|h") and not AuctionMate_SaysForYou(GameTooltip, nil),
+        "asked: it says For you itself, for gear")
+    stays = true
+    check(not AuctionMate_SaysForYou(GameTooltip, "item:5"), "asked: not when the game's own comparison is shown instead")
+    check(AuctionMate_Buying(GameTooltip) == true, "asked: buying on the Buy tab")
+    tab = "sell"
+    check(not AuctionMate_Buying(GameTooltip), "asked: not on the Sell tab")
+    tab, mine = "buy", false
+    check(not AuctionMate_Buying(GameTooltip) and not AuctionMate_SaysForYou(GameTooltip, "item:5"), "asked: other tooltips (bags, chat) are left alone")
+    H.OwnTip, H.KeepClear, ns.ForYouLines, H.Current = own, clear, you, current
+    -- More than five others: every one is compared for the short line.
+    local facts, chars, compare, info = ns.MyCharacters, nil, ns.GearCompare, C_Item.GetItemInfo
+    C_Item.GetItemInfo = function() return "Shoes", "link", 1, 5, 5, "Armor", "Cloth", 1, "INVTYPE_FEET", 0, 0, 4, 1 end
+    ns.MyCharacters = function()
+        local list = { { name = "Me", classFile = "MAGE", level = 10, me = true, gear = {} } }
+        for n = 1, 7 do list[#list + 1] = { name = "Alt" .. n, classFile = "MAGE", level = 10, gear = { n = n } } end
+        return list
+    end
+    ns.GearCompare = function(_, _, gear) return { verdict = gear.n == 7 and "better" or "worse", stats = {}, small = 0 } end
+    local short = ns.ShortUsable(ns.UsableByLines(5, "item:5"))
+    check(#short == 1 and short[1][1] == "Better for: Alt7", "tips: the seventh character counts too: " .. tostring(short[1] and short[1][1]))
+    ns.MyCharacters, ns.GearCompare, C_Item.GetItemInfo = facts, compare, info
 end
