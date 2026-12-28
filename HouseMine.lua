@@ -120,6 +120,13 @@ do
             list.frame:SetPoint("BOTTOMRIGHT", 0, M.button + 8)
         end)
     end
+    -- For a new player (PadHints.lua).
+    H.AddTips("mine", {
+        { id = "mine-check", text = "{Y} looks whether anyone is selling the same for less than you.",
+            mouse = "This looks whether anyone is selling the same for less than you.", at = function() return checkButton end },
+        { id = "mine-cancel", text = "To take an auction down, choose it. It says what that costs, and asks twice.", at = function() return list.frame end },
+    })
+
     function view.show()
         -- Not for a tab only passed through: the game drops questions asked too fast.
         if C_Timer and C_Timer.After then
@@ -286,6 +293,13 @@ do
             deleteButton:SetPoint("BOTTOMLEFT", 14, 12)
         end)
     end
+    -- For a new player (PadHints.lua).
+    H.AddTips("lists", {
+        { id = "lists-add", text = "Keep a list of things to buy: type a name here and press Add. The Buy tab opens on what is still missing.", at = function() return addBox end },
+        { id = "lists-find", text = "Choose something on your list and press {Y} to look for it.",
+            mouse = "Choose something on your list, then press Find it.", at = function() return searchButton end, when = function() return searchButton:IsVisible() end },
+    })
+
     function view.show() H.RefreshLists() end
     function view.target() 
         local row = list and list.rows[1]

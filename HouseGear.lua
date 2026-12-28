@@ -328,6 +328,13 @@ do
         H.PadJump(modeButton, "UP", againButton)
         H.PadJump(againButton, "DOWN", modeButton)
     end
+    -- For a new player (PadHints.lua).
+    H.AddTips("gear", {
+        { id = "gear-max", text = "Less and More set the most you would spend on one item.", at = function() return moreButton end },
+        { id = "gear-mode", text = "Best value is the cheapest that is nearly as good as the best. Press this for the biggest upgrade instead.", at = function() return modeButton end },
+        { id = "gear-find", text = "Choose an item to find it on the Buy tab. Nothing is bought until you press Buy there.", at = function() return list.frame end },
+    })
+
     function view.show()
         shown, lastWaiting, retries, stuck = nil, nil, 0, 0
         opened = GetTime and GetTime() or 0

@@ -1381,6 +1381,9 @@ events:SetScript("OnEvent", function(_, event, name)
             if ns.db[key] == nil then ns.db[key] = value end
         end
         if ns.db.welcomed == nil then ns.db.welcomed = not newInstall end
+        -- The window's tips (PadHints.lua): by themselves for a new player only.
+        if type(ns.db.firstTips) ~= "table" then ns.db.firstTips = { on = newInstall, seen = {} } end
+        if type(ns.db.firstTips.seen) ~= "table" then ns.db.firstTips.seen = {} end
     elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
         -- Shopping: the full "Usable by" lines on all gear.
         ns.atAuctionHouse = event == "AUCTION_HOUSE_SHOW"

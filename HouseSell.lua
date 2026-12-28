@@ -575,6 +575,13 @@ function view.build(_, parent)
     end)
 end
 
+-- For a new player (PadHints.lua).
+H.AddTips("sell", {
+    { id = "sell-pick", text = "Choose something from your bags. The price is filled in for you, from what others ask.", at = function() return bags.frame end },
+    { id = "sell-post", text = "{Y} puts it up for sale. You can change the price and how many first.",
+        mouse = "Post puts it up for sale. You can change the price and how many first.", at = function() return postButton end, when = function() return postButton:IsVisible() end },
+})
+
 function view.show() readAgain = 0; H.RefreshBags() end
 function view.target() return bags and bags.rows[1] end
 function view.back()

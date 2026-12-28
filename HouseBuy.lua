@@ -1044,6 +1044,14 @@ function view.build(_, parent)
     H.RefreshFilters()
 end
 
+-- For a new player (PadHints.lua).
+H.AddTips("buy", {
+    { id = "buy-find", text = "Choose a kind of thing on the left, or type a name and press {Y}.",
+        mouse = "Choose a kind of thing on the left, or type a name and press Search.", at = function() return view.search end, when = function() return not item end },
+    { id = "buy-filter", text = "Too much to go through? Filters can show only what you can use, or what is around your level.", at = function() return filterButton end, when = function() return not item end },
+    { id = "buy-strip", text = "This strip always says what the cursor is on. {X} opens an item's whole tooltip, and {X} again puts it away.", at = function() return H.Frame().padStrip end, padOnly = true },
+})
+
 function view.show()
     H.RefreshKinds()
     if item then item.waiting = true; QueryItem(); H.RefreshItem() else H.ShowResults(true) end

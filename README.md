@@ -5,6 +5,7 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 ## What it does
 
 - **Its own auction house window,** in place of the game's, for keyboard and mouse, controller, or touch. "Game's window" swaps to the game's for a visit.
+- **Tips for new players,** one at a time: a short line says what to do on the page, with a gold frame around the button it means. The Tips button shows them again.
 
 With a controller, tooltips keep off the window: beside it where there is room. Where there isn't, as on a handheld, a strip along the bottom of the window says what the cursor is on: an item in the game's own words, or what a button does. **X** opens an item's whole tooltip, and X again puts it away.
 
