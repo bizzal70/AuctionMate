@@ -179,6 +179,34 @@ function ns.AuctionOpen()
     return AuctionHouseFrame and AuctionHouseFrame.IsShown and AuctionHouseFrame:IsShown() and true or false
 end
 
+-- With the controller UI on: only the question goes to the auction house,
+-- and the game's window shows the answer by itself. Switching its tab or
+-- typing in its search box from here makes it rebuild its buttons on an
+-- addon's behalf, and the controller's buttons can stop working until a
+-- /reload (seen with another addon that did the same).
+local function AskOnly(item)
+    local api = C_AuctionHouse
+    if api and api.IsThrottledMessageSystemReady then
+        local ok, ready = pcall(api.IsThrottledMessageSystemReady)
+        if ok and ready == false then
+            ns.Print("The auction house is still busy. Press it again in a moment.")
+            return false
+        end
+    end
+    local sorts = {}
+    if Enum and Enum.AuctionHouseSortOrder then sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } end
+    if not (api and api.SendBrowseQuery
+            and pcall(api.SendBrowseQuery, { searchString = item.name, sorts = sorts, filters = {}, itemClassFilters = {} })) then
+        ns.Print("The auction house didn't take that search. Press it again in a moment.")
+        return false
+    end
+    local results = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+    if results and results.IsVisible and not results:IsVisible() then
+        ns.Print(("Searched for %s: open the game's Buy tab to see it."):format(item.name))
+    end
+    return true
+end
+
 -- Runs the game's own search for an item's name, on its Buy tab.
 function ns.SearchFor(item)
     if not ns.AuctionOpen() then
@@ -186,6 +214,7 @@ function ns.SearchFor(item)
         return false
     end
     if ns.H and ns.H.Current() then return ns.H.SearchFor(item.name, item.id) end
+    if ns.H and ns.H.PadUI and ns.H.PadUI() then return AskOnly(item) end
     local house = AuctionHouseFrame
     if house and house.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
         pcall(house.SetDisplayMode, house, AuctionHouseFrameDisplayMode.Buy)
@@ -218,8 +247,11 @@ function ns.SearchNext()
         local index = (nextIndex + step - 1) % #list.items + 1
         local item = list.items[index]
         if ns.StillNeeded(item) > 0 then
+            -- Not taken (the auction house is busy): the next press asks
+            -- for this one again.
+            local before = nextIndex
             nextIndex = index
-            ns.SearchFor(item)
+            if not ns.SearchFor(item) then nextIndex = before end
             return item
         end
     end

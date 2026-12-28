@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.11.8
+
+- **Shopping lists with a controller:** "Search next" on the game's own auction window no longer changes that window itself. It only asks the auction house, and the game shows the results. Changing the game's window from an addon can stop the controller's buttons working until a /reload.
+- If the game's Buy tab isn't open, it tells you to open it to see the results.
+- When the auction house is busy, pressing "Search next" again searches for the same item, not the one after it.
+
 ## 1.11.7
 
 - **Your own line in "On your characters" always uses your own name.** It used to switch between "Bizzal (you)" and "Bizzal Wolfbane (you)" from one recipe to the next, depending on whether AltGlance had you down as holding a reagent.

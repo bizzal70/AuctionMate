@@ -677,6 +677,40 @@ local item = ns.SearchNext()
 check(item and item.name == "Linen Cloth" and searched == "Linen Cloth", "Search next searches for the first thing still needed")
 ns.SearchNext()
 check(searched == "Coarse Thread", "and then the next")
+-- With the controller UI on, the game's own window is never touched: only
+-- the question is sent, and the game shows the answer.
+do
+    local realUtil, realAH, realResults = InputUtil, C_AuctionHouse, AuctionHouseFrame.BrowseResultsFrame
+    local asked, ready, touched, visible = {}, true, 0, true
+    InputUtil = { IsGamepadUIEnabled = function() return true end }
+    C_AuctionHouse = setmetatable({
+        IsThrottledMessageSystemReady = function() return ready end,
+        SendBrowseQuery = function(query) asked[#asked + 1] = query.searchString end,
+    }, { __index = realAH })
+    AuctionHouseFrame.BrowseResultsFrame = { IsVisible = function() return visible end }
+    local realMode, realTabs, realStart = AuctionHouseFrame.SetDisplayMode, AuctionHouseFrameDisplayMode, AuctionHouseFrame.SearchBar.StartSearch
+    AuctionHouseFrameDisplayMode = { Buy = {} }
+    AuctionHouseFrame.SetDisplayMode = function() touched = touched + 1 end
+    AuctionHouseFrame.SearchBar.StartSearch = function() touched = touched + 1 end
+    searched = nil
+    local said = #PRINTED
+    local first = ns.SearchNext()
+    check(first and asked[1] == first.name and touched == 0 and searched == nil,
+        "with a controller, a search leaves the game's window alone and only asks the auction house")
+    check(#PRINTED == said, "and says nothing when the results are in view")
+    visible = false
+    ns.SearchFor(first)
+    check(PRINTED[#PRINTED]:find("open the game's Buy tab to see it", 1, true), "with another tab showing, it says where the results are: " .. PRINTED[#PRINTED])
+    visible, ready = true, false
+    local count = #asked
+    local busy = ns.SearchNext()
+    check(#asked == count and PRINTED[#PRINTED]:find("still busy", 1, true), "a busy auction house isn't asked, and it says so")
+    ready = true
+    local again = ns.SearchNext()
+    check(again == busy and asked[#asked] == busy.name, "and the next press asks for the same thing, not the one after")
+    AuctionHouseFrame.SetDisplayMode, AuctionHouseFrameDisplayMode, AuctionHouseFrame.SearchBar.StartSearch = realMode, realTabs, realStart
+    InputUtil, C_AuctionHouse, AuctionHouseFrame.BrowseResultsFrame = realUtil, realAH, realResults
+end
 BAG[2589], BAG[2320] = 9, 9
 check(ns.SearchNext() == nil and PRINTED[#PRINTED]:find("You have everything on Crafting", 1, true), "with everything in your bags, it says so")
 
