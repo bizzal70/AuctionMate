@@ -74,6 +74,14 @@ function ns.MoneyText(copper)
     return ns.Money(copper)
 end
 
+-- For a narrow column: no copper from 1 gold up, no silver from 100 gold
+-- up, so the end is never cut off. Rounded up: never less than it costs.
+function ns.ShortMoney(copper)
+    copper = tonumber(copper) or 0
+    local step = copper >= 1000000 and 10000 or copper >= 10000 and 100 or 1
+    return ns.MoneyText(math.ceil(copper / step) * step)
+end
+
 -- This realm's name, worked out the same way in all the author's addons
 -- (AltGlance's way, which holds up on Forever): the game's GetRealmName,
 -- or, when Forever gives an empty one, the name last seen for this server
@@ -193,7 +201,7 @@ function ns.NoteVersions(itemID, list)
             if not low[version] or listing.price < low[version] then low[version] = listing.price end
         end
     end
-    for key, each in pairs(low) do ns.NotePrice(key, each) end
+    for key, each in pairs(low) do ns.NotePrice(key, each); ns.NoteLive(key, each) end
 end
 
 -- Where the dates of the full reads are kept, per auction house:
@@ -378,6 +386,48 @@ function ns.OtherVersions(itemID, link)
     if junk and not (each and seen and junkSeen and seen > junkSeen) then each, seen = junk, junkSeen end
     if last and not (each and (not seen or math.floor(seen / 86400) >= last[1])) then each = last[2] end
     return each
+end
+-- What one costs now, not usually: copper each, whether it was listed when
+-- the auction house was last read (or found by a search today), and when
+-- that price was seen. `since`: ns.ListedSince(), for many items at once.
+function ns.ListedSince()
+    local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
+    if type(junk) ~= "table" or type(junk.seen) ~= "table" or type(junk.lastScan) ~= "number" then return nil end
+    -- Half way through a read nobody knows what's gone; a read the game
+    -- never answered says nothing either.
+    if type(JunkMateScan) == "table" and JunkMateScan.reading then return nil end
+    local count = 0
+    for _, when in pairs(junk.seen) do
+        if type(when) == "number" and when >= junk.lastScan then
+            count = count + 1
+            if count >= 50 then return junk.lastScan end
+        end
+    end
+end
+-- What a search just now showed for one item, newer than the last read:
+-- its lowest price, or false when there was none left.
+ns.live = {}
+function ns.NoteLive(key, each)
+    if key == nil then return end
+    ns.live[key] = { each = each, at = time() }
+    ns.priceVersion = (ns.priceVersion or 0) + 1
+end
+function ns.NowPrice(key, since)
+    local realm = ns.RealmKey()
+    local latest = type(ns.db.latest) == "table" and ns.db.latest[realm]
+    local each, seen = FlatPrice(key)
+    local listed = each ~= nil and type(latest) == "table" and latest[key] ~= nil and not (since and (not seen or seen < since))
+    local junk, junkSeen = JunkMatePrice(key)
+    if junk and (not each or not seen or (junkSeen and junkSeen >= seen)) then
+        each, seen = junk, junkSeen
+        listed = not since or (junkSeen ~= nil and junkSeen >= since)
+    end
+    local days = History()[key]
+    local last = days and days[#days]
+    if last and not listed and last[1] == Today() then each, seen, listed = last[2], last[1] * 86400, true end
+    local live = ns.live[key]
+    if live and live.at >= (seen or 0) then return live.each or each, live.each and true or false, live.at end
+    return each, listed, seen
 end
 function Known(itemID)
     local days = History()[itemID]
@@ -794,7 +844,8 @@ local function Weight(classFile, entry, spec)
     if spec and ns.StatKind then
         local kind = ns.StatKind(entry.key)
         local weight = kind and spec[kind]
-        if not weight then return 0.05, true end
+        -- Damage of a school the spec doesn't cast is worth nothing.
+        if not weight then return ns.SCHOOL[kind or ""] and 0 or 0.05, true end
         return weight * (ns.PER_POINT[kind] or 1), false
     end
     if entry.key == "RESISTANCE0_NAME" then return 0.03 end
@@ -1016,7 +1067,7 @@ function ns.UsableByLines(itemID, link)
     if not facts then return nil end
     local chars = ns.MyCharacters()
     if #chars < 2 then return nil end
-    local now, later, laterAlts, compared, unknown = {}, {}, {}, {}, {}
+    local now, later, laterAlts, compared, unknown, loading = {}, {}, {}, {}, {}, {}
     link = type(link) == "string" and link or ("item:" .. itemID)
     for _, char in ipairs(chars) do
         local from = ns.GearLevelFor(facts, char.classFile)
@@ -1028,7 +1079,15 @@ function ns.UsableByLines(itemID, link)
             if not char.me then
                 local result = ns.GearCompare(link, facts.equipLoc, char.gear, char.classFile, char.spec)
                 if result then compared[#compared + 1] = { label = label, result = result }
-                elseif not char.gear then unknown[#unknown + 1] = label end   -- worn gear not seen yet
+                elseif not char.gear then unknown[#unknown + 1] = label   -- worn gear not seen yet
+                else
+                    -- The game hasn't loaded what they wear (just after login).
+                    loading[#loading + 1] = label
+                    for _, slot in ipairs(SLOTS[facts.equipLoc] or {}) do
+                        local id = type(char.gear[slot]) == "string" and tonumber(char.gear[slot]:match("item:(%d+)"))
+                        if id and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+                    end
+                end
             end
         elseif from then
             later[#later + 1] = ("%s at %d"):format(label, from)
@@ -1036,7 +1095,7 @@ function ns.UsableByLines(itemID, link)
         end
     end
     -- For the auction window's one line (ShortUsable): every other character.
-    local helps = { better = {}, worse = {}, unknown = unknown, later = laterAlts }
+    local helps = { better = {}, worse = {}, unknown = unknown, later = laterAlts, loading = loading }
     for _, entry in ipairs(compared) do
         local verdict = entry.result.verdict
         local group = verdict == "better" and helps.better or helps.worse   -- "about the same" is no help either
@@ -1076,6 +1135,7 @@ function ns.ShortUsable(lines)
     Add("Log in once to compare: ", helps.unknown)
     if #parts == 0 then Add("Later: ", helps.later) end
     if #parts > 0 then return { { table.concat(parts, "   "), 0.4, 1, 0.4 } } end
+    if #(helps.loading or {}) > 0 then return { { "Checking your other characters...", 0.6, 0.6, 0.6 } } end
     if #helps.worse > 0 then return { { "No better for your other characters", 0.6, 0.6, 0.6 } } end
     for _, line in ipairs(lines) do
         if line[1]:find("^None of your characters") then return { line } end
@@ -1147,6 +1207,8 @@ function ns.UsableByLinesKept(itemID, link)
     local kept = usableCache[key]
     if kept ~= nil then return kept or nil end
     local lines = ns.UsableByLines(itemID, link)
+    -- Somebody's gear still loading: asked again next time.
+    if lines and lines.helps and #lines.helps.loading > 0 then return lines end
     if lines then usableCache[key] = lines
     elseif Loaded(itemID) then usableCache[key] = false end
     return lines
@@ -1223,7 +1285,10 @@ function ns.StripLines(tip, itemID, link)
     for line in tostring(words or ""):gmatch("[^\n]+") do tip:AddLine(line, 0.4, 0.8, 1) end
     if ns.db and ns.db.enabled and ns.db.usableBy ~= false then
         local lines = ns.UsableByLinesKept(itemID, link)
-        if lines then Add(ns.ShortUsable(lines)) end
+        if lines then
+            Add(ns.ShortUsable(lines))
+            if lines.helps and #lines.helps.loading > 0 and tip.Again then tip:Again() end
+        end
     end
 end
 
@@ -1407,7 +1472,7 @@ SlashCmdList.AUCTIONMATE = function(message)
             if ns.db.house then ns.H.UseGame(false) else ns.H.UseGame(true) end
         end
     elseif command == "upgrades" or command == "gear" then
-        if ns.H.Current() then ns.H.ShowTab("gear") else ns.Print("At the auction house, the Upgrades tab lists gear for sale that beats what you wear, for your talent path.") end
+        if ns.H.Current() then ns.H.ShowTab("gear") else ns.Print("At the auction house, the Upgrades tab lists the best buy for each slot, for your talents and your gold.") end
     elseif command == "lists" or command == "list" or command == "shop" then
         if ns.H.Current() then ns.H.ShowTab("lists") else ns.ShowShopping() end
     elseif command == "debug" then
@@ -1435,7 +1500,7 @@ SlashCmdList.AUCTIONMATE = function(message)
         ns.Print("/auctionmate check - your auctions, and which are undercut (at the auction house)")
         ns.Print("/auctionmate window - AuctionMate's own auction house window, or the game's")
         ns.Print("/auctionmate lists - your shopping lists (they also open with the auction house)")
-        ns.Print("/auctionmate upgrades - gear for sale that your SecondOpinion plan wants (at the auction house)")
+        ns.Print("/auctionmate upgrades - the best gear to buy for each slot, for your talents and gold; what your SecondOpinion plan wants comes first")
         ns.Print("/auctionmate scan - read the open auction house's prices now (once every 15 minutes)")
         ns.Print("/auctionmate scan auto - read it every time it opens, on or off")
         ns.Print("/auctionmate errors - errors AuctionMate noted (errors copy: for a bug report)")

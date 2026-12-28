@@ -418,7 +418,8 @@ function H.List(parent, options)
                 row.icon:SetShown((options.icon and not row.more and not head) and true or false)
                 row.name:ClearAllPoints()
                 row.name:SetPoint("LEFT", (options.icon and not head) and height or 8, 0)
-                row.name:SetPoint("RIGHT", row, "RIGHT", self.nameRight, 0)
+                -- A heading has the whole row: its columns are empty.
+                row.name:SetPoint("RIGHT", row, "RIGHT", head and -8 or self.nameRight, 0)
                 for _, column in ipairs(options.columns or {}) do row[column.key]:SetText("") end
                 if row.more then
                     row.name:SetText(("Show more (%d)"):format(#self.items - count))
@@ -746,8 +747,8 @@ function H.Layout()
         pcall(frame.SetScale, frame, scale)
     end
     Size(M.height)
-    -- No room beside it for tooltips: taller, with a strip that says what
-    -- the cursor is on. The pages keep their height.
+    -- With a controller: taller, with a strip that says what the cursor is
+    -- on. The pages keep their height.
     H.stripHeight = ns.PadHints.StripHeight(frame)
     if H.stripHeight > 0 then Size(M.height + H.stripHeight) end
     for _, view in pairs(views) do

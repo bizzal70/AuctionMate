@@ -10,7 +10,11 @@ local addonName, ns = ...
 -- plan, from SecondOpinion_ActivePlan, 0.9.4+: SecondOpinion owns it);
 -- a goal you already meet is done.
 --
--- ns.FindUpgrades(done) looks through the items a little each frame and
+-- Beside the plan (or without one): the best buy for every slot, by your
+-- talents and your gold (ns.BestBuys, at the end). Asked for with `all`,
+-- as the Upgrades tab does.
+--
+-- ns.FindUpgrades(done, all) looks through the items a little each frame and
 -- calls done(result) once:
 --   { plan, goals, list = { { id, link, name, quality, icon, itemLevel,
 --     slot, slotWord, from, soon, gain, result, price, priceFrom, priceSeen } },
@@ -20,6 +24,9 @@ local PER_SLOT = 3          -- the best few for each goal
 local CHOICES_PER_SLOT = 6  -- for your AI to choose among (SecondOpinion's report)
 local BUDGET_MS = 6
 local MAX_ASK = 120         -- unloaded items asked of the server per look
+local AHEAD = 10            -- levels ahead a slot with nothing for now looks
+local NEARLY = 0.75         -- "best value": the cheapest that does this much of the best one's good
+local EMPTY_PLAN = { goals = {}, open = 0 }
 
 local SLOT_OF = {
     INVTYPE_HEAD = 1, INVTYPE_NECK = 2, INVTYPE_SHOULDER = 3, INVTYPE_CHEST = 5, INVTYPE_ROBE = 5,
@@ -101,17 +108,31 @@ local function Wanted(plan, slot)
     return need, which
 end
 
--- Every item with a price here: { { id, link } }. Full links (random "of
--- the Bear" stats) from auctions seen come too.
+-- Every item with a price here: { { id, key, link, ask } }. A random ending
+-- ("of the Bear") has a price of its own, under "itemID:bonus": its full
+-- link if one was seen, else `ask`, what the game is asked for that ending
+-- by (the same fields as its own links: the 13th counts the bonuses).
 local function Candidates()
-    local seen, list = {}, {}
-    local function Add(id, link)
-        id = tonumber(id)
-        if not id then return end
-        local key = link or id
+    local seen, list, links = {}, {}, {}
+    for name, link in pairs(type(ns.db.linkByName) == "table" and ns.db.linkByName or {}) do
+        if name ~= "count" and type(link) == "string" then
+            local id = tonumber(link:match("item:(%d+)"))
+            if id then links[ns.VersionKey(id, link) or id] = link end
+        end
+    end
+    local level = tonumber(UnitLevel and UnitLevel("player")) or 1
+    local function Add(key)
         if seen[key] then return end
         seen[key] = true
-        list[#list + 1] = { id = id, link = link }
+        if type(key) == "number" then
+            list[#list + 1] = { id = key, key = key, link = links[key] }
+        elseif type(key) == "string" then
+            local id, bonus = key:match("^(%d+):(%d+)$")
+            if id then
+                list[#list + 1] = { id = tonumber(id), key = key, version = true, link = links[key],
+                    ask = ("item:%s::::::::%d::::1:%s::::::"):format(id, level, bonus) }
+            end
+        end
     end
     local realm = ns.RealmKey()
     for id in pairs(ns.LatestStore()) do Add(id) end
@@ -119,9 +140,7 @@ local function Candidates()
     for id in pairs(type(history) == "table" and history or {}) do Add(id) end
     local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[realm]
     for id in pairs(type(junk) == "table" and type(junk.prices) == "table" and junk.prices or {}) do Add(id) end
-    for name, link in pairs(type(ns.db.linkByName) == "table" and ns.db.linkByName or {}) do
-        if name ~= "count" and type(link) == "string" then Add(link:match("item:(%d+)"), link) end
-    end
+    for key in pairs(links) do Add(key) end
     return list
 end
 
@@ -179,45 +198,102 @@ function ns.FitsPath(stats, worn, weights, classID, subclassID, equipLoc, wornLi
     return true
 end
 
-local function Look(entry, me, gear, plan, ask)
+-- `all`: for any slot, and up to AHEAD levels ahead; else only what meets a
+-- goal of the plan. Gear you can wear that's no better gives its slot's
+-- number, so an empty slot can say whether there was anything at all.
+local function TwoHander(link)
+    local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if type(link) ~= "string" or not instant then return false end
+    local ok, _, _, _, equipLoc = pcall(instant, link)
+    return ok and equipLoc == "INVTYPE_2HWEAPON"
+end
+local ONE_HAND = { INVTYPE_WEAPON = true, INVTYPE_WEAPONMAINHAND = true }
+
+-- Whether this character may wear it: the game writes what stops them in red
+-- on the item's tooltip (a profession, a weapon not trained, a class).
+-- Reaching the level isn't counted, that's shown. Nil while it's loading.
+local function Allowed(link, subType, soon)
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return true end
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+    if not (ok and type(data) == "table" and type(data.lines) == "table") then return true end
+    local function Red(color)
+        return type(color) == "table" and ns.Usable(color.r) and type(color.r) == "number" and color.r > 0.9
+            and (tonumber(color.g) or 1) < 0.25 and (tonumber(color.b) or 1) < 0.25
+    end
+    local level = type(ITEM_MIN_LEVEL) == "string" and ITEM_MIN_LEVEL:match("^[^%%]+") or "Requires Level"
+    for _, line in ipairs(data.lines) do
+        local left = type(line) == "table" and ns.Usable(line.leftText) and type(line.leftText) == "string" and line.leftText or ""
+        if RETRIEVING_ITEM_INFO and left == RETRIEVING_ITEM_INFO then return nil end
+        if type(line) == "table" and (Red(line.leftColor) or Red(line.rightColor)) then
+            -- Later: its level, and heavier armour that comes with it.
+            local later = soon and (left:find(level, 1, true) == 1 or (subType and (left == subType or line.rightText == subType)))
+            if not later then return false end
+        end
+    end
+    return true
+end
+
+local function Look(entry, me, gear, plan, ask, all, counts)
     local quick = Instant(entry.id, me.classFile)
     if not quick then return nil end
-    if quick ~= true and not Wanted(plan, quick) then return nil end   -- not a slot the plan asks for
+    if not all and quick ~= true and not Wanted(plan, quick) then return nil end   -- not a slot the plan asks for
     local getInfo = C_Item and C_Item.GetItemInfo
     if not getInfo then return nil end
-    local ok, name, link, quality, itemLevel, minLevel, _, _, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.id)
+    local ok, name, link, quality, itemLevel, minLevel, _, subType, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.ask or entry.id)
     if not (ok and name) then
         if ask and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, entry.id) end
-        return "wait"
+        return "wait", true, quick
     end
     local slot = SLOT_OF[equipLoc]
     if not slot or (classID ~= 2 and classID ~= 4) then return nil end
     local need, goal = Wanted(plan, slot)
-    if not need then return nil end
     -- Your AI picked it for this goal: it counts, whatever the score says.
     local pick = goal and goal.pickRank and goal.pickRank[tonumber(entry.id)]
-    if not pick and (tonumber(itemLevel) or 0) < need then return nil end
+    if goal and not pick and (tonumber(itemLevel) or 0) < need then goal = nil end
+    if not goal and not all then return nil end
     local from = ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }, me.classFile)
-    if not from or from > me.level then return nil end   -- only what you can wear now
-    link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
+    if not from or from > me.level + (all and AHEAD or 0) then return nil end
+    local soon = from > me.level
+    if soon then goal, pick = nil, nil end   -- a goal is met only by what you can wear now
+    if entry.version and not entry.link then
+        -- The game's answer has to be that very ending.
+        if type(link) ~= "string" or ns.VersionKey(entry.id, link) ~= entry.key then
+            link = ("|cffffffff|H%s|h[%s]|h|r"):format(entry.ask, name)
+        end
+    else
+        link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
+    end
     -- A random-stats item ("of the Eagle") seen only by its number has no
     -- stats here: nothing to judge.
     local stats = ns.ItemStats(link)
     if not stats then return "wait" end
+    if entry.version and counts then
+        local which = next(stats) and "read" or "blank"
+        counts[which] = (counts[which] or 0) + 1
+    end
     if not next(stats) and not pick then return nil end
     local result = ns.GearCompare(link, equipLoc, gear, me.classFile, me.spec)
     if not result then return "wait" end
     -- Item level alone isn't enough: it has to be no worse for your path.
+    local fits = result.verdict ~= "worse" and (result.gain or 0) > 0 and not ns.CostsShield(me.spec, equipLoc)
+        and ns.FitsPath(stats, ns.WornStats(equipLoc, gear), ns.SpecWeights and ns.SpecWeights(me.spec),
+            classID, subclassID, equipLoc, gear[slot])
+    if not fits and not pick then return not soon and slot or nil end
+    -- To buy without a plan it has to be plainly better, and never half of
+    -- what your two-hander does: a one-hander, or something beside it.
+    local buy = fits and (result.empty or (result.verdict == "better" and result.gain >= 0.5))
+    if buy and (slot == 17 or ONE_HAND[equipLoc]) and TwoHander(gear[16]) then buy = false end
+    if not buy and not goal then return not soon and slot or nil end
     if not pick then
-        if result.verdict == "worse" or (result.gain or 0) <= 0 then return nil end
-        if ns.CostsShield(me.spec, equipLoc) then return nil end
-        if not ns.FitsPath(stats, ns.WornStats(equipLoc, gear), ns.SpecWeights and ns.SpecWeights(me.spec),
-            classID, subclassID, equipLoc, gear[slot]) then return nil end
+        local allowed = Allowed(link, classID == 4 and subType or nil, soon)
+        if allowed == nil then return "wait", false, slot end
+        if not allowed then return nil end
     end
     return {
         id = entry.id, link = link, name = name, quality = quality, icon = icon, itemLevel = tonumber(itemLevel),
-        slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = from > me.level or nil,
-        gain = result.gain or 0, result = result, goal = goal, spec = me.spec, pick = pick,
+        slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = soon or nil,
+        gain = result.gain or 0, result = result, goal = goal, spec = me.spec, pick = pick, buy = buy or nil,
+        key = entry.key or entry.id,
     }
 end
 
@@ -254,7 +330,8 @@ end
 local job
 local cache                 -- the last result
 local memo = { stamp = nil, items = {} }   -- what each item came to, for this plan and gear
-function ns.ForgetUpgrades() cache = nil; if ns.ForgetTags then ns.ForgetTags() end end
+-- `all`: what each item came to as well (you may have learned a skill since).
+function ns.ForgetUpgrades(all) cache = nil; if all then memo = { stamp = nil, items = {} } end; if ns.ForgetTags then ns.ForgetTags() end end
 
 local function Me()
     if not (UnitClass and UnitName) then return nil end
@@ -263,6 +340,14 @@ local function Me()
     local from
     if ns.MySpec then me.spec, from = ns.MySpec() end
     return me, from
+end
+
+-- When prices were last read, by either addon: a new read is a new look.
+local function PriceStamp()
+    local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[ns.RealmKey()]
+    local scan = type(JunkMateScan) == "table" and JunkMateScan or {}
+    return table.concat({ tostring(ns.priceVersion or 0), tostring(type(junk) == "table" and junk.lastScan or 0),
+        tostring(scan.finished or 0), scan.reading and "reading" or "" }, "/")
 end
 
 local function Stamp(me, gear, plan)
@@ -275,42 +360,52 @@ local function Stamp(me, gear, plan)
 end
 
 -- Looks for items that meet your plan's open gear goals. done(result) is
--- called once, maybe straight away.
-function ns.FindUpgrades(done)
+-- called once, maybe straight away. `all`: every slot, for ns.BestBuys too
+-- (`found`: all that's better than what you wear; `had`: slots with gear
+-- you could wear for sale, better or not).
+function ns.FindUpgrades(done, all)
     local me, specFrom = Me()
     if not me then return end
     local plan, why = ns.ActivePlan()
     local base = { plan = plan, goals = plan and plan.goals or {}, list = {}, looked = 0, waiting = 0,
-        spec = me.spec, specFrom = specFrom, level = me.level, me = me }
+        found = {}, had = {}, waits = {}, all = all, spec = me.spec, specFrom = specFrom, level = me.level, me = me }
     if not plan or why or plan.open == 0 then
         base.noPlan = why or (plan and (plan.loading and "loading" or plan.open == 0 and "all met")) or "no plan"
         -- What you wear is still loading: ask again in a moment.
         if base.noPlan == "loading" then base.waiting = plan.loading end
-        cache = nil
-        done(base)
-        return
+        if not all then
+            if cache and not cache.all then cache = nil end
+            done(base)
+            return
+        end
     end
-    local gear = ns.WornGear()
+    plan = plan or EMPTY_PLAN
+    local gear = ns.WornGear() or {}
     local stamp = Stamp(me, gear, plan)
-    local version = tostring(ns.priceVersion or 0)
-    if cache and cache.stamp == stamp and cache.version == version then done(cache); return end
+    local version = PriceStamp()
+    if cache and cache.stamp == stamp and cache.version == version and (cache.all or not all) then done(cache); return end
     -- A look already under way for the same plan, gear and prices: wait for
     -- it rather than stop it (the tab, the background look and SecondOpinion
     -- can all ask at once). A look for something older is stopped, and
     -- whoever waited on it waits on the new one.
     local waiters = { done }
     if job then
-        if job.stamp == stamp and job.version == version then
+        if job.stamp == stamp and job.version == version and (job.all or not all) then
             job.waiters[#job.waiters + 1] = done
             return
         end
         for _, waiter in ipairs(job.waiters) do waiters[#waiters + 1] = waiter end
+        -- Whoever wanted every slot still gets every slot.
+        if job.all then all, base.all = true, true end
         job.stop = true
     end
-    if memo.stamp ~= stamp then memo = { stamp = stamp, items = {} } end
+    if memo.stamp ~= stamp or (all and not memo.all) then memo = { stamp = stamp, all = all, items = {}, counts = {} } end
     local known = memo
-    local candidates, found = Candidates(), {}
-    local this = { index = 0, waiting = 0, asked = 0, stamp = stamp, version = version, waiters = waiters }
+    -- The same prices as the last look (it's only waiting for items): the same list.
+    if known.version ~= version then known.candidates, known.version = Candidates(), version end
+    local candidates, found = known.candidates, {}
+    local since = ns.ListedSince()
+    local this = { all = all, index = 0, waiting = 0, asked = 0, stamp = stamp, version = version, waiters = waiters }
     job = this
     local function Step()
         if this.stop then return end
@@ -318,45 +413,67 @@ function ns.FindUpgrades(done)
         while this.index < #candidates do
             this.index = this.index + 1
             local candidate = candidates[this.index]
-            local key = candidate.link or candidate.id
+            local key = candidate.key
             local entry = known.items[key]
             if entry == nil then
-                entry = Look(candidate, me, gear, plan, this.asked < MAX_ASK)
+                local asked, slot
+                entry, asked, slot = Look(candidate, me, gear, plan, this.asked < MAX_ASK, known.all, known.counts)
                 if entry == "wait" then
                     this.waiting = this.waiting + 1
-                    this.asked = this.asked + 1
+                    if asked then this.asked = this.asked + 1 end
+                    -- Which slot it could be for (true: the game can't say yet).
+                    base.waits[slot or true] = true
                 else
                     known.items[key] = entry or false
                 end
             end
-            if type(entry) == "table" then
+            if type(entry) == "number" and not base.had[entry] then
+                local _, listed = ns.NowPrice(key, since)
+                if listed then base.had[entry] = true end
+            elseif type(entry) == "table" then
+                local now, listed, seenNow = ns.NowPrice(key, since)
                 local price, priceFrom, _, priceSeen = ns.UsualPrice(entry.id, entry.link)
                 -- Only other endings of it seen for sale: said so in the list.
                 local other = not price and ns.OtherVersions(entry.id, entry.link) or nil
                 price = price or other
-                if price then
+                if listed then base.had[entry.slot] = true end
+                if price or now then
                     local copy = {}
                     for k, v in pairs(entry) do copy[k] = v end
                     copy.priceOther = other ~= nil
-                    copy.price, copy.priceFrom, copy.priceSeen = price, priceFrom, priceSeen
+                    copy.usual, copy.priceFrom, copy.priceSeen = price, priceFrom, priceSeen
+                    -- What it costs now, while it's for sale.
+                    copy.price, copy.listed, copy.seenNow = listed and now or price or now, listed, seenNow
                     -- The goal as the plan has it now (its words can change).
                     local _, goal = Wanted(plan, copy.slot)
-                    copy.goal = goal or copy.goal
+                    copy.goal = copy.goal and (goal or copy.goal)
                     found[#found + 1] = copy
                 end
             end
-            if this.index % 25 == 0 and Clock() - started > BUDGET_MS then break end
+            if this.index % 5 == 0 and Clock() - started > BUDGET_MS then break end
         end
         if this.index < #candidates and C_Timer and C_Timer.After then
             C_Timer.After(0, function() ns.Try("FindUpgrades", Step) end)
             return
         end
         if job == this then job = nil end
-        base.list, base.looked, base.waiting, base.stamp, base.version = Finish(found), #candidates, this.waiting + (plan.loading or 0), stamp, version
+        -- For the plan: what meets a goal and is for sale (your AI's picks
+        -- always), and for ns.BestBuys everything that's better.
+        local meets = {}
+        for _, item in ipairs(found) do
+            if item.goal and (item.listed or item.pick) then meets[#meets + 1] = item end
+        end
+        base.found, base.since = found, since
+        if all and type(ns.db.upgradeCheck) ~= "string" then
+            -- Whether the game gives a random ending's stats when asked.
+            ns.db.upgradeCheck = { when = time(), looked = #candidates, waiting = this.waiting,
+                read = known.counts.read or 0, blank = known.counts.blank or 0 }
+        end
+        base.list, base.looked, base.waiting, base.stamp, base.version = Finish(meets), #candidates, this.waiting + (plan.loading or 0), stamp, version
         -- For SecondOpinion's report: the best several for each goal (found
         -- is sorted now), so your AI can choose among them.
         local choices, per = {}, {}
-        for _, item in ipairs(found) do
+        for _, item in ipairs(meets) do
             per[item.slot] = (per[item.slot] or 0) + 1
             if per[item.slot] <= CHOICES_PER_SLOT or item.pick then choices[#choices + 1] = item end
         end
@@ -411,8 +528,8 @@ function ns.UpgradeTag(itemID)
     local plan, why = ns.ActivePlan()
     if plan and not why and plan.open > 0 then
         local me = Me()
-        local entry = me and Look({ id = itemID }, me, ns.WornGear(), plan, false)
-        if type(entry) == "table" then
+        local entry = me and Look({ id = itemID }, me, ns.WornGear() or {}, plan, false)
+        if type(entry) == "table" and entry.goal then
             tag = "plan"
             words = table.concat(ns.UpgradeReason(entry) or { "Meets a gear goal in your SecondOpinion plan." }, "\n")
         elseif entry == "wait" then
@@ -433,9 +550,9 @@ function ns.ForgetTags() tagCache, tagWhen = {}, 0 end
 local function Plain(text) return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 local lastSettle = -100
 function AuctionMate_GearChoices()
-    if not (cache and cache.choices) then
+    if not (cache and cache.choices and not cache.noPlan) then
         if not job then pcall(ns.FindUpgrades, function() end) end
-        if not (cache and cache.choices) then return nil end
+        if not (cache and cache.choices and not cache.noPlan) then return nil end
     end
     local result = cache
     -- Items still loading: look again (only at those) for next time.
@@ -459,7 +576,7 @@ function AuctionMate_GearChoices()
         if goal then
             local ok, change = pcall(ns.CompareText, item.result)
             goal.items[#goal.items + 1] = { id = item.id, name = item.name, itemLevel = item.itemLevel,
-                price = item.price, change = ok and Plain(change) or "", pick = item.pick }
+                price = item.usual or item.price, change = ok and Plain(change) or "", pick = item.pick }
         end
     end
     return out
@@ -486,4 +603,125 @@ if CreateFrame and C_Timer and C_Timer.After then
         self:UnregisterAllEvents()
         C_Timer.After(20, function() ns.Try("SettleUpgrades", Settle, 1) end)
     end)
+end
+
+----------------------------------------------------------------------------
+-- The best buy for each slot
+----------------------------------------------------------------------------
+
+-- The most to spend on one item, step by step: these while you have more,
+-- then all you have, then any price. Kept per character: a number, "any",
+-- or nil for all you have.
+local STEPS = { 1000, 2500, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000, 10000000 }
+local function Mine()
+    local guid = UnitGUID and UnitGUID("player")
+    return ns.Usable(guid) and type(guid) == "string" and guid or "?"
+end
+local function Purse()
+    local money = GetMoney and GetMoney()
+    return ns.Usable(money) and tonumber(money) or 0
+end
+-- The limit now: copper (nil: any price), and "all", "any" or "set".
+function ns.UpgradeMax()
+    local kept = type(ns.db.upgradeMax) == "table" and ns.db.upgradeMax[Mine()] or nil
+    if kept == "any" then return nil, "any" end
+    local purse = Purse()
+    if type(kept) == "number" and kept < purse then return kept, "set" end
+    return purse, "all"
+end
+-- One step up (1) or down (-1); false at the end.
+function ns.StepUpgradeMax(by)
+    local purse, options = Purse(), {}
+    for _, amount in ipairs(STEPS) do if amount < purse then options[#options + 1] = amount end end
+    options[#options + 1] = "all"
+    options[#options + 1] = "any"
+    local max, kind = ns.UpgradeMax()
+    local at = kind == "any" and #options or #options - 1
+    if kind == "set" then
+        for index, amount in ipairs(options) do if type(amount) == "number" and amount <= max then at = index end end
+    end
+    local to = options[at + by]
+    if not to then return false end
+    ns.db.upgradeMax = type(ns.db.upgradeMax) == "table" and ns.db.upgradeMax or {}
+    ns.db.upgradeMax[Mine()] = to ~= "all" and to or nil
+    return true
+end
+-- "value" (the cheapest that's nearly as good as the best) or "biggest".
+function ns.UpgradeMode(set)
+    if set then ns.db.upgradeMode = set end
+    return ns.db.upgradeMode == "biggest" and "biggest" or "value"
+end
+
+-- What in your bags beats what you wear: { [slot] = entry }.
+function ns.BagUpgrades(result)
+    local best, me = {}, result.me
+    if not (me and C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemLink) then return best end
+    local gear = ns.WornGear() or {}
+    for bag = 0, 4 do
+        local ok, slots = pcall(C_Container.GetContainerNumSlots, bag)
+        for index = 1, ok and tonumber(slots) or 0 do
+            local okLink, link = pcall(C_Container.GetContainerItemLink, bag, index)
+            local id = okLink and ns.Usable(link) and type(link) == "string" and tonumber(link:match("item:(%d+)"))
+            local entry = id and Look({ id = id, link = link }, me, gear, EMPTY_PLAN, false, true)
+            if type(entry) == "table" and entry.buy and not entry.soon
+                    and not (best[entry.slot] and best[entry.slot].gain >= entry.gain) then best[entry.slot] = entry end
+        end
+    end
+    return best
+end
+
+-- One answer for every slot, in order: { slot, word, state, item, top }.
+--   "buy"      item: what to buy; top: a bigger upgrade that costs more
+--   "bag"      item: as good or better, in your bags already
+--   "over"     item: the cheapest upgrade, over what you want to spend
+--   "level"    item: the first you grow into; dear: over what you'd spend
+--   "hands"    your two-hander uses this hand as well
+--   "wait"     still looking
+--   "nothing"  gear for sale, none better;  "none": none for sale at all
+-- result: from ns.FindUpgrades(done, true); `settled` on it: the rest
+-- won't load, say what's known. max: copper, nil for any price.
+function ns.BestBuys(result, max, mode, bags)
+    local by, rows = {}, {}
+    for _, item in ipairs(result.found or {}) do
+        if item.buy and item.listed and item.price then
+            by[item.slot] = by[item.slot] or {}
+            table.insert(by[item.slot], item)
+        end
+    end
+    for _, slot in ipairs(ns.SLOT_ORDER) do
+        if Group(slot) == slot then
+            local word = slot == 11 and "Ring" or slot == 13 and "Trinket" or SLOT_WORDS[slot]
+            local row = { slot = slot, word = word }
+            local best, over, level
+            for _, item in ipairs(by[slot] or {}) do
+                local within = not max or item.price <= max
+                if item.soon then
+                    -- Within the limit first, then the soonest, then the best.
+                    local was = level and (not max or level.price <= max)
+                    if not level or (within and not was) or (within == was and (item.from < level.from
+                        or (item.from == level.from and item.gain > level.gain))) then level = item end
+                elseif not within then
+                    if not over or item.price < over.price or (item.price == over.price and item.gain > over.gain) then over = item end
+                elseif not best or item.gain > best.gain or (item.gain == best.gain and item.price < best.price) then
+                    best = item
+                end
+            end
+            local choice = best
+            if best and mode ~= "biggest" then
+                for _, item in ipairs(by[slot]) do
+                    if not item.soon and item.price < choice.price and item.gain >= best.gain * NEARLY then choice = item end
+                end
+            end
+            local bag = bags and bags[slot]
+            if bag and (not choice or bag.gain >= choice.gain) then row.state, row.item = "bag", bag
+            elseif choice then row.state, row.item, row.top = "buy", choice, choice ~= best and best or nil
+            elseif over then row.state, row.item = "over", over
+            elseif level then row.state, row.item, row.dear = "level", level, max ~= nil and level.price > max
+            elseif slot == 17 and TwoHander((ns.WornGear() or {})[16]) then row.state = "hands"
+            elseif not result.settled and result.waits and (result.waits[slot] or result.waits[true]) then row.state = "wait"
+            else row.state = (result.had or {})[slot] and "nothing" or "none" end
+            rows[#rows + 1] = row
+        end
+    end
+    return rows
 end

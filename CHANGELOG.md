@@ -1,5 +1,21 @@
 # AuctionMate
 
+## 1.17.0
+
+- **Upgrades works without a plan.** The tab now shows the best buy for every gear slot, for your talents. If SecondOpinion has a plan for you, its gear goals and your AI's picks still come first, with the other slots under them.
+- **Best for your gold.** Press Less or More to set the most you'd spend on one item: it starts at all you have, and goes up to any price. "Show" switches between best value (the cheapest that's nearly as good as the best) and the biggest upgrade. All of it with the D-pad and A.
+- **An empty slot says why:** "from 14g" (the cheapest upgrade is over your limit), "at 24" (the first one you grow into), "in your bags" (you own something as good), or that nothing for sale beats what you wear.
+- **"of the Bear" and "of Magic" count on their own.** Each random ending is judged by its own stats, at its own price.
+- Only gear that was there when prices were last read is offered, at that price. An AI pick that's gone says "not for sale now".
+- **Only the damage your spells do counts.** "Frost Damage" is worth nothing to a warlock, but counted like Spell Power, on tooltips too. Now fire and shadow count for Demonology, frost and arcane for a Frost mage, and so on.
+- Gear the game won't let you wear (it needs a profession, or a weapon you haven't trained) isn't offered.
+- With a two-hander it won't suggest a one-hander or something for your other hand.
+- **The strip along the bottom is always there with a controller.** It says what the cursor is on. It used to go away when the window sat at the side of the screen. X still shows the whole tooltip, beside the window when there's room.
+- Press an item to find it on the Buy tab. If its price changed since prices were read, or it's gone, it says so, and Upgrades uses the new price.
+- **Finding one thing ignores your Buy filters,** from Upgrades, My auctions and shopping lists. A level filter could hide the very item you asked for. Your filters are kept for your next search.
+- Just after login it could say "No better for your other characters" before their gear had loaded. Now it waits for it.
+- The tab says what all its suggestions cost together, and looks again by itself when a price read finishes.
+
 ## 1.16.0
 
 - **Each random ending has its own price.** An Oak Mallet "of Magic" and one "of the Bear" are different things, but shared one price: the lowest of any. Now each keeps its own, on tooltips, the Sell tab, "Against usual" and Upgrades.

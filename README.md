@@ -13,7 +13,7 @@ With a controller, tooltips keep off the window: beside it where there is room. 
 - **Sell:** what's in your bags, with the price filled in: 1 copper under the lowest listing (or 5% under, or the same: your choice). If the lowest is your own, it matches it. It warns you when the price is far under the usual, or when a vendor would pay more.
 - **My auctions:** what you have up, sold, or undercut and by how much, in one check. **Cancel** (press twice; it says what deposit you lose) takes one down.
 - **Shopping lists:** named lists of things to buy, with how many you have and what's still to buy.
-- **Upgrades:** the gear for sale that your SecondOpinion plan wants, for the character you're on (see below).
+- **Upgrades:** the best buy for every gear slot, for your talents and your gold. Set the most you'd spend, and choose best value or the biggest upgrade. A slot with nothing to buy says why: too dear, a few levels away, or something as good is in your bags. If you have a SecondOpinion plan, what it wants comes first (see below).
 - **Shows what a craft costs and makes,** beside the profession window: each reagent's auction price, the whole cost, what the result sells for after the auction house's 5% cut, and the profit or loss.
 - **Learns prices as you go.** The usual price is the middle of the lowest prices seen on each of the last 14 days. With JunkMate installed, its prices stand in for what AuctionMate hasn't seen. A price seen only once says how old it is ("last seen 12 days ago"), and prices older than 30 days aren't used. Your own listings never count as a price. Gear with a random ending ("of Magic", "of the Bear") has a price for each ending.
 - **Says which of your characters can use gear,** on its tooltip: on blue (rare) gear and better, who can wear it and what it changes for each of them. On green and white gear, which drops all the time, just one short "Upgrade for" line, and only when one of your other characters would wear it. At the auction house every piece of gear gets the lines. Options can show them on all gear, or turn them off.
@@ -30,7 +30,7 @@ With a controller, tooltips keep off the window: beside it where there is room. 
 
 AuctionMate only suggests gear you can wear now, at or above the goal's item level, and better for your talents than what you wear. It never suggests a step back, like less Strength for a Retribution paladin or leather for a paladin in mail. Each character has its own plan.
 
-Without SecondOpinion, the Upgrades tab says how to get it, and everything else in AuctionMate works the same.
+Without SecondOpinion, the Upgrades tab shows the best buy for each slot by your talents, and everything else in AuctionMate works the same.
 
 ## Settings
 
@@ -46,7 +46,7 @@ Esc > Options > AddOns > AuctionMate, or type:
 | `/auctionmate check` | Your auctions, and which are undercut (at the auction house) |
 | `/auctionmate window` | AuctionMate's own auction house window, or the game's |
 | `/auctionmate lists` | Your shopping lists (they also open with the auction house) |
-| `/auctionmate upgrades` | The Upgrades tab: gear for sale that your SecondOpinion plan wants |
+| `/auctionmate upgrades` | The Upgrades tab: the best gear to buy for each slot; your SecondOpinion plan's goals come first |
 | `/auctionmate craft` | Cost and profit beside the profession window on or off |
 | `/auctionmate scan` | Read the open auction house's prices now (once every 15 minutes; JunkMate's read when it's installed) |
 | `/auctionmate scan auto` | Read it every time it opens, on or off |

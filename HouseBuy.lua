@@ -51,7 +51,9 @@ H.ItemSorts = ItemSorts
 
 -- The game's own filters, kept as its window keeps them: every quality
 -- unless unticked, and "only" filters when ticked.
+local filtersOff   -- searching for one named thing (H.SearchFor): no filters, yours are kept
 local function Filters()
+    if filtersOff then return filtersOff end
     local store = type(ns.db.houseFilters) == "table" and ns.db.houseFilters or {}
     ns.db.houseFilters = store
     store.on = type(store.on) == "table" and store.on or {}
@@ -211,15 +213,19 @@ function H.KnownLink(name, itemID)
     return link
 end
 
+local plainName, wanted, wantedSay   -- see H.SearchFor
 -- Starts a search: words (may be empty) within the chosen kind.
-function H.Search(words)
+function H.Search(words, named)
     if not ns.AuctionOpen() then return false end
+    filtersOff = named and { on = {} } or nil
+    wanted, wantedSay = nil, nil
+    H.RefreshFilters()
     words = (words or ""):match("^%s*(.-)%s*$")
     local filters = {}
     for _, filter in ipairs(chosenKind and chosenKind.filters or {}) do
         filters[#filters + 1] = { classID = filter.classID, subClassID = filter.subClassID, inventoryType = filter.inventoryType }
     end
-    lastSearch, atHome = words, false
+    lastSearch, atHome, plainName = words, false, nil
     if filterPanel then filterPanel:Hide() end
     results.heads.price:SetText("From, each")
     results.heads.against:SetText("Against usual")
@@ -239,13 +245,20 @@ end
 
 function H.DropSearch() held, sentQuery = nil, nil end
 
--- From a shopping list: search for a name on this tab.
-function H.SearchFor(name, itemID)
+-- From a shopping list: search for a name on this tab. `plain`: what to
+-- search for instead when that finds nothing (a random ending's own name
+-- without the ending). `was`: { key, price }, what it cost when prices were
+-- read: says so when that has changed. Your filters don't count here: they
+-- would hide the very thing you asked for.
+function H.SearchFor(name, itemID, plain, was)
     chosenKind = nil
     H.ShowTab("buy")
     searchBox:SetText(name or "")
     H.RefreshKinds()
-    return H.Search(name)
+    local sent = H.Search(name, true)
+    plainName = plain ~= name and plain or nil
+    wanted = was and { key = was.key, price = was.price, name = name, itemID = itemID } or nil
+    return sent
 end
 
 -- The results as rows; `from`: only these results (a new page), else all
@@ -309,6 +322,29 @@ function H.ShowResults(keep, added)
         list = ReadResults()
     end
     if not browsing then shown = list end
+    if #list == 0 and not browsing and plainName and H.Current() == "buy" then
+        local plain = plainName
+        local want = wanted
+        searchBox:SetText(plain)
+        H.Search(plain, true)
+        wanted = want
+        return
+    end
+    -- What Upgrades sent you for: what it costs now, or that it's gone.
+    if wanted and not browsing then
+        local low, unnamed
+        for _, entry in ipairs(list) do
+            if entry.name == "Loading..." then unnamed = true end
+            if entry.itemID == wanted.itemID and entry.name == wanted.name and entry.price > 0 and (not low or entry.price < low) then low = entry.price end
+        end
+        -- Only other endings of it left: this one is gone too.
+        if low or #list == 0 or (not unnamed and FullResults()) then
+            ns.NoteLive(wanted.key, low or false)
+            if not low then wantedSay = #list == 0 and "Gone since prices were read." or "Gone. These are other versions."
+            elseif wanted.price and low ~= wanted.price then wantedSay = ("Now %s, was %s."):format(ns.MoneyText(low), ns.MoneyText(wanted.price)) end
+            wanted = nil
+        end
+    end
     local message
     if #list == 0 then
         if browsing then message = "Searching..."
@@ -318,7 +354,8 @@ function H.ShowResults(keep, added)
     end
     results:SetItems(list, message, keep)
     if H.Current() == "buy" and not item then
-        if #list > 0 then H.Say(("%d%s %s of thing found."):format(#list, FullResults() and "" or "+", #list == 1 and FullResults() and "kind" or "kinds")) end
+        if wantedSay then H.Say(wantedSay, true)
+        elseif #list > 0 then H.Say(("%d%s %s of thing found."):format(#list, FullResults() and "" or "+", #list == 1 and FullResults() and "kind" or "kinds")) end
         H.PadRefresh(not keep and not drilling and results.rows[1] and results.rows[1]:IsShown() and results.rows[1] or nil)
     end
 end
@@ -709,10 +746,11 @@ function view.build(_, parent)
     sortButton = H.Button(parent, SORT_LABEL[sortBy], 130, function()
         for i, key in ipairs(SORTS) do if key == sortBy then sortBy = SORTS[i % #SORTS + 1] break end end
         sortButton:SetLabel(SORT_LABEL[sortBy])
-        if sortBy == "have" or sortBy == "level" then H.ShowResults() else H.Search(lastSearch) end
+        if sortBy == "have" or sortBy == "level" then H.ShowResults() else H.Search(lastSearch, filtersOff ~= nil) end
     end)
     sortButton:SetPoint("LEFT", view.search, "RIGHT", 6, 0)
     filterButton = H.Button(parent, "Filters", 90, function()
+        if filtersOff then filtersOff = nil; H.RefreshFilters() end
         filterPanel:SetShown(not filterPanel:IsShown())
         H.PadRefresh(filterPanel:IsShown() and filterPanel.first or filterButton)
     end)

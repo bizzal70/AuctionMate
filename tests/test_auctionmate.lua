@@ -1540,9 +1540,242 @@ do
     end
     local all = table.concat(shownText, " | ")
     check(ns.H.Current() == "gear" and all:find("Main hand: item level 22+", 1, true) and all:find("(you wear 19)", 1, true) and all:find("Ironforge Maul", 1, true)
-        and not all:find("at 30", 1, true) and all:find("Done", 1, true) and all:find("Chest", 1, true),
-        "the tab lists the plan's goals, what meets each, and what's done: " .. all:sub(1, 500))
+        and all:find("Best buy for your other slots", 1, true) and all:find("Chest|r  Shiny Tunic", 1, true),
+        "the tab lists the plan's goals, what meets each, then the other slots: " .. all:sub(1, 900))
     check(ns.ErrorText():find(": 0 errors", 1, true), "and nothing went wrong: " .. ns.ErrorText())
+    -- 1.17.0: without a plan, the best buy for every slot, by talents and gold.
+    do
+        SecondOpinion_ActivePlan = nil
+        local realMoney, realInstant, realContainer, realScan = GetMoney, C_Item.GetItemInfoInstant, C_Container, JunkMateScan
+        local money = 30000
+        GetMoney = function() return money end
+        local store = ns.db.latest[ns.RealmKey()]
+        local function Best(max, mode, bags)
+            ns.priceVersion = (ns.priceVersion or 0) + 1   -- as every read and search does
+            ns.ForgetUpgrades()
+            ns.FindUpgrades(function(result) got = result end, true)
+            got.settled = true   -- some of the test's other items never load
+            local by = {}
+            for _, row in ipairs(ns.BestBuys(got, max, mode, bags)) do by[row.word] = row end
+            return by
+        end
+        local by = Best(nil, "biggest")
+        check(got.noPlan == "no SecondOpinion" and #got.list == 0, "no plan: nothing under a plan's name")
+        check(by["Main hand"].state == "buy" and by["Main hand"].item.name == "Ironforge Maul" and by["Main hand"].item.goal == nil, "the biggest upgrade, without a plan")
+        check(by["Chest"].state == "buy" and by["Chest"].item.name == "Shiny Tunic" and by["Ring"].item.name == "Tiny Ring", "every slot has its best buy")
+        check(by["Neck"].state == "none" and by["Ring 2"] == nil, "none for sale says so; rings are one line: " .. by["Neck"].state .. " waiting " .. got.waiting)
+        check(ns.UpgradeTag(101) == nil, "and the Buy list's marks stay the plan's")
+        got.settled = nil
+        local neck
+        for _, row in ipairs(ns.BestBuys(got, nil, "value")) do if row.word == "Neck" then neck = row end end
+        check(got.waiting > 0 and neck.state == "wait", "while items load: still looking, not none")
+        by = Best(30000, "biggest")
+        check(by["Main hand"].item.name == "Cheap Maul", "within your gold, as good for less: " .. tostring(by["Main hand"].item and by["Main hand"].item.name))
+        by = Best(5000, "biggest")
+        check(by["Main hand"].state == "over" and by["Main hand"].item.name == "Cheap Maul", "too dear: the cheapest upgrade, and from what")
+        -- Value: the cheapest that does most of the best one's good.
+        INFO[109] = { "Good Maul", 2, 24, 18, "INVTYPE_2HWEAPON", 2, 5 }
+        STATS["item:109"] = { ITEM_MOD_STRENGTH_SHORT = 9, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 11.5 }
+        store[109] = 15000
+        by = Best(nil, "value")
+        check(by["Main hand"].item.name == "Good Maul" and by["Main hand"].top.name == "Ironforge Maul", "best value: nearly as good, for less: " .. by["Main hand"].item.name)
+        by = Best(nil, "biggest")
+        check(by["Main hand"].item.name == "Ironforge Maul" and by["Main hand"].top == nil, "biggest: the best one")
+        -- Nothing for now: the first you grow into. Too far ahead: not at all.
+        for _, id in ipairs({ 101, 102, 105, 109 }) do store[id] = nil end
+        UnitLevel = function() return 24 end
+        by = Best(nil, "value")
+        check(by["Main hand"].state == "level" and by["Main hand"].item.from == 30, "nothing now: at level 30")
+        check(not by["Main hand"].dear and Best(50, "value")["Main hand"].dear, "and whether it's over your limit")
+        UnitLevel = function() return 19 end
+        by = Best(nil, "value")
+        check(by["Main hand"].state == "none", "only a staff a paladin can't use: none you can wear")
+        INFO[113], STATS["item:113"] = { "Bent Mace", 1, 5, 1, "INVTYPE_2HWEAPON", 2, 5 }, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 1 }
+        store[113] = 5
+        by = Best(nil, "value")
+        store[113] = nil
+        check(by["Main hand"].state == "nothing", "gear for sale, none better: " .. by["Main hand"].state)
+        UnitLevel = function() return 20 end
+        -- As good in your bags: no need to buy.
+        store[105], store[109] = 20000, 15000
+        C_Container = { GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end, GetContainerItemLink = function() return "item:101:mine" end }
+        INFO["item:101:mine"], STATS["item:101:mine"] = INFO[101], STATS["item:101"]
+        by = Best(nil, "value", ns.BagUpgrades(got))
+        check(by["Main hand"].state == "bag" and by["Main hand"].item.name == "Ironforge Maul", "better in your bags: says so")
+        C_Container = realContainer
+        -- A two-hander stays: no one-hander for it, nothing beside it.
+        INFO[110] = { "Sharp Sword", 3, 30, 15, "INVTYPE_WEAPON", 2, 7 }
+        INFO[111] = { "Big Shield", 3, 30, 15, "INVTYPE_SHIELD", 4, 6 }
+        STATS["item:110"] = { ITEM_MOD_STRENGTH_SHORT = 30, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 30 }
+        STATS["item:111"] = { ITEM_MOD_STRENGTH_SHORT = 30 }
+        store[110], store[111] = 10, 10
+        C_Item.GetItemInfoInstant = function(id)
+            local number = type(id) == "string" and tonumber(id:match("item:(%d+)")) or id
+            local i = INFO[id] or INFO[number]
+            if i then return number or 1, "", "", i[5], "icon", i[6], i[7] end
+        end
+        by = Best(nil, "biggest")
+        check(by["Main hand"].item.name == "Dear Maul" or by["Main hand"].item.name == "Good Maul", "no one-hander in a two-hander's place: " .. by["Main hand"].item.name)
+        check(by["Off hand"].state == "hands", "and the off hand says why: " .. by["Off hand"].state)
+        store[110], store[111] = nil, nil
+        -- Frost Damage is nothing to a warlock; fire and shadow are.
+        do
+            _G.STAT_FROST_TEST_DAMAGE_DONE = "Frost Damage"
+            local lock = ns.SpecWeights("WARLOCK/demonology")
+            check(ns.StatKind("STAT_FROST_TEST_DAMAGE_DONE") == "frost" and ns.StatKind("ITEM_MOD_SPELL_POWER_SHORT") == "spell", "a school's damage is its own kind")
+            _G.ITEM_MOD_SPELL_DAMAGE_DONE_X = "Shadow Damage"
+            check(ns.StatKind("ITEM_MOD_SPELL_DAMAGE_DONE_X") == "shadow", "by the game's words when the key doesn't say")
+            _G.ITEM_MOD_SPELL_DAMAGE_DONE_X = nil
+            check(lock.frost == nil and lock.shadow == lock.spell and lock.fire == lock.spell and lock.spell > 0, "Demonology: fire and shadow")
+            check(ns.SpecWeights("MAGE/frost").frost and not ns.SpecWeights("MAGE/frost").fire, "a Frost mage: frost")
+            STATS.frosty, STATS.powery, STATS.shady = { ITEM_MOD_FROST_DAMAGE_DONE = 6 }, { ITEM_MOD_SPELL_POWER_SHORT = 2 }, { ITEM_MOD_SHADOW_DAMAGE_DONE = 6 }
+            local frosty = ns.GearCompare("frosty", "INVTYPE_CHEST", { [5] = "powery" }, "WARLOCK", "WARLOCK/demonology")
+            check(frosty.verdict == "worse" and frosty.gain < 0, "Frost Damage for Spell Power is a loss: " .. frosty.verdict)
+            check(ns.GearCompare("shady", "INVTYPE_CHEST", { [5] = "powery" }, "WARLOCK", "WARLOCK/demonology").verdict == "better", "Shadow Damage is a gain")
+            check(ns.GearCompare("frosty", "INVTYPE_CHEST", {}, "WARLOCK", "WARLOCK/demonology").gain == 0, "and worth nothing in an empty slot")
+        end
+        -- What the game marks red (a profession, an untrained weapon) isn't offered.
+        do
+            local realTips = C_TooltipInfo
+            local red, white, needs = { r = 1, g = 0.125, b = 0.125 }, { r = 1, g = 1, b = 1 }, nil
+            C_TooltipInfo = { GetHyperlink = function(link)
+                local mine = link:find("item:105", 1, true) or link:find("item:103", 1, true)
+                return { lines = { { leftText = "Name", leftColor = white }, { leftText = mine and needs or "Two-Hand", leftColor = mine and needs and red or white } } }
+            end }
+            store[109] = nil
+            needs = "Requires Engineering (245)"
+            ns.ForgetUpgrades(true)
+            check(Best(nil, "biggest")["Main hand"].state ~= "buy", "needs a profession you don't have: not offered")
+            needs = nil
+            ns.ForgetUpgrades(true)
+            check(Best(nil, "biggest")["Main hand"].item.name == "Dear Maul", "nothing red: offered")
+            store[105], needs = nil, "Requires Level 30"
+            UnitLevel = function() return 22 end
+            check(Best(nil, "biggest")["Main hand"].state == "level", "a level you'll reach isn't a reason: " .. Best(nil, "biggest")["Main hand"].state)
+            UnitLevel = function() return 20 end
+            store[105], store[109] = 20000, 15000
+            C_TooltipInfo = realTips
+        end
+        -- A random ending: judged by its own stats, at its own price.
+        INFO[112] = { "Plain Belt", 2, 20, 15, "INVTYPE_WAIST", 4, 3 }
+        STATS["item:112"] = {}
+        store[112], store["112:777"], store["112:888"] = 500, 4000, 500
+        local realGetInfo, realStats = C_Item.GetItemInfo, C_Item.GetItemStats
+        C_Item.GetItemInfo = function(id)
+            local key = type(id) == "string" and ns.VersionKey(112, id)
+            if key then return key == "112:777" and "Plain Belt of Strength" or "Plain Belt of the Owl", "|cff1eff00|H" .. id .. "|h[x]|h|r", 2, 20, 15, "", "", 1, "INVTYPE_WAIST", "icon", 0, 4, 3 end
+            return realGetInfo(id)
+        end
+        C_Item.GetItemStats = function(link)
+            local key = ns.VersionKey(112, link)
+            if key == "112:777" then return { ITEM_MOD_STRENGTH_SHORT = 8 } end
+            if key == "112:888" then return { ITEM_MOD_INTELLECT_SHORT = 1 } end
+            return realStats(link)
+        end
+        by = Best(nil, "biggest")
+        check(by["Waist"].item and by["Waist"].item.name == "Plain Belt of Strength" and by["Waist"].item.price == 4000,
+            "the ending that suits you, at that ending's price: " .. tostring(by["Waist"].item and by["Waist"].item.name))
+        check(ns.db.upgradeCheck.read == 2 and ns.db.upgradeCheck.blank == 0, "it notes whether the game gave the endings' stats")
+        C_Item.GetItemInfo, C_Item.GetItemStats, C_Item.GetItemInfoInstant = realGetInfo, realStats, realInstant
+        store[112], store["112:777"], store["112:888"] = nil, nil, nil
+        -- Gone since the last read: not offered.
+        local junkWas = JunkMateDB
+        local seen, prices = {}, {}
+        for id = 300000, 300060 do seen[id], prices[id] = time() - 10, 5 end
+        prices[108], seen[108] = 10, time() - 90000
+        prices[104], seen[104] = 50, time() - 5
+        JunkMateDB = { auction = { [ns.RealmKey()] = { prices = prices, seen = seen, lastScan = time() - 20 } } }
+        local kept108, kept104 = store[108], store[104]
+        store[108], store[104] = nil, nil
+        by = Best(nil, "value")
+        check(by["Ring"].state == "buy" and by["Chest"].state ~= "buy", "only what the last read still had: " .. by["Chest"].state)
+        JunkMateScan = { reading = true }
+        check(ns.ListedSince() == nil, "half way through a read, nothing counts as gone")
+        JunkMateDB, JunkMateScan = junkWas, realScan
+        store[108], store[104] = kept108, kept104
+        -- The limit, a step at a time.
+        ns.db.upgradeMax = nil
+        local max, kind = ns.UpgradeMax()
+        check(max == 30000 and kind == "all", "starts at all you have")
+        check(ns.StepUpgradeMax(-1) and ns.UpgradeMax() == 20000, "less: 2 gold")
+        check(ns.StepUpgradeMax(1) and select(2, ns.UpgradeMax()) == "all", "more: all you have")
+        check(ns.StepUpgradeMax(1) and ns.UpgradeMax() == nil and not ns.StepUpgradeMax(1), "more: any price, and no further")
+        for _ = 1, 20 do ns.StepUpgradeMax(-1) end
+        check(ns.UpgradeMax() == 1000 and not ns.StepUpgradeMax(-1), "down to 10 silver, and no further")
+        money = 500
+        check(ns.UpgradeMax() == 500, "never more than you have")
+        money = 30000
+        -- The tab without a plan.
+        store[101], store[105] = 50000, 20000
+        ns.db.upgradeMax, ns.db.upgradeMode = nil, "biggest"
+        local function Tab()
+            ns.priceVersion = (ns.priceVersion or 0) + 1
+            ns.ForgetUpgrades()
+            ns.H.ShowTab("gear")
+            for _ = 1, 8 do RunAfters() end   -- until it stops looking again
+            local out = {}
+            for _, f in ipairs(Frames()) do
+                local item = rawget(f, "item")
+                if item and f.__shown and (item.best or item.head) then
+                    out[#out + 1] = tostring(f.name.__text) .. " " .. tostring(f.price and f.price.__text or "")
+                end
+            end
+            return table.concat(out, " | ")
+        end
+        local text = Tab()
+        check(text:find("Main hand|r  Good Maul", 1, true) and text:find("Neck: none for sale", 1, true) and text:find("free SecondOpinion addon", 1, true),
+            "the tab without a plan: a line per slot, why one is empty, and what SecondOpinion adds: " .. text:sub(1, 600))
+        ns.StepUpgradeMax(-1); ns.StepUpgradeMax(-1); ns.StepUpgradeMax(-1)
+        text = Tab()
+        check(text:find("from|r ", 1, true), "over the limit: from what: " .. text:sub(1, 300))
+        check(ns.ErrorText():find(": 0 errors", 1, true), "and nothing went wrong there: " .. ns.ErrorText())
+        store[109], ns.db.upgradeMax, ns.db.upgradeMode = nil, nil, nil
+        check(ns.ShortMoney(27581) == ns.MoneyText(27600) and ns.ShortMoney(9990) == ns.MoneyText(9990)
+            and ns.ShortMoney(1234567) == ns.MoneyText(1240000) and ns.ShortMoney(20000) == ns.MoneyText(20000), "a price that fits its column, never less than it costs")
+        -- Pressing one: found without your filters, and what it costs now.
+        do
+            local H, api, filters = ns.H, C_AuctionHouse, ns.db.houseFilters
+            local rows, asked = {}, nil
+            C_AuctionHouse = setmetatable({
+                GetBrowseResults = function() return rows end, HasFullBrowseResults = function() return true end,
+                IsThrottledMessageSystemReady = function() return true end,
+                SendBrowseQuery = function(query) asked = query end,
+                GetItemKeyInfo = function(key) return { itemName = key.itemSuffix == 1 and "Knife of Magic" or "Knife of the Bear", quality = 2, iconFileID = 1 } end,
+            }, { __index = api })
+            local said
+            local realSay = H.Say
+            H.Say = function(text) if text ~= "" then said = text end end
+            local function Row(ending, price) return { itemKey = { itemID = 777, itemLevel = 5, itemSuffix = ending, battlePetSpeciesID = 0 }, totalQuantity = 1, minPrice = price } end
+            local function Press(list)
+                said = nil
+                H.SearchFor("Knife of Magic", 777, nil, { key = "777:5", price = 2139 })
+                rows = list
+                Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+                RunAfters()
+            end
+            ns.db.houseFilters = { on = {}, low = 5, high = 10 }
+            Press({ Row(1, 9990) })
+            check(asked and asked.minLevel == 0 and asked.maxLevel == 0, "a level filter doesn't hide what you asked for")
+            check(ns.db.houseFilters.low == 5 and ns.db.houseFilters.high == 10, "and your filters are kept")
+            check(said and said:find("^Now ") and said:find("was ", 1, true), "the price changed: says so: " .. tostring(said))
+            local each, listed = ns.NowPrice("777:5", time() - 100)
+            check(each == 9990 and listed == true, "and Upgrades uses the new one: " .. tostring(each))
+            Press({ Row(1, 2139) })
+            check(said and not said:find("was ", 1, true), "the same price: nothing special: " .. tostring(said))
+            Press({ Row(2, 500) })
+            check(said == "Gone. These are other versions.", "only other endings left: " .. tostring(said))
+            Press({})
+            check(said == "Gone since prices were read.", "none at all: " .. tostring(said))
+            check(select(2, ns.NowPrice("777:5", time() - 100)) == false, "and Upgrades drops it")
+            asked = nil
+            H.Search("knife")
+            check(asked and asked.minLevel == 5 and asked.maxLevel == 10, "your own search uses your filters again")
+            H.Say, C_AuctionHouse, ns.db.houseFilters = realSay, api, filters
+            ns.live = {}
+        end
+        GetMoney = realMoney
+        ns.ForgetUpgrades()
+    end
     Fire("AUCTION_HOUSE_CLOSED")
     SecondOpinion_ActivePlan = nil
 
@@ -1969,6 +2202,23 @@ do
     ns.GearCompare = function(_, _, gear) return { verdict = gear.n == 7 and "better" or "worse", stats = {}, small = 0 } end
     local short = ns.ShortUsable(ns.UsableByLines(5, "item:5"))
     check(#short == 1 and short[1][1] == "Better for: Alt7", "tips: the seventh character counts too: " .. tostring(short[1] and short[1][1]))
+    -- Somebody's worn gear still loading: not "no better", and asked again.
+    local ready = false
+    ns.GearCompare = function(_, _, gear)
+        if gear.n == 7 and not ready then return nil end
+        return { verdict = gear.n == 7 and "better" or "worse", stats = {}, small = 0 }
+    end
+    ns.ForgetBetter()
+    local words = ns.ShortUsable(ns.UsableByLinesKept(5, "item:5"))[1][1]
+    check(words == "Checking your other characters...", "tips: gear still loading: says it's checking: " .. words)
+    local again
+    local tip = setmetatable({ Again = function() again = true end }, { __index = function() return function() end end })
+    ns.StripLines(tip, 5, "item:5")
+    check(again, "tips: and the strip reads it again")
+    ready = true
+    words = ns.ShortUsable(ns.UsableByLinesKept(5, "item:5"))[1][1]
+    check(words == "Better for: Alt7", "tips: loaded: the real answer, not a kept one: " .. words)
+    ns.ForgetBetter()
     ns.MyCharacters, ns.GearCompare, C_Item.GetItemInfo = facts, compare, info
 end
 
