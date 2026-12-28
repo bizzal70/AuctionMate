@@ -1800,3 +1800,100 @@ do
     check(not ns.OnlyWorn(5), "not worn")
     C_Item = savedItem
 end
+
+-- 1.13.0: tooltips never cover the prices, the Buy or Sell panel or the hints.
+do
+    local H, frame = ns.H, ns.H.Frame()
+    check(frame ~= nil, "tips: the window was built")
+    local savedShown = frame.__shown
+    frame.__shown = true
+    local owner, spot, scale
+    local side = { __shown = true, IsShown = function(self) return self.__shown end, Hide = function(self) self.__shown = false end,
+        GetLeft = function() return 500 end, GetRight = function() return 850 end, GetEffectiveScale = function() return 1 end }
+    local other = { IsShown = function() return false end, Hide = function() end }
+    local saved = { SetOwner = GameTooltip.SetOwner, UIW = UIParent.GetWidth }
+    GameTooltip.shoppingTooltips = { side, other }
+    GameTooltip.SetOwner = function(_, o, anchor) owner = o; spot = { anchor } end
+    GameTooltip.GetOwner = function() return owner end
+    GameTooltip.ClearAllPoints = function() end
+    GameTooltip.SetPoint = function(_, ...) spot = { ... } end
+    GameTooltip.GetWidth = function() return 440 end
+    GameTooltip.SetScale = function(_, value) scale = value end
+    local screen, left, right = 1229, 20, 830
+    UIParent.GetWidth = function() return screen end
+    frame.GetLeft, frame.GetRight = function() return left end, function() return right end
+    frame.GetTop, frame.GetHeight = function() return 740 end, function() return 600 end
+    local row = { padList = {}, GetTop = function() return 500 end }
+
+    H.Tip(row, function() end)
+    check(spot[1] == "TOPLEFT" and spot[2] == frame and spot[3] == "TOPRIGHT" and spot[5] == 0, "tips: beside the window, level with its top for a list")
+    check(scale and scale > 0.8 and scale < 1 and 440 * scale <= 1229 - 830 - 6, "tips: a wide one is made to fit beside the window: " .. tostring(scale))
+    check(H.OwnTip(GameTooltip), "tips: the window knows the tooltip is its own")
+    side.__shown = true
+    check(H.KeepClear() == false and not side.__shown, "tips: the Equipped one over the window goes")
+    side.__shown = true
+    side.GetLeft, side.GetRight = function() return 900 end, function() return 1200 end
+    check(H.KeepClear() == true and side.__shown, "tips: with room beside the window it stays")
+    side.GetLeft, side.GetRight = function() return 500 end, function() return 850 end
+    local savedModified = IsModifiedClick
+    IsModifiedClick = function() return true end
+    check(H.KeepClear() == true and side.__shown, "tips: Shift asks for it anyway")
+    IsModifiedClick = savedModified
+    side.GetLeft = function() error("not yet") end
+    check(H.KeepClear() == false and not side.__shown, "tips: where it is unknown, the prices come first")
+
+    left, right = 400, 1210
+    H.Tip(row, function() end)
+    check(spot[1] == "TOPRIGHT" and spot[3] == "TOPLEFT", "tips: window on the right, tooltip on the left")
+    left, right = 80, 1140
+    H.Tip(row, function() end)
+    check(spot[1] == "TOPLEFT" and spot[2] == row and spot[3] == "BOTTOMLEFT", "tips: no room at all: under the row, so its price stays in view")
+    row.GetTop = function() return 300 end
+    H.Tip(row, function() end)
+    check(spot[1] == "BOTTOMLEFT" and spot[3] == "TOPLEFT", "tips: over it in the lower half")
+    GameTooltip.__scripts.OnHide(GameTooltip)
+    check(not H.OwnTip(GameTooltip), "tips: closed, it's anyone's again")
+
+    -- Shorter lines about your other characters.
+    local worse, better = ns.VERDICTS.worse, ns.VERDICTS.better
+    local short = ns.ShortUsable({ { "Usable by: A, B, C", 1, 1, 1 }, { " A", 1, 1, 1, right = worse, who = "A" }, { "    -1 Stamina", 1, 1, 1 },
+        { "    instead of X", 1, 1, 1 }, { " B", 1, 1, 1, right = better, who = "B" }, { "    +1 Stamina", 1, 1, 1 },
+        { " C", 1, 1, 1, right = worse, who = "C" }, { "    -2 Stamina", 1, 1, 1 }, { "Later: D at 12", 1, 1, 1 } })
+    local words = {}
+    for _, line in ipairs(short) do words[#words + 1] = line[1] end
+    check(table.concat(words, "/") == "Usable by: A, B, C/ B/    +1 Stamina/Later: D at 12/Not better for: A, C", "tips: who it's worse for shares one line: " .. table.concat(words, "/"))
+
+    -- What it changes for you, and nothing about others on the Equipped one.
+    local info, stats, class, level, worn = C_Item.GetItemInfo, C_Item.GetItemStats, UnitClass, UnitLevel, ns.WornGear
+    C_Item.GetItemInfo = function() return "Mallet", "link", 2, 20, 16, "Weapon", "Two-Handed Maces", 1, "INVTYPE_2HWEAPON", 0, 0, 2, 5 end
+    C_Item.GetItemStats = function(link)
+        return link == "new" and { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 } or { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2 }
+    end
+    UnitClass, UnitLevel = function() return "Paladin", "PALADIN" end, function() return 10 end
+    ns.WornGear = function() return { [16] = "[Militia Dagger]" } end
+    local mySpec = ns.MySpec
+    ns.MySpec = nil
+    local lines = ns.ForYouLines(1, "new")
+    check(lines and lines[1][1] == "For you, at level 16" and lines[1].right == better and lines[2][1]:find("+8", 1, true)
+        and lines[3][1] == "instead of Militia Dagger", "tips: what it changes for you, and when you can use it: " .. tostring(lines and lines[1][1]) .. "/" .. tostring(lines and lines[1].right[1]) .. "/" .. tostring(lines and lines[2][1]) .. "/" .. tostring(lines and lines[3] and lines[3][1]))
+    UnitClass = function() return "Mage", "MAGE" end
+    check(ns.ForYouLines(1, "new") == nil, "tips: nothing for a class that never wears it")
+    ns.MySpec = mySpec
+    C_Item.GetItemInfo, C_Item.GetItemStats, UnitClass, UnitLevel, ns.WornGear = info, stats, class, level, worn
+    local added = 0
+    side.AddLine = function() added = added + 1 end
+    side.AddDoubleLine = side.AddLine
+    ns.atAuctionHouse = true
+    local realLines = ns.UsableByLines
+    ns.UsableByLines = function() return { { "Usable by: Tankie", 1, 1, 1 } } end
+    ns.ForgetBetter()
+    ns.AddUsableBy(side, { id = 1 })
+    check(added == 0, "tips: no Usable by on what you're already wearing")
+    ns.UsableByLines, ns.atAuctionHouse = realLines, false
+    ns.ForgetBetter()
+
+    GameTooltip.SetOwner, UIParent.GetWidth, GameTooltip.shoppingTooltips = saved.SetOwner, saved.UIW, nil
+    for _, key in ipairs({ "GetOwner", "ClearAllPoints", "SetPoint", "GetWidth", "SetScale" }) do rawset(GameTooltip, key, nil) end
+    for _, key in ipairs({ "GetLeft", "GetRight", "GetTop", "GetHeight" }) do rawset(frame, key, nil) end
+    frame.__shown = savedShown
+end

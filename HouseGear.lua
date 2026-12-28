@@ -160,8 +160,9 @@ do
                             tip:AddLine(line, index == 1 and 0.4 or 0.85, index == 1 and 0.8 or 0.85, index == 1 and 1 or 0.85, true)
                         end
                     end
-                    tip:AddLine(ns.CompareText(item.result), 1, 1, 1, true)
-                    if item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
+                    -- Said already, higher up, when the game's own comparison isn't shown.
+                    if not H.compared then tip:AddLine(ns.CompareText(item.result), 1, 1, 1, true) end
+                    if not H.compared and item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
                     if Owned(item.id) then tip:AddLine("You have one in your bags: equip it to meet this goal.", 0.4, 0.8, 1, true) end
                     if item.soon then tip:AddLine(("Buy now, wear at level %d."):format(item.from), 1, 0.82, 0.3) end
                     tip:AddLine(("About %s (%s)."):format(ns.MoneyText(item.price), ns.PriceWord(item.priceFrom, nil, false, item.priceSeen)), 0.8, 0.8, 0.8)

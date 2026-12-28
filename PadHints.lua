@@ -67,7 +67,7 @@ end
 
 -- "{A} Choose" with pictures (size: how tall, for the text it's in).
 function Hints.Fill(text, size)
-    size = size or 22
+    size = size or 26
     return (text:gsub("{(%u+)}", function(key)
         if not KEYS[key] then return nil end
         local atlas = Hints.Atlas(key)
@@ -101,7 +101,7 @@ local function Words(button)
         end
     end
     if not text then return nil end
-    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A.-|a", ""):gsub("|T.-|t", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A.-|a", ""):gsub("|T.-|t", ""):gsub("^[%s<]+", ""):gsub("%s+$", "")
     if text:lower() == "x" then return "Close" end
     if #text < 2 or #text > MAX or text:find("\n", 1, true) then return nil end
     return text
@@ -143,13 +143,16 @@ function Hints.Line(window, options)
     if button and not mine then return nil end
     local parts = {}
     if options.front then parts[#parts + 1] = options.front end
+    local close = options.close or "Close"
     if button and Enabled(button) then
-        parts[#parts + 1] = "{A} " .. (Words(button) or Is(button, "EditBox") and "Type" or "Choose")
+        local does = Words(button) or Is(button, "EditBox") and "Type" or "Choose"
+        -- On the x (or a Back button) A and B do the same: said once.
+        if does ~= close then parts[#parts + 1] = "{A} " .. does end
     end
     local go = options.go
-    if go and go ~= button then parts[#parts + 1] = "{Y} " .. (Words(go) or "Green button") end
+    if go and go ~= button and go.allowed ~= false and Enabled(go) then parts[#parts + 1] = "{Y} " .. (Words(go) or "Green button") end
     if options.back then parts[#parts + 1] = options.back end
-    parts[#parts + 1] = "{B} " .. (options.close or "Close")
+    parts[#parts + 1] = "{B} " .. close
     return table.concat(parts, "    ")
 end
 
@@ -208,7 +211,11 @@ function Hints.Bar(window)
             while up and up ~= window and steps < 30 do up, steps = up:GetParent(), steps + 1 end
             with.go = up and go or nil
         end
-        local line = Hints.Line(window, with)
+        -- With the cursor put away (a tap on the world does that) the game's B
+        -- does its usual job: only a window that borrows B itself
+        -- (PadClose.lua) still closes with it.
+        local reach = Hints.Current(window) or window.padCloseName or window.padClose
+        local line = reach and Hints.Line(window, with)
         if not line then bar:Hide() return end
         local text = Hints.Fill(line)
         if bar.words ~= text then

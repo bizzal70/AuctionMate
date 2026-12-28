@@ -84,7 +84,11 @@ check(Hints.Line(window, { go = buy }) == "{A} Buy now    {B} Close", "on the gr
 current = box
 check(Hints.Line(window):find("{A} Type", 1, true) == 1, "on a text box, A types")
 current = close
-check(Hints.Line(window):find("{A} Close", 1, true) == 1, "the x is called Close")
+check(Hints.Words(close) == "Close" and Hints.Line(window) == "{B} Close", "the x is called Close, and Close isn't said twice")
+close.label.text = "< Back"
+check(Hints.Line(window, { close = "Back" }) == "{B} Back", "a < Back button is the same as B there")
+close.label.text = "x"
+check(Hints.Line(window, { close = "Back" }) == "{A} Close    {B} Back", "unless B does something else there")
 row.padDoes = function() return "Take it" end
 current = row
 check(Hints.Line(window):find("{A} Take it", 1, true) == 1, "a button can say what it does itself")
@@ -93,6 +97,9 @@ check(Hints.Line(window):find("{A} Choose", 1, true) == 1, "words too long for t
 row.text = nil
 buy.disabled = true; current = buy
 check(Hints.Line(window) == "{B} Close", "a greyed-out button isn't offered")
+current = row
+check(Hints.Line(window, { go = buy }) == "{A} Choose    {B} Close", "nor is a greyed-out green button")
+current = buy
 buy.disabled = nil
 check(Hints.Line(window, { front = "{LB}{RB} Tabs", back = "{LT}{RT} Bags", close = "Back" }) == "{LB}{RB} Tabs    {A} Buy now    {LT}{RT} Bags    {B} Back", "a window can add hints of its own")
 check(Hints.Line(other) == nil, "nothing while the cursor is in another window")
@@ -111,7 +118,7 @@ local watch = made[#made]
 watch.scripts.OnUpdate(watch, 0.1)
 check(not bar.shown, "it looks a few times a second, not every frame")
 watch.scripts.OnUpdate(watch, 0.15)
-check(bar.shown and bar.text.text:find("buttony%-normal:22:22:0:0|a Buy now") and bar.point == "TOP", "it shows under the window: " .. bar.text.text)
+check(bar.shown and bar.text.text:find("buttony%-normal:26:26:0:0|a Buy now") and bar.point == "TOP", "it shows under the window: " .. bar.text.text)
 for _ = 1, 5 do watch.scripts.OnUpdate(watch, 0.25) end
 check(bar.text.sets == 1, "and is only written again when it changes")
 style = "ps"; watch.scripts.OnUpdate(watch, 0.25)
@@ -127,5 +134,9 @@ watch.scripts.OnUpdate(watch, 0.25)
 check(bar.text.text:find("Back to the list", 1, true), "B says where it goes")
 fighting = true; watch.scripts.OnUpdate(watch, 0.25)
 check(not bar.shown, "it goes away in a fight")
+fighting = false; current = nil; watch.scripts.OnUpdate(watch, 0.25)
+check(not bar.shown, "with the cursor put away it doesn't promise a B that won't work")
+window.padCloseName = "X"; watch.scripts.OnUpdate(watch, 0.25)
+check(bar.shown and bar.text.text:find("Back to the list", 1, true), "a window that borrows B itself still says so")
 
 if failed > 0 then error(failed .. " failed") end

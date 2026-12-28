@@ -12,7 +12,7 @@ H.AddView("buy", nil)
 
 local searchBox, sortButton, backButton, kinds, results, listings, buyPanel
 local title, usualText, itemIcon
-local amountBox, amountLabel, totalText, buyButton, bidButton, noteText
+local amountBox, amountLabel, totalText, buyButton, bidButton, noteText, forYou
 local minus10, minus1, plus1, plus10
 
 local open = {}              -- category -> opened out
@@ -533,12 +533,31 @@ end
 -- it went through. Until then Buy is greyed, so nothing is asked for twice.
 local buying
 
+-- What it would change for you, beside the price you're about to pay.
+function H.ShowForYou()
+    if not forYou then return end
+    local words = {}
+    if not item.commodity and #listed > 0 then
+        local link = (picked or listed[1]).link
+        for _, line in ipairs(ns.ForYouLines(item.itemID, link) or {}) do
+            local right = line.right
+            words[#words + 1] = right and ("|cffffd14d%s:|r |cff%02x%02x%02x%s|r"):format(line[1], right[2] * 255, right[3] * 255, right[4] * 255, right[1])
+                or line[2] < 1 and ("|cff999999%s|r"):format(line[1]) or line[1]
+        end
+        local others = {}
+        for _, name in ipairs(ns.BetterFor(item.itemID, link) or {}) do if name ~= "you" then others[#others + 1] = name end end
+        if #others > 0 then words[#words + 1] = "|cff66ff66Better for: " .. table.concat(others, ", ") .. "|r" end
+    end
+    forYou:SetText(table.concat(words, "\n"))
+end
+
 function H.RefreshBuy()
     if not item then return end
     local money = tonumber(GetMoney and Call(GetMoney)) or 0
     for _, part in ipairs({ amountBox, amountLabel, minus10, minus1, plus1, plus10 }) do part:SetShown(item.commodity and true or false) end
     bidButton:Hide()
     noteText:SetText("")
+    H.ShowForYou()
     if item.waiting then
         totalText:SetText("Looking it up...")
         buyButton:SetLabel("Buy")
@@ -619,6 +638,12 @@ function H.RefreshItem()
     local usual, source, days, seen = ns.UsualPrice(item.itemID)
     usualText:SetText(usual and (ns.PriceWord(source, days, true, seen) .. ": " .. ns.MoneyText(usual) .. " each") or "No usual price known yet")
     listings.heads.who:SetText(item.commodity and "Seller" or "Time left")
+    -- No heading over a column with nothing in it.
+    local compares = false
+    for _, entry in ipairs(listed) do
+        if ns.AgainstUsual(item.itemID, entry.price, item.itemKey) then compares = true break end
+    end
+    listings.heads.against:SetText(compares and "Against usual" or "")
     listings:SetItems(listed, item.waiting and "Looking it up..." or "None for sale right now.", true)
     H.PadJump(listings.rows[1], "UP", backButton)
     H.PadWide(backButton)
@@ -931,6 +956,7 @@ function view.build(_, parent)
     minus10, minus1, plus1, plus10 = Step("-10", -10), Step("-1", -1), Step("+1", 1), Step("+10", 10)
     totalText = H.Text(buyPanel, "GameFontNormalLarge", "CENTER")
     noteText = H.Text(buyPanel, "GameFontHighlight", "CENTER")
+    forYou = H.Text(buyPanel, "GameFontHighlight", "CENTER")
     buyButton = H.Button(buyPanel, "Buy", 270, PressBuy, "go")
     H.PadGlyph(buyButton, 1)
     buyButton.tall, buyButton.fixed = true, true
@@ -967,6 +993,8 @@ function view.build(_, parent)
         buyButton:SetPoint("TOP", buyPanel, "TOP", 0, y)
         y = y - M.button - 20
         bidButton:SetPoint("TOP", buyPanel, "TOP", 0, y)
+        forYou:SetPoint("TOPLEFT", buyPanel, "TOPLEFT", 12, y - M.button - 14)
+        forYou:SetPoint("TOPRIGHT", buyPanel, "TOPRIGHT", -12, y - M.button - 14)
         view.again:SetPoint("BOTTOM", buyPanel, "BOTTOM", 0, 12)
         view.add:SetPoint("BOTTOM", view.again, "TOP", 0, 8)
     end)

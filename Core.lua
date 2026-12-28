@@ -958,7 +958,7 @@ function ns.UsableByLines(itemID, link)
         local entry = compared[i]
         local verdict = ns.VERDICTS[entry.result.verdict]
         local path = entry.result.spec and ns.SpecWords(entry.result.spec)
-        lines[#lines + 1] = { " " .. entry.label .. (path and ("|cff999999 as " .. path .. "|r") or ""), 1, 1, 1, right = verdict }
+        lines[#lines + 1] = { " " .. entry.label .. (path and ("|cff999999 as " .. path .. "|r") or ""), 1, 1, 1, right = verdict, who = entry.label }
         lines[#lines + 1] = { "    " .. ns.CompareText(entry.result), 1, 1, 1 }
         if entry.result.instead and not entry.result.empty then
             lines[#lines + 1] = { "    instead of " .. entry.result.instead, 0.6, 0.6, 0.6 }
@@ -969,6 +969,44 @@ function ns.UsableByLines(itemID, link)
     if #unknown > 0 then
         lines[#lines + 1] = { "Log in once to compare: " .. table.concat(unknown, ", "), 0.6, 0.6, 0.6 }
     end
+    return lines
+end
+
+-- The same lines, shorter: in the auction house window a tooltip must leave
+-- room for the prices. Characters it's worse for share one line.
+function ns.ShortUsable(lines)
+    local kept, worse, skipping = {}, {}, false
+    for _, line in ipairs(lines) do
+        if line.right then
+            skipping = line.right == ns.VERDICTS.worse
+            if skipping then worse[#worse + 1] = line.who end
+        elseif line[1]:sub(1, 4) ~= "    " then
+            skipping = false
+        end
+        if not skipping then kept[#kept + 1] = line end
+    end
+    if #worse > 0 then kept[#kept + 1] = { "Not better for: " .. table.concat(worse, ", "), 0.6, 0.6, 0.6 } end
+    return kept
+end
+
+-- What a piece of gear would change for the character you're on: a verdict,
+-- the stats, what it takes the place of. Nil when it isn't gear, your class
+-- never wears it, or the game hasn't loaded it.
+function ns.ForYouLines(itemID, link)
+    local facts = GearFacts(itemID)
+    if not (facts and UnitClass) then return nil end
+    local _, class = UnitClass("player")
+    local level = tonumber(UnitLevel and UnitLevel("player")) or 1
+    local from = class and ns.GearLevelFor(facts, class)
+    if not from then return nil end
+    link = type(link) == "string" and link or ("item:" .. itemID)
+    local result = ns.GearCompare(link, facts.equipLoc, ns.WornGear() or {}, class, ns.MySpec and ns.MySpec() or nil)
+    if not result then return nil end
+    local lines = {
+        { from > level and ("For you, at level %d"):format(from) or "For you", 1, 0.82, 0.3, right = ns.VERDICTS[result.verdict] },
+        { ns.CompareText(result), 1, 1, 1 },
+    }
+    if result.instead and not result.empty then lines[#lines + 1] = { "instead of " .. result.instead, 0.6, 0.6, 0.6 } end
     return lines
 end
 
@@ -1039,7 +1077,42 @@ function ns.OnlyWorn(item)
     return okCount and Usable(count) and type(count) == "number" and count <= 1
 end
 
+-- The "Equipped" tooltips the game opens beside an item's own.
+local function IsEquippedTip(tooltip)
+    for _, main in ipairs({ GameTooltip or false, ItemRefTooltip or false }) do
+        for _, side in ipairs(main and type(main.shoppingTooltips) == "table" and main.shoppingTooltips or {}) do
+            if side == tooltip then return true end
+        end
+    end
+    return false
+end
+
+-- An item's tooltip opened by AuctionMate's window: the game's "Equipped"
+-- one goes when it would cover the window, and what the item changes for you
+-- is said in the tooltip itself.
+local function HouseTip(tooltip, data)
+    local H = ns.H
+    if not (H and H.OwnTip and H.OwnTip(tooltip)) then return end
+    if H.KeepClear() then return end
+    local itemID = type(data) == "table" and Usable(data.id) and data.id or nil
+    local link
+    if tooltip.GetItem then
+        local ok, _, itemLink = pcall(tooltip.GetItem, tooltip)
+        if ok and Usable(itemLink) and type(itemLink) == "string" then link = itemLink end
+    end
+    for _, line in ipairs(itemID and ns.ForYouLines(itemID, link) or {}) do
+        if line.right then
+            tooltip:AddDoubleLine(line[1], line.right[1], line[2], line[3], line[4], line.right[2], line.right[3], line.right[4])
+        else
+            tooltip:AddLine(line[1], line[2], line[3], line[4], true)
+        end
+        H.compared = true
+    end
+end
+
 local function AddUsableBy(tooltip, data)
+    -- Who could use what you're already wearing is no help, and long.
+    if IsEquippedTip(tooltip) then return end
     -- Off (/auctionmate off) means off. Auctionator alone doesn't hide these:
     -- it says nothing about which of your characters can use an item.
     if not (ns.db and ns.db.enabled and ns.db.usableBy ~= false) then return end
@@ -1075,6 +1148,7 @@ local function AddUsableBy(tooltip, data)
     end
     local lines = ns.UsableByLinesKept(itemID, link)
     if not lines or not tooltip.AddLine then return end
+    if ns.H and ns.H.OwnTip and ns.H.OwnTip(tooltip) then lines = ns.ShortUsable(lines) end
     for _, line in ipairs(lines) do
         local right = line.right
         if right and tooltip.AddDoubleLine then
@@ -1143,6 +1217,7 @@ events:SetScript("OnEvent", function(_, event, name)
         if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
                 and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
             TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+                ns.Try("HouseTip", HouseTip, tooltip, data)
                 ns.Try("PriceLine", ns.AddPriceLine, tooltip, data)
                 ns.Try("UsableBy", AddUsableBy, tooltip, data)
             end)

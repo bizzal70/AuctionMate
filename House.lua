@@ -501,21 +501,96 @@ function H.KeyInfo(itemKey)
     return info
 end
 
+-- A tooltip must never cover what it is about: the prices, the panel you
+-- buy or sell with, the hints at the bottom.
+local tipOwner, tipRoom
+local TIP_SMALLEST = 0.8     -- shrunk no further than this to fit
+
+-- Whether the game's tooltip is up for something in this window.
+function H.OwnTip(tooltip)
+    if not (tipOwner and tooltip and tooltip == GameTooltip and frame and frame:IsShown()) then return false end
+    return tooltip.GetOwner ~= nil and Call(tooltip.GetOwner, tooltip) == tipOwner
+end
+
+-- The game's "Equipped" tooltips open beside the item's own. With this
+-- window on the left there's no room for them on the right, so the game puts
+-- them on top of the window: hidden then, unless Shift asks for them.
+-- Returns true when they can stay.
+function H.KeepClear()
+    local sides = GameTooltip and GameTooltip.shoppingTooltips
+    if type(sides) ~= "table" then return false end
+    local asked = IsModifiedClick and Call(IsModifiedClick, "COMPAREITEMS")
+    local any, over = false, false
+    for _, side in ipairs(sides) do
+        if side:IsShown() then
+            any = true
+            local ok, covers = pcall(function()
+                local mine, its = frame:GetEffectiveScale(), side:GetEffectiveScale()
+                return side:GetLeft() * its < frame:GetRight() * mine and side:GetRight() * its > frame:GetLeft() * mine
+            end)
+            if not ok or covers then over = true end
+        end
+    end
+    if over and not asked then
+        for _, side in ipairs(sides) do side:Hide() end
+        return false
+    end
+    return any
+end
+
+-- Beside the window with less room than the tooltip is wide: a bit smaller.
+local function FitTip()
+    if not tipRoom then return end
+    local width = tonumber((GameTooltip:GetWidth())) or 0
+    if width > 0 then GameTooltip:SetScale(math.max(TIP_SMALLEST, math.min(1, tipRoom / width))) end
+end
+if GameTooltip and GameTooltip.HookScript then
+    GameTooltip:HookScript("OnHide", function(self)
+        if tipRoom then self:SetScale(1) end
+        tipOwner, tipRoom = nil, nil
+    end)
+end
+
 function H.Tip(owner, fill)
-    -- Beside the window where there is room (it would cover what it is
-    -- about), with the top level with what it is for.
-    local right = frame and tonumber((frame:GetRight()))
+    if tipRoom then GameTooltip:SetScale(1) end
+    tipRoom, H.compared = nil, nil
+    local right, left = frame and tonumber((frame:GetRight())), frame and tonumber((frame:GetLeft()))
     local scale = frame and (tonumber((frame:GetEffectiveScale())) or 1) / (tonumber((UIParent:GetEffectiveScale())) or 1) or 1
     local top, ownTop = frame and tonumber((frame:GetTop())), tonumber((owner:GetTop()))
-    if right and top and ownTop and (tonumber((UIParent:GetWidth())) or 0) - right * scale > 300 then
+    local known = right and left and top and ownTop
+    local after = known and (tonumber((UIParent:GetWidth())) or 0) - right * scale - 10 or 0
+    local before = known and left * scale - 10 or 0
+    if after > 300 or before > 300 then
+        -- Beside the window. A list's stays level with the window's top, so
+        -- it doesn't jump about as you go down the rows.
+        local y = owner.padList and 0 or (ownTop - top) * scale
         GameTooltip:SetOwner(owner, "ANCHOR_NONE")
         GameTooltip:ClearAllPoints()
-        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, (ownTop - top) * scale)
+        if after > 300 then
+            tipRoom = after
+            GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, y)
+        else
+            tipRoom = before
+            GameTooltip:SetPoint("TOPRIGHT", frame, "TOPLEFT", -6, y)
+        end
+    elseif known and owner.padList then
+        -- A window as wide as the screen: under the row (over it in the lower
+        -- half), at the left, so this row and the prices stay in view.
+        local low = ownTop < top - (tonumber((frame:GetHeight())) or 0) / 2
+        GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+        GameTooltip:ClearAllPoints()
+        GameTooltip:SetPoint(low and "BOTTOMLEFT" or "TOPLEFT", owner, low and "TOPLEFT" or "BOTTOMLEFT", 8, low and 2 or -2)
     else
         GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     end
+    tipOwner = owner
     pcall(fill, GameTooltip)
     GameTooltip:Show()
+    FitTip()
+    -- The game can add the "Equipped" ones, or more lines, a moment later.
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function() if H.OwnTip(GameTooltip) then H.KeepClear(); FitTip() end end)
+    end
 end
 
 -- The line at the bottom: what just happened, or what went wrong.
@@ -672,7 +747,7 @@ function H.ShowHint()
     if not (hintText and frame) then return end
     local line = ns.PadHints.Line(frame, { front = "{LB}{RB} Tabs", go = H.GoTarget(), close = "Back",
         back = not ns.db.hideBags and "{LT}{RT} Bags" or nil })
-    local text = line and ns.PadHints.Fill(line, 20) or ""
+    local text = line and ns.PadHints.Fill(line, 24) or ""
     if hintText.words ~= text then
         hintText.words = text
         hintText:SetText(text)

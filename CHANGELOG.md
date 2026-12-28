@@ -1,5 +1,14 @@
 # AuctionMate
 
+## 1.13.0
+
+- **Tooltips no longer cover the prices.** The game puts its "Equipped" tooltip on top of the auction house window when there is no room beside it. That one is now hidden, and the item's own tooltip says what it changes for you: better or worse, the stats, and what it takes the place of. Hold Shift as you point at an item to see the game's comparison anyway.
+- **The item's tooltip stays beside the window,** level with its top, so it doesn't jump as you go down a list. A wide one is made a little smaller to fit. With the window set to large there may be no room beside it: the tooltip then goes under the row you're on, at the left, and leaves the prices in view.
+- **The Buy panel says "For you: Better" or "Worse",** with the stats, under the Buy button, and which of your other characters it's better for.
+- **Shorter tooltips.** Characters an item is worse for share one line. What you're already wearing no longer lists who could use it.
+- "Against usual" has no heading when there is nothing to compare with.
+- The button pictures in the hints are bigger, and a Back button no longer says "Back" twice.
+
 ## 1.12.0
 
 - **With a controller, the hints at the bottom say what each button does right now,** and change as you move: "A Buy", "Y Post", not "A choose, Y green button".

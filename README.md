@@ -5,6 +5,7 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 ## What it does
 
 - **Its own auction house window,** in place of the game's, for keyboard and mouse, controller, or touch. "Game's window" swaps to the game's for a visit.
+- **Tooltips keep clear of the prices.** They open beside the window and say what a piece of gear changes for you; hold Shift for the game's own comparison. The Buy panel says it too, next to the Buy button.
 - **Buy:** opens on what's still to buy on your shopping lists and what you looked at lately. Search, browse by kind, filter, and see how a price compares with the usual one.
 - **Sell:** what's in your bags, with the price filled in: 1 copper under the lowest listing (or 5% under, or the same: your choice). If the lowest is your own, it matches it. It warns you when the price is far under the usual, or when a vendor would pay more.
 - **My auctions:** what you have up, sold, or undercut and by how much, in one check. **Cancel** (press twice; it says what deposit you lose) takes one down.
@@ -12,7 +13,7 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 - **Upgrades:** the gear for sale that your SecondOpinion plan wants, for the character you're on (see below).
 - **Shows what a craft costs and makes,** beside the profession window: each reagent's auction price, the whole cost, what the result sells for after the auction house's 5% cut, and the profit or loss.
 - **Learns prices as you go.** The usual price is the middle of the lowest prices seen on each of the last 14 days. With JunkMate installed, its prices stand in for what AuctionMate hasn't seen. A price seen only once says how old it is ("last seen 12 days ago"), and prices older than 30 days aren't used. Your own listings never count as a price.
-- **Says which of your characters can use gear,** on its tooltip: on blue (rare) gear and better, who can wear it and what it changes for each of them. On green and white gear, which drops all the time, just one short "Upgrade for" line, and only when one of your other characters would wear it. At the auction house every piece of gear gets the full lines. Options can show them on all gear, or turn them off.
+- **Says which of your characters can use gear,** on its tooltip: on blue (rare) gear and better, who can wear it and what it changes for each of them. On green and white gear, which drops all the time, just one short "Upgrade for" line, and only when one of your other characters would wear it. At the auction house every piece of gear gets the lines. Options can show them on all gear, or turn them off.
 - **Never posts, buys or cancels anything by itself.**
 - **Stays out of Auctionator's way.** With Auctionator installed, AuctionMate does nothing at all.
 
