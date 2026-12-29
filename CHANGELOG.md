@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.22.3
+
+- **Fixed: with a controller connected, the chat box could lose the keyboard while you were typing,** and your next keys opened windows instead. The check that frees a stuck controller now waits until you are done typing.
+
 ## 1.22.2
 
 - **With a controller, the shopping list's box just asks for an item name.** Before, it also said to shift-click one, which a controller can't do.
