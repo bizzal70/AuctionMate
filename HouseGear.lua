@@ -26,7 +26,7 @@ do
     local undo, undoAt       -- a gift pressed once: again looks for another
     function H.GearFor() return who end
     local shown              -- the last result
-    local lastWaiting, retries, stuck = nil, 0, 0
+    local lastWaiting, stuck = nil, 0
     local timer = false      -- a look-again is due
     local opened             -- when the tab was opened: the cursor goes to the first row once
     local BLUE, GREY, GOLD, OVER = "|cff66ccff", "|cff999999", "|cffffd100", "|cffff9040"
@@ -229,12 +229,13 @@ do
         local waiting = result.waiting or 0
         if result ~= shown and waiting > 0 then
             stuck = lastWaiting and waiting >= lastWaiting and stuck + 1 or 0
-            retries, lastWaiting = retries + 1, waiting
+            lastWaiting = waiting
         end
-        -- A few items never load: after half a minute that gets no further
-        -- (each has been asked for twice by then), say what's known.
-        local more = waiting > 0 and retries < 200 and stuck < 24
-        result.settled = not more
+        -- The game can stop answering for minutes (28 Dec 2026), and a few
+        -- items never load: after a while that gets no further, say what's
+        -- known, and keep looking, less often.
+        local more, slow = waiting > 0, stuck >= 24
+        result.settled = not more or slow
         shown = result
         if H.Current() ~= "gear" or not list then return end
         Labels()
@@ -264,7 +265,7 @@ do
             if ago then bits[#bits + 1] = (who and "prices " or "prices read ") .. ago end
         end
         if who and who.seen and not more then bits[#bits + 1] = "gear seen " .. Ago(who.seen) end
-        if more then bits[#bits + 1] = ("%d items still loading"):format(result.waiting) end
+        if more then bits[#bits + 1] = (slow and "waiting for the game: %d items to go" or "%d items still loading"):format(result.waiting) end
         sub:SetText(table.concat(bits, "; "))
         list:SetItems(rows, message, true)
         -- Up from the first line you can press goes to the buttons.
@@ -292,7 +293,7 @@ do
         -- Or prices are being read: look again when they're in.
         if not more and not (state and state.reading) then return end
         timer = true
-        C_Timer.After(more and 1.5 or 3, function()
+        C_Timer.After(slow and more and 10 or more and 1.5 or 3, function()
             timer = false
             if H.Current() ~= "gear" or not shown then return end
             if more then ns.ForgetUpgrades() end
@@ -312,7 +313,7 @@ do
         ns.FindUpgrades(function(result) ns.Try("ShowUpgrades", Show, result) end, true, who)
     end
 
-    local function Fresh() shown, lastWaiting, retries, stuck, undo = nil, nil, 0, 0, nil end
+    local function Fresh() shown, lastWaiting, stuck, undo = nil, nil, 0, nil end
     local function Choose(char)
         if not char.me and not char.gear then
             H.Say(("Log in to %s once first, so their gear is known."):format(char.name), true)

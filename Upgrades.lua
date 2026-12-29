@@ -251,20 +251,74 @@ end
 -- which ones they have here), or a class that isn't theirs.
 local function Before(text) return type(text) == "string" and text:match("^[^%%]+") or nil end
 local refused   -- the words that ruled the last item out
-local function AllowedFor(link, char)
-    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return true end
+-- What an item asks of whoever wears it, besides a level: those lines, ""
+-- for nothing, nil while it's loading. The same for every character.
+local function Needs(link)
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return "" end
     local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
-    if not (ok and type(data) == "table" and type(data.lines) == "table") then return true end
+    if not (ok and type(data) == "table" and type(data.lines) == "table") then return "" end
     local level, needs = Before(ITEM_MIN_LEVEL) or "Requires Level", Before(ITEM_REQ_SKILL) or "Requires "
-    local classes = Before(ITEM_CLASSES_ALLOWED) or "Classes: "
-    local own = type(LOCALIZED_CLASS_NAMES_MALE) == "table" and LOCALIZED_CLASS_NAMES_MALE[char.classFile]
+    local classes, found = Before(ITEM_CLASSES_ALLOWED) or "Classes: ", {}
     for _, line in ipairs(data.lines) do
         local left = type(line) == "table" and ns.Usable(line.leftText) and type(line.leftText) == "string" and line.leftText or ""
         if RETRIEVING_ITEM_INFO and left == RETRIEVING_ITEM_INFO then return nil end
-        if left:find(needs, 1, true) == 1 and left:find(level, 1, true) ~= 1 then refused = left return false end
-        if own and left:find(classes, 1, true) == 1 and not left:find(own, 1, true) then refused = left return false end
+        if (left:find(needs, 1, true) == 1 and left:find(level, 1, true) ~= 1) or left:find(classes, 1, true) == 1 then found[#found + 1] = left end
+    end
+    return table.concat(found, "~")
+end
+local function AllowedFor(words, char)
+    local classes = Before(ITEM_CLASSES_ALLOWED) or "Classes: "
+    local own = type(LOCALIZED_CLASS_NAMES_MALE) == "table" and LOCALIZED_CLASS_NAMES_MALE[char.classFile]
+    for left in words:gmatch("[^~]+") do
+        if left:find(classes, 1, true) ~= 1 or (own and not left:find(own, 1, true)) then refused = left return false end
     end
     return true
+end
+
+-- What each piece of gear is, kept between visits: the game takes minutes to
+-- load thousands of items, every time (28 Dec 2026). Only used while the
+-- game hasn't loaded the item. db.itemFacts = { build, locale, items = {
+-- [key] = "quality;item level;level;what it needs;name;stat=value,..." } }
+local function Facts()
+    local ok, _, build = pcall(GetBuildInfo or error)
+    build = ok and tostring(build) or "?"
+    local locale = GetLocale and GetLocale() or "?"
+    local kept = type(ns.db.itemFacts) == "table" and ns.db.itemFacts or nil
+    if not kept or kept.build ~= build or kept.locale ~= locale or type(kept.items) ~= "table" then
+        kept = { build = build, locale = locale, items = {} }
+        ns.db.itemFacts = kept
+    end
+    return kept.items
+end
+local function Remember(facts, key, f)
+    local stats = {}
+    for stat, value in pairs(f.stats) do
+        value = tonumber(value)
+        if value then stats[#stats + 1] = tostring(stat):gsub("^ITEM_MOD_(.+)_SHORT$", "%%%1") .. "=" .. tostring(math.floor(value * 1000 + 0.5) / 1000) end
+    end
+    table.sort(stats)
+    local old = facts[key]
+    local needs = f.needs or (type(old) == "string" and old:match("^[^;]*;[^;]*;[^;]*;([^;]*);")) or "?"
+    if f.needs == "" then needs = "-" elseif f.needs then needs = f.needs:gsub(";", ",") end
+    facts[key] = ("%d;%d;%d;%s;%s;%s"):format(tonumber(f.quality) or 1, tonumber(f.itemLevel) or 0, tonumber(f.minLevel) or 0,
+        needs, (tostring(f.name):gsub(";", ",")), table.concat(stats, ","))
+end
+local function Recall(facts, entry)
+    local quality, itemLevel, minLevel, needs, name, list
+    if type(facts[entry.key]) == "string" then
+        quality, itemLevel, minLevel, needs, name, list = facts[entry.key]:match("^(%d+);(%d+);(%d+);([^;]*);([^;]*);(.*)$")
+    end
+    if not name then return nil end
+    local ok, id, _, subType, equipLoc, icon, classID, subclassID = pcall(C_Item.GetItemInfoInstant or error, entry.id)
+    if not (ok and id) then return nil end
+    local stats = {}
+    for stat, value in list:gmatch("([^=,]+)=([^,]+)") do
+        stats[(stat:gsub("^%%(.+)$", "ITEM_MOD_%1_SHORT"))] = tonumber(value)
+    end
+    if needs == "?" then needs = nil elseif needs == "-" then needs = "" end
+    return { old = true, name = name, quality = tonumber(quality), itemLevel = tonumber(itemLevel), minLevel = tonumber(minLevel), needs = needs,
+        subType = subType, equipLoc = equipLoc, icon = icon, classID = classID, subclassID = subclassID, stats = stats,
+        link = entry.link or ("|cffffffff|H%s|h[%s]|h|r"):format(entry.ask or ("item:" .. entry.id), name) }
 end
 
 -- Asked of the server lately: not again for half a minute, so each look asks
@@ -294,60 +348,26 @@ local function AskFor(id)
     return true
 end
 
-local function Look(entry, me, gear, plan, ask, all, counts, turn)
-    waitsFor = nil
-    local quick = Instant(entry.id, me.classFile)
-    if not quick then return nil end
-    if not all and quick ~= true and not Wanted(plan, quick) then return nil end   -- not a slot the plan asks for
-    local getInfo = C_Item and C_Item.GetItemInfo
-    if not getInfo then return nil end
-    -- The game says there's no such item: nothing to wait for.
-    if (failed[entry.id] or 0) >= 3 then return nil end
-    -- Not loaded yet: asked for, and looked up only in turns. Looking an item
-    -- up asks the server too, thousands at once every time.
-    local missing, asked = false, false
-    if C_Item.IsItemDataCachedByID and not arrived[entry.id] then
-        local okCached, cached = pcall(C_Item.IsItemDataCachedByID, entry.id)
-        missing = okCached and cached == false
-    end
-    if missing then
-        asked = ask and AskFor(entry.id)
-        if turn and not turn() then waitsFor = "item" return "wait", asked, quick end
-    end
-    local ok, name, link, quality, itemLevel, minLevel, _, subType, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.ask or entry.id)
-    if not (ok and name) then
-        waitsFor = missing and "item" or entry.version and "ending" or "info"
-        return "wait", asked or (ask and AskFor(entry.id)), quick
-    end
-    local slot = SLOT_OF[equipLoc]
-    if not slot or (classID ~= 2 and classID ~= 4) then return nil end
+-- What an item comes to for this character, by its facts `f`: an entry,
+-- nil, a slot's number (gear for it, none better), "wait", or, by facts kept
+-- from another visit, "load" (the game has to be asked after all) with the
+-- slot and what it would be.
+local function Judge(entry, me, gear, plan, all, f)
+    local slot, equipLoc, classID, subclassID, stats = SLOT_OF[f.equipLoc], f.equipLoc, f.classID, f.subclassID, f.stats
     local need, goal = Wanted(plan, slot)
     -- Your AI picked it for this goal: it counts, whatever the score says.
     local pick = goal and goal.pickRank and goal.pickRank[tonumber(entry.id)]
-    if goal and not pick and (tonumber(itemLevel) or 0) < need then goal = nil end
+    if goal and not pick and (tonumber(f.itemLevel) or 0) < need then goal = nil end
     if not goal and not all then return nil end
-    local from = ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = minLevel }, me.classFile)
+    local from = ns.GearLevelFor({ classID = classID, subclassID = subclassID, equipLoc = equipLoc, minLevel = f.minLevel }, me.classFile)
     if not from or from > me.level + (all and AHEAD or 0) then return nil end
     local soon = from > me.level
     if soon then goal, pick = nil, nil end   -- a goal is met only by what you can wear now
-    if entry.version and not entry.link then
-        -- The game's answer has to be that very ending.
-        if type(link) ~= "string" or ns.VersionKey(entry.id, link) ~= entry.key then
-            link = ("|cffffffff|H%s|h[%s]|h|r"):format(entry.ask, name)
-        end
-    else
-        link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
-    end
     -- A random-stats item ("of the Eagle") seen only by its number has no
     -- stats here: nothing to judge.
-    local stats = ns.ItemStats(link)
     if not stats then waitsFor = "stats" return "wait" end
-    if entry.version and counts then
-        local which = next(stats) and "read" or "blank"
-        counts[which] = (counts[which] or 0) + 1
-    end
     if not next(stats) and not pick then return nil end
-    local result = ns.GearCompare(link, equipLoc, gear, me.classFile, me.spec)
+    local result = ns.GearCompare(f.link, equipLoc, gear, me.classFile, me.spec, stats)
     if not result then waitsFor = "worn" return "wait" end
     -- Item level alone isn't enough: it has to be no worse for your path.
     local fits = result.verdict ~= "worse" and (result.gain or 0) > 0 and not ns.CostsShield(me.spec, equipLoc)
@@ -359,18 +379,89 @@ local function Look(entry, me, gear, plan, ask, all, counts, turn)
     local buy = fits and (result.empty or (result.verdict == "better" and result.gain >= 0.5))
     if buy and (slot == 17 or ONE_HAND[equipLoc]) and TwoHander(gear[16]) then buy = false end
     if not buy and not goal then return not soon and slot or nil end
-    if not pick then
-        local allowed
-        if me.me then allowed = Allowed(link, classID == 4 and subType or nil, soon) else allowed = AllowedFor(link, me) end
-        if allowed == nil then waitsFor = "tooltip" return "wait", false, slot end
-        if not allowed then return nil end
-    end
-    return {
-        id = entry.id, link = link, name = name, quality = quality, icon = icon, itemLevel = tonumber(itemLevel),
+    local item = {
+        id = entry.id, link = f.link, name = f.name, quality = f.quality, icon = f.icon, itemLevel = tonumber(f.itemLevel),
         slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = soon or nil,
         gain = result.gain or 0, result = result, goal = goal, spec = me.spec, pick = pick, buy = buy or nil,
         key = entry.key or entry.id,
     }
+    if pick then return item end
+    if f.old and (me.me or not f.needs) then
+        -- Only the game knows what you've trained. Shown meanwhile when it
+        -- asks for nothing.
+        return "load", slot, f.needs == "" and classID == 4 and item or nil
+    end
+    if not f.old then f.needs = Needs(f.link) end
+    local allowed
+    if me.me then allowed = Allowed(f.link, classID == 4 and f.subType or nil, soon)
+    elseif f.needs then allowed = AllowedFor(f.needs, me) end
+    if allowed == nil then waitsFor = "tooltip" return "wait", slot end
+    if not allowed then return nil end
+    return item
+end
+
+-- One item for one character. Returns what it comes to (see Judge), whether
+-- the server was asked for it, its slot, and what to show while it loads.
+local function Look(entry, me, gear, plan, ask, all, counts, turn)
+    waitsFor = nil
+    local quick = Instant(entry.id, me.classFile)
+    if not quick then return nil end
+    if not all and quick ~= true and not Wanted(plan, quick) then return nil end   -- not a slot the plan asks for
+    local getInfo = C_Item and C_Item.GetItemInfo
+    if not getInfo then return nil end
+    -- The game says there's no such item: nothing to wait for.
+    if (failed[entry.id] or 0) >= 3 then return nil end
+    -- Not loaded yet: asked for, and looked up only in turns. Looking an item
+    -- up asks the server too, thousands at once every time.
+    local missing, asked, meanwhile = false, false, nil
+    if C_Item.IsItemDataCachedByID and not arrived[entry.id] then
+        local okCached, cached = pcall(C_Item.IsItemDataCachedByID, entry.id)
+        missing = okCached and cached == false
+    end
+    local facts = entry.key and Facts()
+    -- By what's kept of it from another visit. True: that settles it.
+    local tried, settled, value, slotOf = false, false, nil, nil
+    local function Kept()
+        if tried then return settled end
+        tried = true
+        local f = facts and Recall(facts, entry)
+        if not (f and SLOT_OF[f.equipLoc]) then return false end
+        value, slotOf, meanwhile = Judge(entry, me, gear, plan, all, f)
+        settled = value ~= "load"
+        return settled
+    end
+    if missing then
+        if Kept() then return value, false, slotOf or quick end
+        asked = ask and AskFor(entry.id)
+        if turn and not turn() then waitsFor = "item" return "wait", asked, quick, meanwhile end
+    end
+    local ok, name, link, quality, itemLevel, minLevel, _, subType, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.ask or entry.id)
+    if not (ok and name) then
+        if Kept() then return value, asked, slotOf or quick end
+        waitsFor = missing and "item" or entry.version and "ending" or "info"
+        return "wait", asked or (ask and AskFor(entry.id)), quick, meanwhile
+    end
+    if not SLOT_OF[equipLoc] or (classID ~= 2 and classID ~= 4) then return nil end
+    if entry.version and not entry.link then
+        -- The game's answer has to be that very ending.
+        if type(link) ~= "string" or ns.VersionKey(entry.id, link) ~= entry.key then
+            link = ("|cffffffff|H%s|h[%s]|h|r"):format(entry.ask, name)
+        end
+    else
+        link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
+    end
+    local f = { name = name, link = link, quality = quality, itemLevel = itemLevel, minLevel = minLevel, subType = subType, equipLoc = equipLoc,
+        icon = icon, classID = classID, subclassID = subclassID, stats = ns.ItemStats(link) }
+    if f.stats and entry.version and counts then
+        local which = next(f.stats) and "read" or "blank"
+        counts[which] = (counts[which] or 0) + 1
+    end
+    local slot
+    value, slot = Judge(entry, me, gear, plan, all, f)
+    -- Not one whose ending the game didn't give, nor one that changes with
+    -- your level.
+    if facts and f.stats and (next(f.stats) or not entry.version) and quality ~= 7 then Remember(facts, entry.key, f) end
+    return value, asked, slot or quick, value == "wait" and meanwhile or nil
 end
 
 local function Finish(found)
@@ -407,6 +498,7 @@ end
 -- stops or replaces your own (SecondOpinion's report reads yours).
 --   job: the look under way; cache: the last result; memo: what each item
 --   came to, for this plan and gear
+local tidied = false
 local MINE, THEIRS = { memo = { items = {} } }, { memo = { items = {} } }
 -- `all`: what each item came to as well (you may have learned a skill since).
 function ns.ForgetUpgrades(all)
@@ -515,7 +607,19 @@ function ns.FindUpgrades(done, all, char)
     if S.memo.stamp ~= stamp or (all and not S.memo.all) then S.memo = { stamp = stamp, all = all, items = {}, counts = {} } end
     local known = S.memo
     -- The same prices as the last look (it's only waiting for items): the same list.
-    if known.version ~= version then known.candidates, known.version = Candidates(), version end
+    if known.version ~= version then
+        known.candidates, known.version = Candidates(), version
+        -- Once a session, when it has grown big: what no price is known for
+        -- here any more isn't kept (another realm's stays until then).
+        if not tidied and #known.candidates > 500 then
+            tidied = true
+            local here, facts = {}, Facts()
+            for _, candidate in ipairs(known.candidates) do here[candidate.key] = true end
+            local count = 0
+            for _ in pairs(facts) do count = count + 1 end
+            if count > 9000 then for key in pairs(facts) do if not here[key] then facts[key] = nil end end end
+        end
+    end
     local candidates, found = known.candidates, {}
     local since, picks = ns.ListedSince(), {}
     for _, goal in ipairs(plan.goals or {}) do for _, id in ipairs(goal.picks or {}) do picks[id] = true end end
@@ -542,9 +646,9 @@ function ns.FindUpgrades(done, all, char)
                 if not listed then entry = false end
             end
             if entry == nil then
-                local asked, slot
+                local asked, slot, meanwhile
                 refused = nil
-                entry, asked, slot = Look(candidate, me, gear, plan, this.asked < MAX_ASK, known.all, known.counts, Turn)
+                entry, asked, slot, meanwhile = Look(candidate, me, gear, plan, this.asked < MAX_ASK, known.all, known.counts, Turn)
                 if entry == "wait" then
                     this.waiting = this.waiting + 1
                     local reason = waitsFor or "other"
@@ -554,7 +658,8 @@ function ns.FindUpgrades(done, all, char)
                     -- Which slot it could be for (true: the game can't say yet).
                     base.waits[slot or true] = true
                     local before = S.before and S.before.stamp == stamp and S.before.items[key]
-                    if type(before) == "table" then entry = before end
+                    if type(before) == "table" then entry = before
+                    elseif meanwhile then entry = meanwhile end
                 else
                     known.items[key] = entry or false
                 end

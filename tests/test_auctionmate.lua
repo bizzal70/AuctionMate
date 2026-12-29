@@ -1732,6 +1732,47 @@ do
         local text = Tab()
         check(text:find("Main hand|r  Good Maul", 1, true) and text:find("Neck: none for sale", 1, true) and text:find("free SecondOpinion addon", 1, true),
             "the tab without a plan: a line per slot, why one is empty, and what SecondOpinion adds: " .. text:sub(1, 600))
+        -- The game goes quiet for a long time: the page says so and keeps
+        -- trying, and finishes when the answers come.
+        do
+            local realFind, realAfter, waits, waiting, looks = ns.FindUpgrades, C_Timer.After, {}, 500, 0
+            ns.FindUpgrades = function(done, ...)
+                looks = looks + 1
+                return realFind(function(result)
+                    local copy = {}
+                    for key, value in pairs(result) do copy[key] = value end
+                    copy.waiting = waiting
+                    done(copy)
+                end, ...)
+            end
+            C_Timer.After = function(delay, fn) waits[#waits + 1] = delay; return realAfter(delay, fn) end
+            local function Says(words)
+                for _, f in ipairs(Frames()) do
+                    local said = rawget(f, "__text")
+                    if type(said) == "string" and f.__shown and said:find(words, 1, true) then return true end
+                end
+                return false
+            end
+            ns.ForgetUpgrades()
+            ns.H.ShowTab("gear")
+            for _ = 1, 20 do RunAfters() end
+            check(Says("500 items still loading"), "quiet: loading at first")
+            for _ = 1, 400 do RunAfters() end
+            check(Says("waiting for the game: 500 items to go"), "quiet: says what it waits for, never as if it's done")
+            local before = looks
+            waits = {}
+            for _ = 1, 60 do RunAfters() end
+            local slow = false
+            for _, delay in ipairs(waits) do if delay == 10 then slow = true end check(delay ~= 1.5, "quiet: no quick looks") end
+            check(looks > before and slow, "quiet: still looking, less often: " .. (looks - before))
+            waiting = 0
+            for _ = 1, 60 do RunAfters() end
+            check(not Says("items to go") and not Says("items still loading"), "quiet: done when the answers come")
+            before = looks
+            for _ = 1, 30 do RunAfters() end
+            check(looks == before, "quiet: and then it stops looking")
+            ns.FindUpgrades, C_Timer.After = realFind, realAfter
+        end
         ns.StepUpgradeMax(-1); ns.StepUpgradeMax(-1); ns.StepUpgradeMax(-1)
         text = Tab()
         check(text:find("from|r ", 1, true), "over the limit: from what: " .. text:sub(1, 300))
@@ -2009,6 +2050,77 @@ do
                         for id = 210000, 210700 do list[id] = nil end
                         ns.priceVersion = ns.priceVersion + 1
                         ns.ForgetUpgrades(true)
+                    end
+                    -- The next visit: nothing is loaded, but what each item is
+                    -- was kept.
+                    do
+                        local tip, tipInfo = {}, C_TooltipInfo
+                        C_TooltipInfo = { GetHyperlink = function(link) return { lines = tip[tonumber(tostring(link):match("item:(%d+)"))] or { { leftText = "Plain" } } } end }
+                        local other = { key = "Player-1-0000000A", name = "Somebody", classFile = "PALADIN", level = 28, spec = "PALADIN/retribution", gear = {} }
+                        local function Find(char)
+                            local got
+                            ns.priceVersion = ns.priceVersion + 1
+                            ns.ForgetUpgrades(true); ns.ForgetUpgrades(true)
+                            ns.FindUpgrades(function(result) got = result end, true, char)
+                            for _ = 1, 5 do RunAfters() end
+                            local names = {}
+                            for _, item in ipairs(got.found) do names[#names + 1] = item.name .. ":" .. tostring(item.gain) .. ":" .. tostring(item.price) .. ":" .. tostring(item.from) .. ":" .. item.slot .. ":" .. ns.CompareText(item.result) end
+                            table.sort(names)
+                            return table.concat(names, "|"), got, #names
+                        end
+                        -- (the game's lookup that needs nothing loaded)
+                        local instantReal = C_Item.GetItemInfoInstant
+                        C_Item.GetItemInfoInstant = function(id)
+                            local number = type(id) == "string" and tonumber(id:match("item:(%d+)")) or id
+                            local i = INFO[id] or INFO[number]
+                            if i then return number, "", "", i[5], "icon", i[6], i[7] end
+                        end
+                        ns.db.itemFacts = nil
+                        local before, _, many = Find(other)
+                        local mine = Find()
+                        check(many > 1 and next(ns.db.itemFacts.items), "facts: kept: " .. many)
+                        -- Another visit is another list of what was judged.
+                        local function Visit() other.gear = {}; other.level = other.level + 1; Find(other); other.level = other.level - 1 end
+                        local realStats, asks = C_Item.GetItemStats, 0
+                        C_Item.IsItemDataCachedByID = function() return false end
+                        C_Item.RequestLoadItemDataByID = function() asks = asks + 1 end
+                        C_Item.GetItemInfo = function() return nil end
+                        C_Item.GetItemStats = function() return nil end
+                        Visit()
+                        asks = 0
+                        local after, result = Find(other)
+                        local unknown, seenKey = 0, {}
+                        for _, list in ipairs({ ns.db.latest[ns.RealmKey()], ns.db.history[ns.RealmKey()] or {} }) do
+                            for key in pairs(list) do
+                                if not seenKey[key] and not ns.db.itemFacts.items[key] then unknown = unknown + 1 end
+                                seenKey[key] = true
+                            end
+                        end
+                        for _, key in ipairs({ 101, 103, 104, 105, 106 }) do
+                            check(ns.db.itemFacts.items[key], "facts: gear is known: " .. key)
+                        end
+                        check(after == before, "facts: the same finds with nothing loaded: " .. after:sub(1, 300) .. " / " .. before:sub(1, 300))
+                        check(result.waiting <= unknown, "facts: only new items are waited for: " .. result.waiting .. " of " .. unknown)
+                        -- Yours: the game is asked about what looks better.
+                        C_Item.GetItemStats = realStats
+                        local own, ownResult = Find()
+                        check(ownResult.waiting > 0, "facts: for you the finds are still checked with the game")
+                        C_Item.GetItemStats = function() return nil end
+                        -- What it needs is kept as well.
+                        for key, text in pairs(ns.db.itemFacts.items) do ns.db.itemFacts.items[key] = text:gsub("^(%d+;%d+;%d+);%-;", "%1;Requires Engineering (100);") end
+                        local none = Find(other)
+                        check(none == "", "facts: what needs a profession stays out: " .. none:sub(1, 200))
+                        -- A new build of the game: from the start.
+                        local realBuild = GetBuildInfo
+                        GetBuildInfo = function() return "1.60.9", "99999" end
+                        local _, fresh = Find(other)
+                        check(next(ns.db.itemFacts.items) == nil and ns.db.itemFacts.build == "99999" and fresh.waiting > 0, "facts: a new build forgets them")
+                        GetBuildInfo = realBuild
+                        C_Item.GetItemInfoInstant = instantReal
+                        ns.db.itemFacts = nil
+                        C_Item.IsItemDataCachedByID, C_Item.RequestLoadItemDataByID, C_Item.GetItemStats, C_Item.GetItemInfo, C_TooltipInfo = nil, nil, realStats, info, tipInfo
+                        ns.priceVersion = ns.priceVersion + 1
+                        ns.ForgetUpgrades(true); ns.ForgetUpgrades(true)
                     end
                     -- Over the limit now, or cheap and soon: the cheap one.
                     local over = { slot = 5, buy = true, listed = true, price = 20000, gain = 9, link = "x", from = 1 }

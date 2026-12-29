@@ -891,8 +891,9 @@ end
 -- ("Militia Dagger"), empty = fills an empty slot }, or nil.
 -- specKey ("PALADIN/retribution"): judge by that spec's stat priority, and
 -- give `gain` (how much better, in its weighted points).
-function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
-    local new = ns.ItemStats(link)
+-- `stats`: the item's, when they're known already.
+function ns.GearCompare(link, equipLoc, gear, classFile, specKey, stats)
+    local new = stats or ns.ItemStats(link)
     if not new then return nil end
     local worn, names = Worn(equipLoc, gear)
     if not worn then return nil end

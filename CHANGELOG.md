@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.21.0
+
+- **The Upgrades list remembers items between visits.** The first look still has to load everything from the game, which can take a few minutes. After that, AuctionMate knows what each piece of gear is, and only new items have to load. For your own character it still checks the promising ones with the game, to be sure you can use them.
+- **It no longer gives up when the game goes quiet.** After about two minutes without news, the list stopped loading and looked finished when it wasn't. Now it says how many items it's waiting for, and keeps trying while the page is open.
+- What it remembers is thrown away when the game gets a new build, so changed items are read again.
+
 ## 1.20.0
 
 - **Is it good for me, and what do I give up?** On the Upgrades tab, an item's details now start with that: "Good for Shadow: +4 Intellect (mana, crits)", then what you lose and what it replaces. With a controller it's on the strip along the bottom as you move down the list, with nothing to press.
