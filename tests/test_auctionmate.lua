@@ -1388,9 +1388,10 @@ do
     STATS["item:107"] = { ITEM_MOD_INTELLECT_SHORT = 20 }
     STATS["item:108"] = { ITEM_MOD_STRENGTH_SHORT = 9 }
     STATS["chest:worn"] = { ITEM_MOD_STRENGTH_SHORT = 1 }
+    local SELL = {}   -- what a vendor pays
     C_Item.GetItemInfo = function(id)
         local i = INFO[id]
-        if i then return i[1], type(id) == "number" and ("item:" .. id) or id, i[2], i[3], i[4], "", "", 1, i[5], "icon", 0, i[6], i[7] end
+        if i then return i[1], type(id) == "number" and ("item:" .. id) or id, i[2], i[3], i[4], "", "", 1, i[5], "icon", SELL[id] or 0, i[6], i[7] end
     end
     GetInventoryItemLink = function(_, slot) if slot == 16 then return "str:mace" end if slot == 5 then return "chest:worn" end end
     ns.db.latest = ns.db.latest or {}
@@ -1588,6 +1589,26 @@ do
         check(by["Main hand"].item.name == "Good Maul" and by["Main hand"].top.name == "Ironforge Maul", "best value: nearly as good, for less: " .. by["Main hand"].item.name)
         by = Best(nil, "biggest")
         check(by["Main hand"].item.name == "Ironforge Maul" and by["Main hand"].top == nil, "biggest: the best one")
+        -- What it costs in the end: a vendor pays part of it back.
+        INFO[114], STATS["item:114"], store[114] = { "Gilded Maul", 2, 24, 18, "INVTYPE_2HWEAPON", 2, 5 }, STATS["item:109"], 16000
+        SELL[114] = 9000
+        ns.ForgetUpgrades(true); ns.ForgetUpgrades(true)
+        by = Best(nil, "value")
+        local gilded = by["Main hand"].item
+        check(gilded.name == "Gilded Maul" and gilded.price == 16000, "real cost: 1.6 gold less 90 silver back beats 1.5 gold: " .. gilded.name)
+        local real, back = ns.RealCost(gilded)
+        check(real == 7000 and back == 9000, "real cost: what's left after the vendor")
+        check(Best(15500, "value")["Main hand"].item.name ~= "Gilded Maul", "real cost: what you pay now still has to be within your limit")
+        check(Best(nil, "biggest")["Main hand"].item.name == "Ironforge Maul", "real cost: the biggest upgrade is still the biggest")
+        SELL[114] = nil
+        ns.ForgetUpgrades(true); ns.ForgetUpgrades(true)
+        by = Best(nil, "value")
+        check(by["Main hand"].item.name == "Good Maul" and ns.RealCost(by["Main hand"].item) == nil, "real cost: a vendor pays nothing: by the price, and nothing said")
+        check(ns.RealCost({ price = 100, sell = 40 }) == nil and ns.RealCost({ price = 100, sell = 40, listed = true, priceOther = true }) == nil
+            and ns.RealCost(nil) == nil, "real cost: only for what's for sale now, by its own price")
+        check(ns.RealCost({ price = 100, sell = 140, listed = true }) == -40, "real cost: a vendor can pay more than it costs")
+        INFO[114], store[114] = nil, nil
+        ns.ForgetUpgrades(true); ns.ForgetUpgrades(true)
         -- Nothing for now: the first you grow into. Too far ahead: not at all.
         for _, id in ipairs({ 101, 102, 105, 109 }) do store[id] = nil end
         UnitLevel = function() return 24 end
@@ -2106,6 +2127,18 @@ do
                         local own, ownResult = Find()
                         check(ownResult.waiting > 0, "facts: for you the finds are still checked with the game")
                         C_Item.GetItemStats = function() return nil end
+                        -- Kept before 1.22.0, without what a vendor pays: still
+                        -- shown, and the game is asked for it once more.
+                        do
+                            local whole = {}
+                            for key, text in pairs(ns.db.itemFacts.items) do whole[key] = text; ns.db.itemFacts.items[key] = text:gsub(",?%$=%d+", "") end
+                            check(whole[105] and whole[105]:find("$=", 1, true) and not ns.db.itemFacts.items[105]:find("$", 1, true), "facts: what a vendor pays is kept: " .. tostring(whole[105]))
+                            local same, older = Find(other)
+                            check(same == before, "facts: older ones find the same: " .. same:sub(1, 200))
+                            check(older.waiting > unknown, "facts: older ones: what's worth it is asked for again")
+                            for key, text in pairs(whole) do ns.db.itemFacts.items[key] = text end
+                            check(select(2, Find(other)).waiting <= unknown, "facts: and only once")
+                        end
                         -- What it needs is kept as well.
                         for key, text in pairs(ns.db.itemFacts.items) do ns.db.itemFacts.items[key] = text:gsub("^(%d+;%d+;%d+);%-;", "%1;Requires Engineering (100);") end
                         local none = Find(other)
@@ -2161,6 +2194,18 @@ do
                 local all = table.concat(said, "\n")
                 check(all:find("Good for Retribution:", 1, true) and (all:find("You give up:", 1, true) or all:find("Nothing given up", 1, true) or all:find("Nothing worn there", 1, true)), "gives: an item says what it gives and takes: " .. all)
                 check(said[1] == "ITEMtrue" and H.rowTip == nil and said[3]:find("Good for", 1, true) and select(2, all:gsub("Good for", "")) == 1, "gives: first of all, and not twice")
+                do
+                    local item = Find("Main hand").item
+                    local sell, best, listed, price = item.sell, item.best, item.listed, item.price
+                    item.listed, item.price = true, 5000
+                    local function Says(back) item.sell = back; Find("Main hand").__scripts.OnEnter(Find("Main hand")); return table.concat(said, "\n") end
+                    check(Says(2000):find("Real cost " .. ns.MoneyText(3000) .. ":|r a vendor pays " .. ns.MoneyText(2000) .. " when you sell it later.", 1, true), "real cost: said on the strip: " .. Says(2000))
+                    check(Says(6000):find("Costs nothing in the end:|r a vendor pays " .. ns.MoneyText(6000), 1, true), "real cost: a vendor pays it all back")
+                    check(not Says(0):find("vendor", 1, true) and not Says(nil):find("vendor", 1, true), "real cost: nothing back, nothing said")
+                    item.best = "bag"
+                    check(not Says(2000):find("Real cost", 1, true), "real cost: not for what's yours already")
+                    item.sell, item.best, item.listed, item.price = sell, best, listed, price
+                end
                 H.Tip = realTip
                 local gives, takes = ns.GainLoss({ stats = { { text = "+4 Intellect", up = true, kind = "int" }, { text = "-2 Stamina", up = false, kind = "sta" }, { text = "no shield", up = false },
                     { text = "+1 A", up = true }, { text = "+1 B", up = true }, { text = "+1 C", up = true } } }, "PRIEST/shadow")

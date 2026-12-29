@@ -297,6 +297,7 @@ local function Remember(facts, key, f)
         if value then stats[#stats + 1] = tostring(stat):gsub("^ITEM_MOD_(.+)_SHORT$", "%%%1") .. "=" .. tostring(math.floor(value * 1000 + 0.5) / 1000) end
     end
     table.sort(stats)
+    stats[#stats + 1] = "$=" .. (tonumber(f.sell) or 0)   -- what a vendor pays (1.22.0)
     local old = facts[key]
     local needs = f.needs or (type(old) == "string" and old:match("^[^;]*;[^;]*;[^;]*;([^;]*);")) or "?"
     if f.needs == "" then needs = "-" elseif f.needs then needs = f.needs:gsub(";", ",") end
@@ -315,9 +316,11 @@ local function Recall(facts, entry)
     for stat, value in list:gmatch("([^=,]+)=([^,]+)") do
         stats[(stat:gsub("^%%(.+)$", "ITEM_MOD_%1_SHORT"))] = tonumber(value)
     end
+    local sell = stats["$"]
+    stats["$"] = nil
     if needs == "?" then needs = nil elseif needs == "-" then needs = "" end
     return { old = true, name = name, quality = tonumber(quality), itemLevel = tonumber(itemLevel), minLevel = tonumber(minLevel), needs = needs,
-        subType = subType, equipLoc = equipLoc, icon = icon, classID = classID, subclassID = subclassID, stats = stats,
+        subType = subType, equipLoc = equipLoc, icon = icon, classID = classID, subclassID = subclassID, stats = stats, sell = sell,
         link = entry.link or ("|cffffffff|H%s|h[%s]|h|r"):format(entry.ask or ("item:" .. entry.id), name) }
 end
 
@@ -383,7 +386,7 @@ local function Judge(entry, me, gear, plan, all, f)
         id = entry.id, link = f.link, name = f.name, quality = f.quality, icon = f.icon, itemLevel = tonumber(f.itemLevel),
         slot = slot, slotWord = SLOT_WORDS[slot], from = from, soon = soon or nil,
         gain = result.gain or 0, result = result, goal = goal, spec = me.spec, pick = pick, buy = buy or nil,
-        key = entry.key or entry.id,
+        key = entry.key or entry.id, sell = tonumber(f.sell),
     }
     if pick then return item end
     if f.old and (me.me or not f.needs) then
@@ -397,6 +400,8 @@ local function Judge(entry, me, gear, plan, all, f)
     elseif f.needs then allowed = AllowedFor(f.needs, me) end
     if allowed == nil then waitsFor = "tooltip" return "wait", slot end
     if not allowed then return nil end
+    -- Kept before 1.22.0, without what a vendor pays: asked for once more.
+    if f.old and not f.sell then return "load", slot, item end
     return item
 end
 
@@ -435,7 +440,7 @@ local function Look(entry, me, gear, plan, ask, all, counts, turn)
         asked = ask and AskFor(entry.id)
         if turn and not turn() then waitsFor = "item" return "wait", asked, quick, meanwhile end
     end
-    local ok, name, link, quality, itemLevel, minLevel, _, subType, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.ask or entry.id)
+    local ok, name, link, quality, itemLevel, minLevel, _, subType, _, equipLoc, icon, sell, classID, subclassID = pcall(getInfo, entry.link or entry.ask or entry.id)
     if not (ok and name) then
         if Kept() then return value, asked, slotOf or quick end
         waitsFor = missing and "item" or entry.version and "ending" or "info"
@@ -451,7 +456,7 @@ local function Look(entry, me, gear, plan, ask, all, counts, turn)
         link = entry.link or (type(link) == "string" and link) or ("item:" .. entry.id)
     end
     local f = { name = name, link = link, quality = quality, itemLevel = itemLevel, minLevel = minLevel, subType = subType, equipLoc = equipLoc,
-        icon = icon, classID = classID, subclassID = subclassID, stats = ns.ItemStats(link) }
+        icon = icon, classID = classID, subclassID = subclassID, stats = ns.ItemStats(link), sell = ns.Usable(sell) and tonumber(sell) or 0 }
     if f.stats and entry.version and counts then
         local which = next(f.stats) and "read" or "blank"
         counts[which] = (counts[which] or 0) + 1
@@ -941,6 +946,16 @@ function ns.BagUpgrades(result)
     return best
 end
 
+-- What an item costs in the end: its price, less what a vendor pays for it
+-- once you've outgrown it (you can't sell worn gear to players). Nil when
+-- it isn't for sale now, or a vendor pays nothing or that isn't known.
+function ns.RealCost(item)
+    local sell = item and tonumber(item.sell) or 0
+    if sell <= 0 or not (item.listed and item.price) or item.priceOther then return nil end
+    return item.price - sell, sell
+end
+local function Cost(item) return ns.RealCost(item) or item.price end
+
 -- One answer for every slot, in order: { slot, word, state, item, top }.
 --   "buy"      item: what to buy; top: a bigger upgrade that costs more
 --   "bag"      item: as good or better, in your bags already
@@ -975,14 +990,15 @@ function ns.BestBuys(result, max, mode, bags)
                         or (item.from == level.from and item.gain > level.gain))) then level = item end
                 elseif not within then
                     if not over or item.price < over.price or (item.price == over.price and item.gain > over.gain) then over = item end
-                elseif not best or item.gain > best.gain or (item.gain == best.gain and item.price < best.price) then
+                elseif not best or item.gain > best.gain or (item.gain == best.gain and Cost(item) < Cost(best)) then
                     best = item
                 end
             end
             local choice = best
             if best and mode ~= "biggest" then
                 for _, item in ipairs(by[slot]) do
-                    if not item.soon and item.price < choice.price and item.gain >= best.gain * NEARLY then choice = item end
+                    -- (what you'd have to pay now is within your limit)
+                    if not item.soon and (not max or item.price <= max) and Cost(item) < Cost(choice) and item.gain >= best.gain * NEARLY then choice = item end
                 end
             end
             local bag = bags and bags[slot]

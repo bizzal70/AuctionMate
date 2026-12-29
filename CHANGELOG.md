@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.22.0
+
+- **What an upgrade really costs you.** Gear you've outgrown can be sold to a vendor, so part of the price comes back. On the Upgrades tab, an item's details now say so: "Real cost 30 silver: a vendor pays 20 silver when you sell it later." With a controller it's on the strip along the bottom, with nothing to press.
+- **"Best value" goes by it.** Of the upgrades that are nearly as good as the biggest one, it picks the one that costs least in the end. The price you pay now still has to be within your limit, and the list and the total still show that price.
+
 ## 1.21.0
 
 - **The Upgrades list remembers items between visits.** The first look still has to load everything from the game, which can take a few minutes. After that, AuctionMate knows what each piece of gear is, and only new items have to load. For your own character it still checks the promising ones with the game, to be sure you can use them.

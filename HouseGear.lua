@@ -560,6 +560,14 @@ do
                                 .. (#minor > 3 and (" and %d more"):format(#minor - 3) or "")), 0.7, 0.7, 0.7, true)
                         elseif gives then Why(tip, "Nothing given up.", 0.7, 0.7, 0.7, true) end
                         if instead then Why(tip, "Instead of " .. instead, 0.7, 0.7, 0.7, true) end
+                        -- What it costs once it has been sold again.
+                        local real, back = nil, nil
+                        if item.best ~= "bag" then real, back = ns.RealCost(item) end
+                        if real and real > 0 then
+                            Why(tip, ("%sReal cost %s:|r a vendor pays %s when you sell it later."):format(GOLD, ns.MoneyText(real), ns.MoneyText(back)), 1, 1, 1, true)
+                        elseif real then
+                            Why(tip, ("%sCosts nothing in the end:|r a vendor pays %s when you sell it later."):format("|cff66ff66", ns.MoneyText(back)), 1, 1, 1, true)
+                        end
                     end
                     -- SecondOpinion 0.10.0+ adds its reason to every item tooltip.
                     if item.goal and type(SecondOpinion_PlanMatch) ~= "function" then
@@ -572,7 +580,8 @@ do
                     elseif item.best == "bag" then Why(tip, "As good as anything you could buy, and yours already: equip it.", 0.4, 0.8, 1, true)
                     elseif item.best == "over" then Why(tip, "The cheapest upgrade for this slot, over your limit. Press More to raise it.", 1, 0.56, 0.25, true)
                     elseif item.top then
-                        Why(tip, ("Nearly as good as the biggest upgrade, %s (%s), for less."):format(item.top.name, ns.MoneyText(item.top.price)), 0.4, 1, 0.4, true)
+                        Why(tip, (item.price < item.top.price and "Nearly as good as the biggest upgrade, %s (%s), for less."
+                            or "Nearly as good as the biggest upgrade, %s (%s), and costs less in the end."):format(item.top.name, ns.MoneyText(item.top.price)), 0.4, 1, 0.4, true)
                     end
                     if item.met then Why(tip, "You meet your plan's goal for this slot; this would beat what you wear.", 0.4, 0.8, 1, true) end
                     if not item.best and Owned(item.id) then Why(tip, "You have one in your bags: equip it to meet this goal.", 0.4, 0.8, 1, true) end
