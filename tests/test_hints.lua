@@ -227,6 +227,11 @@ do
     S.itemLines = function(tip, id) tip:AddLine("For you: Better " .. id) end
     S.Told(b, Item)
     check(Say():find("For you: Better 7", 1, true), "strip: an addon's own lines for an item")
+    local painted
+    S.itemPaint = function(id, text, color) painted = id; return color end
+    S.Told(b, Item)
+    S.itemPaint = nil
+    check(painted == 7 and Say():find("Better 7", 1, true), "strip: an addon may judge a line for somebody else")
     -- Why it's there: under the name, whatever else doesn't fit.
     S.Told(b, function(tip) tip:SetItemByID(7); for i = 1, 40 do tip:AddLine("Line " .. i) end tip:First("Why one"); tip:First("Why two") end)
     

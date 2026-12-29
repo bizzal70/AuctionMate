@@ -1511,7 +1511,8 @@ do
     local infoCalls, asked = 0, 0
     local realInfo = C_Item.GetItemInfo
     C_Item.GetItemInfo = function(id) infoCalls = infoCalls + 1; return realInfo(id) end
-    C_Item.RequestLoadItemDataByID = function() asked = asked + 1 end
+    local askedOf, twice = {}, 0
+    C_Item.RequestLoadItemDataByID = function(id) asked = asked + 1; if askedOf[id] then twice = twice + 1 end askedOf[id] = true end
     for id = 200000, 200400 do ns.db.latest[ns.RealmKey()][id] = 10 end
     ns.ForgetUpgrades()
     ns.FindUpgrades(function(result) got = result end)
@@ -1519,6 +1520,7 @@ do
     infoCalls = 0
     ns.ForgetUpgrades()
     ns.FindUpgrades(function(result) got = result end)
+    check(asked > 120 and asked <= 240 and twice == 0, "the next look asks for the next items, none twice: " .. asked .. ", " .. twice)
     check(infoCalls <= got.waiting + 4, "looking again skips items already settled: " .. infoCalls .. " look-ups for " .. got.waiting .. " waiting")
     for id = 200000, 200400 do ns.db.latest[ns.RealmKey()][id] = nil end
     C_Item.GetItemInfo, C_Item.RequestLoadItemDataByID = realInfo, nil
@@ -1772,6 +1774,233 @@ do
             check(asked and asked.minLevel == 5 and asked.maxLevel == 10, "your own search uses your filters again")
             H.Say, C_AuctionHouse, ns.db.houseFilters = realSay, api, filters
             ns.live = {}
+        end
+        -- 1.19.0: for another of your characters.
+        do
+            local H, day = ns.H, 86400
+            local function Rows()
+                local out = {}
+                for _, f in ipairs(Frames()) do
+                    local item = rawget(f, "item")
+                    if item and f.__shown and f:IsVisible() and (item.char or item.best or item.gift) then out[#out + 1] = f end
+                end
+                return out
+            end
+            local function Find(words)
+                for _, f in ipairs(Rows()) do if tostring(f.name.__text):find(words, 1, true) then return f end end
+            end
+            local function Labelled(words)
+                for _, f in ipairs(Frames()) do
+                    local label = rawget(f, "label")
+                    if label and f:IsVisible() and tostring(label.__text):find(words, 1, true) then return f end
+                end
+            end
+            local function Click(f) f.__scripts.OnClick(f); for _ = 1, 8 do RunAfters() end end
+            local faction = UnitFactionGroup and UnitFactionGroup("player")
+            local charsWas, mailWas, glanceWas = ns.db.chars, MailMateDB, AltGlanceDB
+            AltGlanceDB, MailMateDB = nil, nil
+            ns.db.chars = {
+                ["Player-11-0042"] = { name = "Bizzal", classFile = "PALADIN", level = 20, faction = faction, seen = time(), spec = "PALADIN/retribution" },
+                ["Player-11-0077"] = { name = "Smash", classFile = "WARRIOR", level = 18, faction = faction, seen = time() - 2 * day, spec = "WARRIOR/arms", gear = { [16] = "str:mace" } },
+                ["Player-11-0088"] = { name = "Newbie", classFile = "MAGE", level = 3, faction = faction, seen = time() - day },
+                ["Player-22-0099"] = { name = "Elsewhere", classFile = "MAGE", level = 9, faction = faction, seen = time(), gear = {} },
+            }
+            local smash
+            for _, char in ipairs(ns.MyCharacters()) do if char.name == "Smash" then smash = char end end
+            check(smash and smash.seen == time() - 2 * day, "for: a character comes with when they were last seen")
+            store[101], store[105], store[109] = 50000, 20000, 15000
+            -- Yours and theirs, asked for at once: each gets its own answer.
+            ns.priceVersion = (ns.priceVersion or 0) + 1
+            ns.ForgetUpgrades(true)
+            local mine, theirs
+            ns.FindUpgrades(function(result) mine = result end, true)
+            ns.FindUpgrades(function(result) theirs = result end, true, smash)
+            for _ = 1, 30 do RunAfters() end
+            check(mine and mine.who == nil and mine.me.name == "Bizzal", "for: yours stays yours")
+            check(theirs and theirs.who == "Player-11-0077" and theirs.level == 18 and #theirs.goals == 0 and theirs.gear[16] == "str:mace", "for: theirs by their level and gear, with no plan")
+            theirs.settled = true
+            local by = {}
+            for _, row in ipairs(ns.BestBuys(theirs, nil, "biggest")) do by[row.word] = row end
+            check(by["Main hand"].state == "buy" and by["Main hand"].item.name == "Ironforge Maul", "for: their best buy: " .. by["Main hand"].state)
+            check(by["Chest"].state == "buy" and by["Chest"].item.result.empty, "for: an empty slot of theirs is filled, whatever you wear")
+            -- A two-hander chosen: nothing for the other hand, and not in the total.
+            do
+                local function Item(slot, link, price) return { buy = true, listed = true, price = price, slot = slot, gain = 5, link = link, name = link } end
+                local instantWas = C_Item.GetItemInfoInstant
+                C_Item.GetItemInfoInstant = function(link) return 1, "", "", link == "item:101" and "INVTYPE_2HWEAPON" or "INVTYPE_SHIELD" end
+                local both = { found = { Item(16, "item:101", 10), Item(17, "item:104", 5) }, gear = {}, settled = true }
+                check(ns.BestBuys(both, nil, "biggest")[1].state == "buy" and ns.BestBuys(both, nil, "biggest")[2].state == "above", "for: a two-hander and a shield aren't both offered")
+                check(ns.BestBuys(both, 7, "biggest")[2].state == "buy", "for: over the limit it isn't chosen, so the shield is")
+                C_Item.GetItemInfoInstant = instantWas
+                local text = ns.CompareText({ small = 0, stats = { { text = "+5 A", up = true }, { text = "+1 B", up = true }, { text = "-9 C" , up = false } } }, true)
+                check(text:find("+5 A.-%-9 C.-%+1 B") ~= nil, "for: a loss comes before the small gains: " .. text)
+                local realFor = H.TipFor
+                local red, white = { r = 1, g = 0.1, b = 0.1 }, { r = 1, g = 1, b = 1 }
+                H.TipFor = function() return { level = 18 } end
+                check(ns.PaintLine(1, "Two-Hand", red).g == 1 and ns.PaintLine(1, "Requires Level 18", red).g == 1, "for: your red isn't theirs")
+                check(ns.PaintLine(1, "Requires Level 19", white).g < 0.2, "for: a level they don't have yet is")
+                H.TipFor = function() end
+                check(ns.PaintLine(1, "Two-Hand", red) == red, "for: shopping for yourself: the game's own")
+                H.TipFor = realFor
+            end
+            -- An empty slot: what they can use, most useful first, and nothing else.
+            _G.STAT_FROST_TEST_DAMAGE_DONE = "Frost Damage"
+            STATS.hood = { STAT_FROST_TEST_DAMAGE_DONE = 10, ITEM_MOD_STAMINA_SHORT = 8, ITEM_MOD_STRENGTH_SHORT = 1 }
+            local hood = ns.GearCompare("hood", "INVTYPE_HEAD", {}, "PALADIN", "PALADIN/retribution")
+            local words = ns.CompareText(hood)
+            check(not words:find("Frost", 1, true) and hood.small == 1 and hood.stats[1].text == "+1 Strength", "for: Frost Damage isn't a gain for a paladin: " .. words)
+            -- What the words rule out; the red is about you.
+            local realTips, needs = C_TooltipInfo, nil
+            C_TooltipInfo = { GetHyperlink = function() return { lines = { { leftText = "Two-Hand", leftColor = { r = 1, g = 0.1, b = 0.1 } }, { leftText = needs or "" } } } end }
+            local function Main()
+                ns.ForgetUpgrades(true)
+                ns.FindUpgrades(function(result) theirs = result end, true, smash)
+                for _ = 1, 30 do RunAfters() end
+                theirs.settled = true
+                for _, row in ipairs(ns.BestBuys(theirs, nil, "biggest")) do if row.word == "Main hand" then return row.state end end
+            end
+            check(Main() == "buy", "for: a weapon you haven't trained may be theirs")
+            needs = "Requires Engineering (245)"
+            check(Main() ~= "buy", "for: one that needs a profession isn't offered")
+            needs = "Requires Level 18"
+            check(Main() == "buy", "for: a level isn't a profession")
+            C_TooltipInfo = realTips
+            -- Your bags: only what can be mailed.
+            local bound = true
+            C_Container = { GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end, GetContainerItemLink = function() return "item:101:mine" end,
+                GetContainerItemInfo = function() return { isBound = bound, itemID = 101 } end }
+            check(next(ns.BagUpgrades(theirs)) == nil, "for: what's bound to you isn't for them")
+            bound = false
+            check(ns.BagUpgrades(theirs)[16].name == "Ironforge Maul", "for: what isn't bound could be")
+            C_Container = realContainer
+
+            -- The page, start to finish.
+            ns.db.chars["Player-11-0088"].seen = time() - day - 60
+            ns.db.upgradeMax = nil
+            money = 100000
+            ns.ForgetUpgrades(true)
+            H.ShowTab("gear")
+            for _ = 1, 8 do RunAfters() end
+            local forButton = Labelled("For: you")
+            check(forButton and forButton.__shown and H.TipFor(101) == nil, "for: starts with you")
+            Click(forButton)
+            check(Find("You (Bizzal)") and Find("Smash") and Find("Newbie") and not Find("Elsewhere"), "for: a press lists your characters here")
+            check(Find("Smash").change.__text:find("Arms, level 18", 1, true) and Find("Smash").price.__text == "2 days ago", "for: with what's known of each: " .. tostring(Find("Smash").price.__text))
+            check(not Labelled("Look again") or not Labelled("Look again").allowed, "for: the other buttons wait")
+            check(Find("Newbie").price.__text:find("log in once", 1, true), "for: and who has to be played first")
+            Click(Find("Newbie"))
+            check(H.GearFor() == nil and Find("Newbie"), "for: one whose gear isn't known can't be chosen yet")
+            check(H.View("gear").back() == true and not Find("Newbie") and not H.View("gear").back(), "for: B goes back to the list, then on out")
+            for _ = 1, 8 do RunAfters() end
+            Click(Labelled("For: you"))
+            Click(Find("Smash"))
+            check(H.GearFor() and H.GearFor().name == "Smash" and Labelled("For: Smash") and Find("Main hand"), "for: chosen: their list")
+            check(H.TipFor(101).name == "Smash" and ns.ForYouLines(101, "item:101", H.GearFor())[1][1] == "For Smash", "for: and the tips are about them")
+            -- Buying one: theirs, until they have it.
+            local realSearch, was = H.SearchFor, nil
+            H.SearchFor = function(_, _, _, w) was = w end
+            Click(Find("Main hand"))
+            H.SearchFor = realSearch
+            check(was and was.gift and was.gift.char.name == "Smash" and was.gift.slot == 16, "for: an item is searched for in their name")
+            local gift = ns.AddGift(was.gift.char, { id = was.gift.id, name = was.gift.name, slot = 16 })
+            check(#AuctionMate_ForMail() == 1 and AuctionMate_ForMail()[1].to == "Player-11-0077", "for: MailMate is told")
+            H.ShowTab("buy"); H.ShowTab("gear")
+            for _ = 1, 8 do RunAfters() end
+            check(H.GearFor() and H.GearFor().name == "Smash" and Find("Main hand").price.__text:find("in your mail", 1, true), "for: still theirs after the Buy tab, and it says it's bought")
+            local realCount = C_Item.GetItemCount
+            C_Item.GetItemCount = function() return 1 end
+            check(ns.GiftState(gift) == "bags", "for: in your bags")
+            -- Without MailMate: said once at a mailbox.
+            local said = #PRINTED
+            ns.giftMail.__scripts.OnEvent(ns.giftMail, "MAIL_SHOW")
+            ns.giftMail.__scripts.OnEvent(ns.giftMail, "MAIL_SHOW")
+            check(#PRINTED == said + 1 and PRINTED[#PRINTED]:find("is for Smash", 1, true), "for: a mailbox says who it's for, once")
+            C_Item.GetItemCount = realCount
+            -- Two presses let it go again.
+            Click(Find("Main hand"))
+            check(#AuctionMate_ForMail() == 1, "for: one press only asks")
+            Click(Find("Main hand"))
+            check(#AuctionMate_ForMail() == 0 and Find("Main hand").item.best == "buy", "for: the second looks for another")
+            -- They have it: forgotten. Too old: forgotten.
+            ns.AddGift({ key = "Player-11-0042", name = "Bizzal" }, { id = 101, name = "Ironforge Maul", slot = 16 })
+            C_Item.GetItemCount = function() return 1 end
+            ns.GotGifts("Player-11-0042")
+            check(#ns.db.gifts == 0, "for: done once they have it")
+            C_Item.GetItemCount = realCount
+            ns.AddGift(smash, { id = 101, name = "Ironforge Maul", slot = 16 }).at = time() - 40 * day
+            check(#AuctionMate_ForMail() == 0, "for: and after a month")
+            -- Only the characters you have: the game's own names for the account.
+            do
+                local now, account = 100, {}
+                local realTime = GetTime
+                GetTime = function() return now end
+                local function Twice() ns.CheckAccount(); now = now + 10; return ns.CheckAccount() end
+                local function Has(name) for _, char in ipairs(ns.MyCharacters()) do if char.name == name then return true end end return false end
+                ns.db.chars["Player-11-0077"].fullName = "Smash Wolf"
+                ns.db.chars["Player-11-0088"].fullName = "Newbie Wolf"
+                ns.AddGift({ key = "Player-11-0088", name = "Newbie" }, { id = 101, name = "Ironforge Maul", slot = 16 })
+                check(not Twice() and Has("Newbie"), "yours: a client that can't say: nobody goes")
+                Enum.AutoCompleteEntryFlag = { AccountCharacter = 128 }
+                C_AutoComplete = { IsRecognizedName = function(name) return account[name] == true end, GetAutoCompleteResults = function() return {} end }
+                check(not Twice() and Has("Newbie") and Has("Smash"), "yours: the game knows none of them: not believed")
+                account["Smash Wolf"] = true
+                ns.CheckAccount()
+                check(Has("Smash") and Twice() ~= nil and not Has("Newbie"), "yours: a deleted one goes by itself")
+                check(ns.db.accountCheck.known == 1 and ns.db.accountCheck.unknown == 1, "yours: what the game said is noted")
+                account["Newbie Wolf"] = true
+                check(ns.CheckAccount() == true and Has("Newbie"), "yours: known to the game again: back")
+                account["Newbie Wolf"] = nil
+                Twice()
+                check(not Has("Newbie"), "yours: and gone again")
+                check(ns.db.chars["Player-11-0088"] and #ns.db.gifts == 1, "yours: a late name loses nothing for a minute")
+                now = now + 61; ns.CheckAccount()
+                check(ns.db.chars["Player-11-0088"] == nil and #ns.db.gifts == 0, "yours: then the record and gifts are erased")
+                AltGlanceDB = { chars = { ["Player-11-0088"] = { name = "Newbie", classFile = "MAGE", level = 3, seen = 50 } } }
+                check(not Has("Newbie"), "yours: AltGlance's old record doesn't bring them back")
+                AltGlanceDB = nil
+                -- Played after all: back, and never taken off again.
+                local realGuid = UnitGUID
+                UnitGUID = function() return "Player-11-0088" end
+                ns.RecordCharacter()
+                UnitGUID = realGuid
+                check(Has("Bizzal") and ns.db.chars["Player-11-0088"].keep, "yours: playing them brings them back for good")
+                ns.db.chars["Player-11-0088"] = nil
+                -- Noted by an older version: only the first name is known.
+                ns.db.chars["Player-11-0077"].fullName = nil
+                ns.db.chars["Player-11-0066"] = { name = "Oldie", classFile = "MAGE", level = 5, faction = faction, seen = time() - day }
+                C_AutoComplete.GetAutoCompleteResults = function(text)
+                    local out = {}
+                    for name in pairs(account) do if name:lower():sub(1, #text) == text:lower() then out[#out + 1] = { name = name } end end
+                    return out
+                end
+                Twice()
+                check(Has("Smash") and not Has("Oldie"), "yours: a first name is enough to tell")
+                ns.db.chars["Player-11-0066"] = nil
+                -- Your only other character, deleted: a minute, and only when the game knows you.
+                account = {}
+                ns.db.chars["Player-11-0042"].fullName = "Bizzal Wolf"
+                now = now + 100; Twice(); now = now + 100
+                check(not ns.CheckAccount() and Has("Smash"), "yours: an only other one stays while the game knows nobody")
+                ns.db.known["Player-11-0077"] = time() - 90000   -- known until yesterday
+                now = now + 100; ns.CheckAccount(); now = now + 10
+                check(ns.CheckAccount() == false and Has("Smash"), "yours: not after a few seconds")
+                now = now + 60
+                check(ns.CheckAccount() == true and not Has("Smash"), "yours: after a minute it goes")
+                ns.db.absent = {}
+                -- MailMate saw it first.
+                MailMateDB = { absent = { ["Player-11-0077"] = time() } }
+                check(not Has("Smash"), "yours: what MailMate found out counts here too")
+                MailMateDB = nil
+                C_AutoComplete, Enum.AutoCompleteEntryFlag, GetTime = nil, nil, realTime
+                ns.db.absent = nil
+            end
+            -- The next visit starts with you.
+            H.View("gear").hide()
+            check(H.GearFor() == nil, "for: the next visit starts with you")
+            check(ns.ErrorText():find(": 0 errors", 1, true), "for: nothing went wrong: " .. ns.ErrorText())
+            ns.db.chars, MailMateDB, AltGlanceDB, ns.db.gifts = charsWas, mailWas, glanceWas, nil
+            store[109] = nil
+            H.ShowTab("gear")
         end
         GetMoney = realMoney
         ns.ForgetUpgrades()

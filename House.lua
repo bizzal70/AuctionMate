@@ -234,6 +234,7 @@ function H.List(parent, options)
         local title = H.Text(box, "GameFontNormalSmall")
         title:SetPoint("TOPLEFT", 8, -7)
         title:SetText(options.nameTitle)
+        list.nameHead = title
     end
 
     -- The scroll bar: grab its handle and slide, or press above or below it.
@@ -963,7 +964,7 @@ local function Create()
     footer:SetPoint("LEFT", 12, 0)
     footer:SetPoint("RIGHT", hintText, "LEFT", -12, 0)
     footer:SetWordWrap(false)
-    ns.PadHints.itemLines = ns.StripLines
+    ns.PadHints.itemLines, ns.PadHints.itemPaint = ns.StripLines, ns.PaintLine
     ns.PadHints.Strip(frame, H.FOOT + 4, function() H.Layout() end)
     ns.PadHints.Tips(frame, {
         store = function() return ns.db.firstTips end, page = function() return H.tab end, pages = tipPages,

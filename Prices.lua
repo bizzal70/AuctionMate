@@ -106,7 +106,8 @@ local function Ago(when)
     if minutes < 60 then return minutes .. " min ago" end
     local hours = math.floor(minutes / 60)
     if hours < 24 then return hours .. " h ago" end
-    return math.floor(hours / 24) .. " days ago"
+    local days = math.floor(hours / 24)
+    return days == 1 and "1 day ago" or days .. " days ago"
 end
 
 -- Everything the status needs: who reads (JunkMate or AuctionMate), whether

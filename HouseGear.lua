@@ -6,13 +6,20 @@ local _, ns = ...
 -- there is none (Upgrades.lua finds them; ns.BestBuys chooses). Without a
 -- plan it's the best buy for every slot. Press an item to search for it on
 -- the Buy tab.
+--
+-- "For" shops for another of your characters instead: choose one from the
+-- list, buy, and it's kept as theirs until they have it (Upgrades.lua).
 
 local H = ns.H
 
 do
     local view = {}
     H.AddView("gear", nil)
-    local list, summary, sub, againButton, lessButton, moreButton, modeButton, maxText
+    local list, summary, sub, againButton, lessButton, moreButton, modeButton, maxText, forButton
+    local who                -- one of ns.MyCharacters() to shop for; nil: you
+    local choosing = false   -- the list shows your characters
+    local undo, undoAt       -- a gift pressed once: again looks for another
+    function H.GearFor() return who end
     local shown              -- the last result
     local lastWaiting, retries, stuck = nil, 0, 0
     local timer = false      -- a look-again is due
@@ -35,18 +42,27 @@ do
     -- A slot with nothing to press: why, in a few words.
     local WHY = {
         hands = "your two-hander uses both hands",
+        above = "the two-hander above uses both hands",
         wait = "still looking...",
         nothing = "nothing for sale beats what you wear",
         none = "none for sale that you can wear",
+    }
+    local WHY_THEM = {
+        hands = "their two-hander uses both hands",
+        above = WHY.above,
+        wait = WHY.wait,
+        nothing = "nothing for sale beats what they wear",
+        none = "none for sale that they can wear",
     }
 
     -- One line for a slot: { best = state, word, top, ... the item's own }.
     local function Line(row, met)
         if not row.item then
-            return { head = ("%s%s%s: %s|r"):format(GREY, row.word, met and " (plan met)" or "", WHY[row.state] or "") }
+            return { head = ("%s%s%s: %s|r"):format(GREY, row.word, met and " (plan met)" or "", (who and WHY_THEM or WHY)[row.state] or "") }
         end
         local line = {}
         for key, value in pairs(row.item) do line[key] = value end
+        if row.state == "got" then line.gift = row.item end
         line.best, line.word, line.top, line.met, line.goal, line.pick = row.state, row.word, row.top, met, nil, nil
         line.dear = row.dear or row.state == "over"
         return line
@@ -111,7 +127,8 @@ do
         if minutes < 1 then return "just now" end
         if minutes < 60 then return minutes .. " min ago" end
         if minutes < 1440 then return math.floor(minutes / 60) .. " h ago" end
-        return math.floor(minutes / 1440) .. " days ago"
+        local days = math.floor(minutes / 1440)
+        return days == 1 and "1 day ago" or days .. " days ago"
     end
 
     local function Limit()
@@ -120,12 +137,45 @@ do
         return ("Up to %s each%s"):format(ns.MoneyText(max), kind == "all" and "  " .. GREY .. "(all you have)|r" or "")
     end
 
+    -- Your other characters here, the ones you can mail.
+    local function Others()
+        local others = {}
+        for _, char in ipairs(ns.MyCharacters()) do if not char.me then others[#others + 1] = char end end
+        return others
+    end
     local function Labels()
+        forButton:SetLabel("For: " .. (who and who.name or "you"))
+        forButton:SetShown(who ~= nil or #Others() > 0)
+        for _, button in ipairs({ lessButton, moreButton, modeButton, againButton }) do button:Allow(not choosing) end
+        list.nameHead:SetText(choosing and "Shop for" or "Item (press to find it on the Buy tab)")
+        list.heads.change:SetText(choosing and "" or "What it changes")
+        list.heads.wear:SetText(choosing and "" or "Wear")
+        list.heads.price:SetText(choosing and "Gear seen" or "Price")
         maxText:SetText(Limit())
         modeButton:SetLabel(ns.UpgradeMode() == "biggest" and "Show: biggest upgrade" or "Show: best value")
     end
 
+    -- Your characters, to choose from.
+    local function ShowChoice()
+        Labels()
+        summary:SetText("Who are you shopping for?")
+        sub:SetText("Upgrades go by the gear and talents they had when you last played them.")
+        local rows = {}
+        for _, char in ipairs(ns.MyCharacters()) do
+            if char.me then table.insert(rows, 1, { char = char }) else rows[#rows + 1] = { char = char } end
+        end
+        list:SetItems(rows, "Log in to your other characters once to see them here.")
+        local at
+        for index, row in ipairs(rows) do if (who and who.key == row.char.key) or (not who and row.char.me) then at = index end end
+        for _, row in ipairs(list.rows) do if row.padPins then row.padPins.UP = nil end end
+        H.PadJump(list.rows[1], "UP", forButton)
+        H.PadJump(forButton, "DOWN", list.rows[1])
+        H.PadRefresh(list.rows[at or 1])
+    end
+
     local function Show(result)
+        -- For somebody chosen before, or while you're choosing: not now.
+        if result.who ~= (who and who.key or nil) or choosing then return end
         local waiting = result.waiting or 0
         if result ~= shown and waiting > 0 then
             stuck = lastWaiting and waiting >= lastWaiting and stuck + 1 or 0
@@ -140,12 +190,12 @@ do
         Labels()
         local plan = result.plan
         local path = result.spec and ns.SpecWords(result.spec)
-        local who = ("%s, level %d%s"):format(result.me and result.me.name or "you", result.level or 0,
+        local about = ("%s, level %d%s"):format(result.me and result.me.name or "you", result.level or 0,
             path and (", as " .. GOLD .. path .. "|r") or "")
         if plan and plan.open > 0 then
-            summary:SetText(("Your SecondOpinion plan first, for %s"):format(who))
+            summary:SetText(("Your SecondOpinion plan first, for %s"):format(about))
         else
-            summary:SetText(("Best buy for each slot, for %s"):format(who))
+            summary:SetText(("Best buy for each slot, for %s"):format(about))
         end
         local message, rows, buys, total
         if result.looked == 0 then
@@ -155,13 +205,15 @@ do
             rows, buys, total = Rows(result)
         end
         local bits = {}
-        if (buys or 0) > 0 then bits[1] = ("%d to buy, about %s for %s"):format(buys, ns.MoneyText(total), buys == 1 and "it" or "all") end
+        if (buys or 0) > 0 and who then bits[1] = ("%d to buy, about %s"):format(buys, ns.ShortMoney(total))
+        elseif (buys or 0) > 0 then bits[1] = ("%d to buy, about %s for %s"):format(buys, ns.MoneyText(total), buys == 1 and "it" or "all") end
         local state = ns.PriceState and ns.PriceState()
         if state and state.reading then bits[#bits + 1] = "reading prices now"
         else
             local ago = state and Ago(state.finished)
-            if ago then bits[#bits + 1] = "prices read " .. ago end
+            if ago then bits[#bits + 1] = (who and "prices " or "prices read ") .. ago end
         end
+        if who and who.seen and not more then bits[#bits + 1] = "gear seen " .. Ago(who.seen) end
         if more then bits[#bits + 1] = ("%d items still loading"):format(result.waiting) end
         sub:SetText(table.concat(bits, "; "))
         list:SetItems(rows, message, true)
@@ -173,10 +225,13 @@ do
             if not first and item and not item.head then first = index; H.PadJump(row, "UP", modeButton) end
         end
         H.PadJump(modeButton, "DOWN", first and list.rows[first] or nil)
+        if forButton.padPins then forButton.padPins.DOWN = modeButton end
         -- The cursor starts on the first item, unless you've been here a while.
         local now = GetTime and GetTime() or 0
         if opened and first then
-            if now - opened < 1.5 then H.PadRefresh(list.rows[first]) end
+            -- Or still where it was put when the page opened: the list can
+            -- take a few seconds to fill.
+            if now - opened < 1.5 or (now - opened < 15 and ns.PadHints.Current(H.Frame()) == modeButton) then H.PadRefresh(list.rows[first]) end
             opened = nil
         end
         -- The game is loading some items: look again while that gets
@@ -195,8 +250,30 @@ do
 
     function H.RefreshGear()
         if H.Current() ~= "gear" or not list then return end
+        if choosing then ShowChoice() return end
         if not shown then list:SetItems({}, "Looking through the prices...") end
-        ns.FindUpgrades(function(result) ns.Try("ShowUpgrades", Show, result) end, true)
+        ns.FindUpgrades(function(result) ns.Try("ShowUpgrades", Show, result) end, true, who)
+    end
+
+    local function Fresh() shown, lastWaiting, retries, stuck, undo = nil, nil, 0, 0, nil end
+    local function Choose(char)
+        if not char.me and not char.gear then
+            H.Say(("Log in to %s once first, so their gear is known."):format(char.name), true)
+            return
+        end
+        choosing, who = false, not char.me and char or nil
+        Fresh()
+        opened = GetTime and GetTime() or 0
+        Labels()
+        H.PadRefresh(modeButton)
+        H.RefreshGear()
+    end
+    local function StopChoosing()
+        choosing = false
+        Fresh()
+        Labels()
+        H.PadRefresh(forButton)
+        H.RefreshGear()
     end
 
     -- The limit or the choice changed: the same items, chosen again.
@@ -223,12 +300,18 @@ do
         sub:SetPoint("TOPLEFT", summary, "BOTTOMLEFT", 0, -4)
         sub:SetTextColor(0.65, 0.65, 0.65)
         againButton = H.Button(parent, "Look again", 130, function()
-            ns.ForgetSpec(); ns.ForgetUpgrades(true); shown, lastWaiting, retries, stuck = nil, nil, 0, 0; H.RefreshGear()
+            ns.ForgetSpec(); ns.ForgetUpgrades(true); Fresh(); H.RefreshGear()
         end, "go")
+        forButton = H.Button(parent, "For: you", 150, function()
+            if choosing then StopChoosing() return end
+            choosing = true
+            ShowChoice()
+        end)
+        forButton:SetPoint("RIGHT", againButton, "LEFT", -8, 0)
         H.PadGlyph(againButton, 1)
         againButton:SetPoint("TOPRIGHT", 0, 0)
-        summary:SetPoint("RIGHT", againButton, "LEFT", -10, 0)
-        sub:SetPoint("RIGHT", againButton, "LEFT", -10, 0)
+        summary:SetPoint("RIGHT", forButton, "LEFT", -10, 0)
+        sub:SetPoint("RIGHT", forButton, "LEFT", -10, 0)
         summary:SetWordWrap(false)
         sub:SetWordWrap(false)
         -- What to choose by: how much, and value or size.
@@ -250,9 +333,28 @@ do
                 { key = "price", title = "Price", width = 130 },
             },
             fill = function(row, item)
+                if item.char then
+                    local char = item.char
+                    row.icon:Hide()
+                    row.name:SetPoint("LEFT", 8, 0)
+                    row.name:SetText(char.me and ("You (" .. char.name .. ")") or char.name)
+                    local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[char.classFile]
+                    if color then row.name:SetTextColor(color.r, color.g, color.b) end
+                    local path = char.spec and ns.SpecWords(char.spec)
+                    row.change:SetText(("%slevel %d"):format(path and path .. ", " or "", char.level))
+                    row.price:SetText(char.me and "now" or not char.gear and GREY .. "log in once|r" or Ago(char.seen) or "")
+                    return
+                end
                 row.icon:SetTexture(item.icon or (C_Item and H.Call(C_Item.GetItemIconByID, item.id)))
                 row.name:SetTextColor(H.QualityColor(item.quality or 1))
-                row.change:SetText(ns.CompareText(item.result))
+                if item.gift then
+                    local state = ns.GiftState(item.gift)
+                    row.name:SetText(("%s%s|r  %s"):format("|cffd9d9d9", item.word, item.name or ""))
+                    row.change:SetText("|cff66ff66Yours for them already|r")
+                    row.price:SetText(BLUE .. (state == "sent" and "mailed" or state == "bags" and "mail it" or "in your mail") .. "|r")
+                    return
+                end
+                row.change:SetText(ns.CompareText(item.result, true))
                 if item.best then
                     row.name:SetText(("%s%s|r  %s"):format("|cffd9d9d9", item.word, item.name))
                     local wait = item.best == "over" or item.best == "level"
@@ -273,27 +375,66 @@ do
                 else row.price:SetText((item.priceOther and GREY .. "from|r " or "") .. ns.ShortMoney(item.price)) end
             end,
             click = function(item)
+                if item.char then Choose(item.char) return end
+                if item.gift then
+                    -- Changed your mind, or it never came: a second press.
+                    local now = GetTime and GetTime() or 0
+                    if undo == item.gift and now - undoAt < 6 then
+                        undo = nil
+                        ns.DropGift(item.gift)
+                        Again()
+                        H.Say("Looking for another.")
+                        return
+                    end
+                    undo, undoAt = item.gift, now
+                    local state = ns.GiftState(item.gift)
+                    H.Say((state == "sent" and "Mailed to %s." or state == "bags" and "In your bags: mail it to %s." or "Collect it from your mail, for %s."):format(who.name)
+                        .. " Press again to look for another.")
+                    return
+                end
+                if item.best == "bag" and who then
+                    ns.AddGift(who, item)
+                    Again()
+                    H.Say(("Set aside for %s. At a mailbox: %s."):format(who.name, type(MailMateDB) == "table" and "MailMate's Quick send" or "mail it to them"))
+                    return
+                end
                 if item.best == "bag" then
                     H.Say("Yours: equip it from your bags.")
                     return
                 end
                 local plain = C_Item and C_Item.GetItemInfo and H.Call(C_Item.GetItemInfo, item.id) or nil
                 H.SearchFor(item.name, item.id, type(plain) == "string" and plain or nil,
-                    { key = item.key, price = item.listed and item.price or nil })
+                    { key = item.key, price = item.listed and item.price or nil,
+                        gift = who and { char = who, id = item.id, name = item.name, slot = item.slot } or nil })
             end,
             tip = function(item, row)
+                if item.char then
+                    H.Tip(row, function(tip)
+                        local char = item.char
+                        tip:SetText(char.name)
+                        if char.me then tip:AddLine("The character you're on.", 0.85, 0.85, 0.85, true)
+                        elseif char.gear then tip:AddLine("What's for sale is judged by the gear they wore then. Anything you buy here is kept as theirs, ready to mail.", 0.85, 0.85, 0.85, true)
+                        else tip:AddLine("Log in to them once with AuctionMate on, so their gear is known.", 1, 0.82, 0.3, true) end
+                    end)
+                    return
+                end
                 H.Tip(row, function(tip)
                     -- Why it's here: first on the strip, under the item on a tooltip.
                     local Why = tip.First or tip.AddLine
                     if item.link and item.link:find("|H", 1, true) then tip:SetHyperlink(item.link) else tip:SetItemByID(item.id) end
                     tip:AddLine(" ")
+                    if item.gift then
+                        Why(tip, ("For %s already. Press twice to look for another."):format(item.gift.toName or "them"), 0.4, 0.8, 1, true)
+                        return
+                    end
                     -- SecondOpinion 0.10.0+ adds its reason to every item tooltip.
                     if item.goal and type(SecondOpinion_PlanMatch) ~= "function" then
                         for index, line in ipairs(ns.UpgradeReason(item) or {}) do
                             Why(tip, line, index == 1 and 0.4 or 0.85, index == 1 and 0.8 or 0.85, index == 1 and 1 or 0.85, true)
                         end
                     end
-                    if item.best == "bag" then Why(tip, "As good as anything you could buy, and yours already: equip it.", 0.4, 0.8, 1, true)
+                    if item.best == "bag" and who then Why(tip, ("In your bags already, and as good as anything for sale. Press to set it aside for %s."):format(who.name), 0.4, 0.8, 1, true)
+                    elseif item.best == "bag" then Why(tip, "As good as anything you could buy, and yours already: equip it.", 0.4, 0.8, 1, true)
                     elseif item.best == "over" then Why(tip, "The cheapest upgrade for this slot, over your limit. Press More to raise it.", 1, 0.56, 0.25, true)
                     elseif item.top then
                         Why(tip, ("Nearly as good as the biggest upgrade, %s (%s), for less."):format(item.top.name, ns.MoneyText(item.top.price)), 0.4, 1, 0.4, true)
@@ -303,8 +444,9 @@ do
                     if not H.compared then tip:AddLine(ns.CompareText(item.result), 1, 1, 1, true) end
                     if not H.compared and item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
                     if not item.best and Owned(item.id) then Why(tip, "You have one in your bags: equip it to meet this goal.", 0.4, 0.8, 1, true) end
-                    if item.soon then Why(tip, ("Nothing better for now. Buy this, wear it at level %d."):format(item.from), 1, 0.82, 0.3, true) end
+                    if item.soon then Why(tip, (who and "Nothing better for now. They can wear this at level %d." or "Nothing better for now. Buy this, wear it at level %d."):format(item.from), 1, 0.82, 0.3, true) end
                     if item.soon and item.dear then Why(tip, "Over your limit. Press More to raise it.", 1, 0.56, 0.25, true) end
+                    if who and item.slot >= 16 and item.slot <= 18 then tip:AddLine("Check that they have trained this kind of weapon.", 0.8, 0.8, 0.8, true) end
                     if item.best == "bag" then return end
                     if item.priceOther then tip:AddLine(("This version not seen for sale yet, others from %s."):format(ns.MoneyText(item.price)), 0.8, 0.8, 0.8, true)
                     elseif not item.listed then tip:AddLine(("Not for sale when prices were last read. About %s (%s)."):format(ns.MoneyText(item.price), ns.PriceWord(item.priceFrom, nil, false, item.priceSeen)), 0.8, 0.8, 0.8, true) end
@@ -327,22 +469,37 @@ do
         H.PadJump(modeButton, "LEFT", moreButton)
         H.PadJump(modeButton, "UP", againButton)
         H.PadJump(againButton, "DOWN", modeButton)
+        H.PadJump(againButton, "LEFT", forButton)
+        H.PadJump(forButton, "RIGHT", againButton)
+        H.PadJump(forButton, "DOWN", modeButton)
+        H.PadJump(moreButton, "UP", forButton)
     end
     -- For a new player (PadHints.lua).
     H.AddTips("gear", {
+        { id = "gear-for", text = "Press this to shop for another of your characters.", at = function() return forButton end,
+            when = function() return forButton:IsShown() end },
         { id = "gear-max", text = "Less and More set the most you would spend on one item.", at = function() return moreButton end },
-        { id = "gear-mode", text = "Best value is the cheapest that is nearly as good as the best. Press this for the biggest upgrade instead.", at = function() return modeButton end },
         { id = "gear-find", text = "Choose an item to find it on the Buy tab. Nothing is bought until you press Buy there.", at = function() return list.frame end },
     })
 
     function view.show()
-        shown, lastWaiting, retries, stuck = nil, nil, 0, 0
+        Fresh()
+        choosing = false
+        -- As they are now (removed since, say: back to you).
+        local key = who and who.key
+        who = nil
+        for _, char in ipairs(key and ns.MyCharacters() or {}) do if char.key == key and char.gear and not char.me then who = char end end
         opened = GetTime and GetTime() or 0
         ns.ForgetSpec()
         Labels()
         H.RefreshGear()
     end
     function view.target() return modeButton end
+    function view.back()
+        if choosing then StopChoosing(); return true end
+    end
+    -- The next visit starts with you.
+    function view.hide() who, choosing = nil, false end
     local target = H.View("gear")
     for key, value in pairs(view) do target[key] = value end
 end

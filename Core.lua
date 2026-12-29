@@ -893,9 +893,18 @@ function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
             for _, entry in ipairs(Changes(new, {})) do gain = gain + entry.change * (Weight(classFile, entry)) end
             result.gain = gain
         end
-        -- What it brings, so an empty slot's choices can be compared.
-        for _, entry in ipairs(Changes(new, {})) do
-            if entry.change > 0 then result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = true } end
+        -- What it brings, so an empty slot's choices can be compared: what
+        -- matters to them first, and nothing they have no use for ("Frost
+        -- Damage" for a paladin was shown as a gain, 28 Dec 2026).
+        local list = Changes(new, {})
+        for _, entry in ipairs(list) do entry.weight, entry.small = Weight(classFile, entry, weights) end
+        table.sort(list, function(x, y)
+            if x.weight ~= y.weight then return x.weight > y.weight end
+            return x.word < y.word
+        end)
+        for _, entry in ipairs(list) do
+            if entry.small then result.small = result.small + 1
+            elseif entry.change > 0 then result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = true } end
         end
         return result
     end
@@ -939,10 +948,20 @@ ns.VERDICTS = VERDICTS
 ns.WornStats = Worn
 
 -- The stats as one line: gains green, losses red, small changes grey.
-function ns.CompareText(result)
+-- `short`: for a column that may cut it off: the main gain, then what's lost.
+function ns.CompareText(result, short)
     if result.empty and #result.stats == 0 then return "fills an empty slot" end
     local parts = {}
-    for _, stat in ipairs(result.stats) do
+    local stats = result.stats
+    if short and stats[1] then
+        stats = { stats[1] }
+        for _, up in ipairs({ false, true }) do
+            for index = 2, #result.stats do
+                if result.stats[index].up == up then stats[#stats + 1] = result.stats[index] end
+            end
+        end
+    end
+    for _, stat in ipairs(stats) do
         parts[#parts + 1] = (stat.up and "|cff66ff66" or "|cffff6666") .. stat.text .. "|r"
     end
     local text = table.concat(parts, ", ")
@@ -969,7 +988,15 @@ function ns.RecordCharacter()
     local old = ns.db.chars[guid]
     local spec, specFrom
     if ns.MySpec then spec, specFrom = ns.MySpec() end
-    ns.db.chars[guid] = { name = name, classFile = class, level = level, spec = spec, specFrom = specFrom,
+    -- Being played, so not deleted: never taken off by itself again.
+    local keep = type(old) == "table" and old.keep or nil
+    if type(ns.db.absent) == "table" and ns.db.absent[guid] then ns.db.absent[guid], keep = nil, true end
+    local full
+    if GetUnitName then
+        local ok, text = pcall(GetUnitName, "player", true)
+        if ok and Usable(text) and type(text) == "string" and text ~= "" then full = text end
+    end
+    ns.db.chars[guid] = { fullName = full or (type(old) == "table" and old.fullName) or nil, keep = keep, name = name, classFile = class, level = level, spec = spec, specFrom = specFrom,
         faction = Usable(faction) and faction or nil, seen = time(),
         gear = ns.WornGear() or (type(old) == "table" and old.gear) or nil }
     -- The 30 most recently played are plenty.
@@ -982,53 +1009,97 @@ function ns.RecordCharacter()
     -- A new level, gear or talents: what the tooltips and the auction list
     -- kept about who can use what is out of date.
     if ns.ForgetBetter then ns.ForgetBetter() end
+    if ns.GotGifts then ns.Try("GotGifts", ns.GotGifts, guid) end
+end
+
+-- Whether a character is one you no longer have: the game doesn't know them
+-- any more (ns.CheckAccount here, or MailMate's), or they were taken off in
+-- AltGlance, JunkMate, MailMate or BagMate; and not played since.
+local function Gone(key, record)
+    if key == (UnitGUID and UnitGUID("player")) then return false end
+    local alts = type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" and AltGlanceDB.chars or {}
+    local seen = math.max(tonumber(record.seen) or 0, tonumber(type(alts[key]) == "table" and alts[key].seen) or 0)
+    for _, name in ipairs({ "AuctionMateDB", "AltGlanceDB", "JunkMateDB", "MailMateDB", "BagMateDB" }) do
+        local db = name == "AuctionMateDB" and ns.db or _G[name]
+        for _, field in ipairs({ "forgotten", "absent" }) do
+            local when = type(db) == "table" and type(db[field]) == "table" and tonumber(db[field][key])
+            if when and seen <= when then return true end
+        end
+    end
+    return false
+end
+
+-- A character's full name, the one the game knows them by.
+local function FullNameOf(key, record)
+    if type(record.fullName) == "string" and record.fullName ~= "" then return record.fullName end
+    for _, name in ipairs({ "AltGlanceDB", "MailMateDB" }) do
+        local db = _G[name]
+        local other = type(db) == "table" and type(db.chars) == "table" and db.chars[key]
+        if type(other) == "table" and type(other.fullName) == "string" and other.fullName ~= "" then return other.fullName end
+    end
+end
+
+-- Keeps the list to the characters you have: the game is asked who is on the
+-- account (Roster.lua). A deleted one leaves every list at once, and what
+-- is saved of them is erased a minute later. True when somebody went or came back.
+function ns.CheckAccount()
+    if not (ns.db and ns.SweepAccount) then return false end
+    ns.db.absent = type(ns.db.absent) == "table" and ns.db.absent or {}
+    ns.db.known = type(ns.db.known) == "table" and ns.db.known or {}
+    ns.db.chars = type(ns.db.chars) == "table" and ns.db.chars or {}
+    local people, mine = {}, nil
+    local function Add(char, aside)
+        if char.me then mine = char.full or mine return end
+        -- Noted before full names were kept: the first name has to do.
+        people[#people + 1] = { key = char.key, fullName = char.full or char.first, short = char.full == nil, seen = char.seen, keep = char.keep, aside = aside }
+    end
+    for _, char in ipairs(ns.MyCharacters()) do Add(char) end
+    for _, char in ipairs(ns.MyCharacters(true)) do Add(char, true) end
+    local changed, said = ns.SweepAccount(mine, people, ns.db.absent, ns.db.known)
+    ns.db.accountCheck = said
+    if #ns.EraseGone(ns.db, { "chars", "gifts" }) > 0 then changed = true end
+    if changed and ns.ForgetBetter then ns.ForgetBetter() end
+    return changed
+end
+function ns.CheckAccountSoon()
+    if ns.AskAccount then ns.AskAccount(function() ns.Try("CheckAccount", ns.CheckAccount) end) end
 end
 
 -- Your characters on this realm and faction (the ones a bank alt can mail):
 -- { { name, classFile, level, me } }, from AuctionMate's own list and
 -- AltGlance's, if it's installed.
-function ns.MyCharacters()
+-- `absent`: the ones the game no longer knew instead (ns.CheckAccount).
+function ns.MyCharacters(absent)
     local guid = UnitGUID and UnitGUID("player")
     local server = Usable(guid) and type(guid) == "string" and guid:match("^Player%-(%d+)%-") or nil
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     faction = Usable(faction) and faction or nil
     local found, list = {}, {}
-    -- Forgotten in AltGlance, JunkMate, MailMate or BagMate (a deleted
-    -- character) and not played since: not one of yours any more.
-    local alts = type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" and AltGlanceDB.chars or {}
-    local function Gone(key, record)
-        if key == guid then return false end
-        local seen = math.max(tonumber(record.seen) or 0, tonumber(type(alts[key]) == "table" and alts[key].seen) or 0)
-        for _, name in ipairs({ "AltGlanceDB", "JunkMateDB", "MailMateDB", "BagMateDB" }) do
-            local db = _G[name]
-            local when = type(db) == "table" and type(db.forgotten) == "table" and tonumber(db.forgotten[key])
-            if when and seen <= when then return true end
-        end
-        return false
-    end
     local function Add(key, record)
         if type(key) ~= "string" or type(record) ~= "table" or found[key] then return end
-        if Gone(key, record) then return end
+        if absent then
+            if key == guid or not (type(ns.db.absent) == "table" and ns.db.absent[key]) then return end
+        elseif Gone(key, record) then return end
         if server and key:match("^Player%-(%d+)%-") ~= server then return end
         if faction and record.faction and record.faction ~= faction then return end
         if type(record.name) ~= "string" or type(record.classFile) ~= "string" then return end
         found[key] = true
-        list[#list + 1] = { key = key, name = record.name, classFile = record.classFile,
+        list[#list + 1] = { key = key, name = record.name, first = record.name, classFile = record.classFile,
             level = tonumber(record.level) or 1, me = key == guid, gear = type(record.gear) == "table" and record.gear or nil,
-            spec = type(record.spec) == "string" and record.spec or nil }
+            spec = type(record.spec) == "string" and record.spec or nil, seen = tonumber(record.seen),
+            full = FullNameOf(key, record), keep = record.keep }
         if key == guid and ns.MySpec then list[#list].spec = ns.MySpec() end
     end
     if ns.db and type(ns.db.chars) == "table" then for key, record in pairs(ns.db.chars) do Add(key, record) end end
     if type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" then
         for key, record in pairs(AltGlanceDB.chars) do Add(key, record) end
     end
-    -- Two with the same first name: both go by their full names (AltGlance
-    -- knows them), so a line says which one it means.
-    local glance = type(AltGlanceDB) == "table" and type(AltGlanceDB.chars) == "table" and AltGlanceDB.chars or {}
+    -- Two with the same first name: both go by their full names, so a line
+    -- says which one it means.
     local sharing = {}
     for _, char in ipairs(list) do sharing[char.name] = (sharing[char.name] or 0) + 1 end
     for _, char in ipairs(list) do
-        local full = sharing[char.name] > 1 and type(glance[char.key]) == "table" and glance[char.key].fullName
+        local full = sharing[char.first] > 1 and char.full
         if type(full) == "string" and full ~= "" then char.name = full end
     end
     table.sort(list, function(a, b)
@@ -1146,18 +1217,23 @@ end
 -- What a piece of gear would change for the character you're on: a verdict,
 -- the stats, what it takes the place of. Nil when it isn't gear, your class
 -- never wears it, or the game hasn't loaded it.
-function ns.ForYouLines(itemID, link)
+-- `char` (from ns.MyCharacters): for that one of your characters instead.
+function ns.ForYouLines(itemID, link, char)
     local facts = GearFacts(itemID)
     if not (facts and UnitClass) then return nil end
     local _, class = UnitClass("player")
     local level = tonumber(UnitLevel and UnitLevel("player")) or 1
+    if char then class, level = char.classFile, char.level end
     local from = class and ns.GearLevelFor(facts, class)
     if not from then return nil end
     link = type(link) == "string" and link or ("item:" .. itemID)
-    local result = ns.GearCompare(link, facts.equipLoc, ns.WornGear() or {}, class, ns.MySpec and ns.MySpec() or nil)
+    local gear, spec
+    if char then gear, spec = char.gear or {}, char.spec else gear, spec = ns.WornGear() or {}, ns.MySpec and ns.MySpec() or nil end
+    local result = ns.GearCompare(link, facts.equipLoc, gear, class, spec)
     if not result then return nil end
+    local who = "For " .. (char and char.name or "you")
     local lines = {
-        { from > level and ("For you, at level %d"):format(from) or "For you", 1, 0.82, 0.3, right = ns.VERDICTS[result.verdict] },
+        { from > level and ("%s, at level %d"):format(who, from) or who, 1, 0.82, 0.3, right = ns.VERDICTS[result.verdict] },
         { ns.CompareText(result), 1, 1, 1 },
     }
     if result.instead and not result.empty then lines[#lines + 1] = { "instead of " .. result.instead, 0.6, 0.6, 0.6 } end
@@ -1243,20 +1319,53 @@ local function IsEquippedTip(tooltip)
     return false
 end
 
+-- The game's red on an item is about the character you're on. Shopping for
+-- another one it's judged for them: the level by theirs, and the kind of
+-- weapon or armour not at all (Upgrades offers only what their class can use,
+-- and says to check they have trained it). `color`: { r, g, b }.
+local function IsRed(c) return (tonumber(c.r) or 0) > 0.9 and (tonumber(c.g) or 1) < 0.25 and (tonumber(c.b) or 1) < 0.25 end
+local WHITE, RED = { r = 1, g = 1, b = 1 }, { r = 1, g = 0.13, b = 0.13 }
+function ns.PaintLine(itemID, text, color)
+    local char = ns.H and ns.H.TipFor and ns.H.TipFor(itemID)
+    if not char or type(text) ~= "string" or not Usable(color.r) then return color end
+    local before = type(ITEM_MIN_LEVEL) == "string" and ITEM_MIN_LEVEL:match("^[^%%]+") or "Requires Level "
+    if text:find(before, 1, true) == 1 then
+        local level = tonumber(text:sub(#before + 1):match("%d+"))
+        if level then return level > (tonumber(char.level) or 0) and RED or WHITE end
+    end
+    return IsRed(color) and WHITE or color
+end
+
 -- An item's tooltip opened by AuctionMate's window: the game's "Equipped"
 -- one goes when it would cover the window, and what the item changes for you
 -- is said in the tooltip itself.
 local function HouseTip(tooltip, data)
     local H = ns.H
     if not (H and H.OwnTip and H.OwnTip(tooltip)) then return end
-    if H.KeepClear() then return end
+    local clear, char = H.KeepClear(), H.TipFor and H.TipFor(type(data) == "table" and Usable(data.id) and data.id or nil)
+    if clear and not char then return end
     local itemID = type(data) == "table" and Usable(data.id) and data.id or nil
+    local name = char and tooltip.GetName and tooltip:GetName()
+    for index = 1, name and tooltip.NumLines and tonumber(tooltip:NumLines()) or 0 do
+        for _, side in ipairs({ "TextLeft", "TextRight" }) do
+            local words = _G[name .. side .. index]
+            local text = words and words.GetText and words:GetText()
+            if text and Usable(text) then
+                local r, g, b = words:GetTextColor()
+                if Usable(r) and type(r) == "number" then
+                    local was = { r = r, g = g, b = b }
+                    local now = ns.PaintLine(itemID, text, was)
+                    if now ~= was then words:SetTextColor(now.r, now.g, now.b) end
+                end
+            end
+        end
+    end
     local link
     if tooltip.GetItem then
         local ok, _, itemLink = pcall(tooltip.GetItem, tooltip)
         if ok and Usable(itemLink) and type(itemLink) == "string" then link = itemLink end
     end
-    for _, line in ipairs(itemID and ns.ForYouLines(itemID, link) or {}) do
+    for _, line in ipairs(itemID and ns.ForYouLines(itemID, link, char) or {}) do
         if line.right then
             tooltip:AddDoubleLine(line[1], line.right[1], line[2], line[3], line[4], line.right[2], line.right[3], line.right[4])
         else
@@ -1279,7 +1388,10 @@ function ns.StripLines(tip, itemID, link)
         end
         return lines and lines[1] ~= nil
     end
-    if Add(ns.ForYouLines(itemID, link)) and ns.H then ns.H.compared = true end
+    -- Shopping for another of your characters: only about them.
+    local char = ns.H and ns.H.TipFor and ns.H.TipFor(itemID)
+    if Add(ns.ForYouLines(itemID, link, char)) and ns.H then ns.H.compared = true end
+    if char then return end
     local _, words
     if ns.UpgradeTag then _, words = ns.UpgradeTag(itemID) end
     for line in tostring(words or ""):gmatch("[^\n]+") do tip:AddLine(line, 0.4, 0.8, 1) end
@@ -1387,6 +1499,7 @@ events:SetScript("OnEvent", function(_, event, name)
     elseif event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
         -- Shopping: the full "Usable by" lines on all gear.
         ns.atAuctionHouse = event == "AUCTION_HOUSE_SHOW"
+        if ns.atAuctionHouse then ns.CheckAccountSoon() end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         -- Several slots change at once (a gear set): one look after.
         if not gearSoon and C_Timer and C_Timer.After then
@@ -1412,6 +1525,7 @@ events:SetScript("OnEvent", function(_, event, name)
         C_Timer.After(1, function() ns.Try("RecordCharacter", ns.RecordCharacter) end)
     elseif event == "PLAYER_LOGIN" then
         ns.Try("PruneHistory", ns.PruneHistory)
+        if C_Timer and C_Timer.After then C_Timer.After(10, ns.CheckAccountSoon) end
         ns.Try("RecordCharacter", ns.RecordCharacter)
         if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
                 and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then

@@ -453,16 +453,19 @@ local function Read(fill)
             local get = C_TooltipInfo and C_TooltipInfo[getter]
             local ok, data = pcall(get or error, ...)
             if not ok or type(data) ~= "table" or type(data.lines) ~= "table" or not data.lines[1] then loading = true return end
-            for _, line in ipairs(data.lines) do
-                local left, right = Words(line.leftText), Words(line.rightText)
-                if left and left == RETRIEVING_ITEM_INFO then loading = true end
-                local c, c2 = type(line.leftColor) == "table" and line.leftColor or {}, type(line.rightColor) == "table" and line.rightColor or {}
-                if left then tip:AddDoubleLine(left, right, c.r, c.g, c.b, c2.r, c2.g, c2.b) end
-            end
             -- An addon's own lines for an item (AuctionMate's "For you").
             local first = ...
             local link = method == "SetHyperlink" and first or Words(data.hyperlink)
             local id = tonumber(data.id) or (link and tonumber(link:match("item:(%d+)"))) or ((method == "SetItemByID" or method == "SetItemKey") and first) or nil
+            for _, line in ipairs(data.lines) do
+                local left, right = Words(line.leftText), Words(line.rightText)
+                if left and left == RETRIEVING_ITEM_INFO then loading = true end
+                local c, c2 = type(line.leftColor) == "table" and line.leftColor or {}, type(line.rightColor) == "table" and line.rightColor or {}
+                -- An addon may judge a line for somebody else than you.
+                local paint = Hints.itemPaint
+                if paint then c, c2 = paint(id, left, c), paint(id, right, c2) end
+                if left then tip:AddDoubleLine(left, right, c.r, c.g, c.b, c2.r, c2.g, c2.b) end
+            end
             if id and Hints.itemLines and not loading then pcall(Hints.itemLines, tip, id, link) end
         end
     end

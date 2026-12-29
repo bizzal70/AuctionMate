@@ -219,6 +219,7 @@ function H.Search(words, named)
     if not ns.AuctionOpen() then return false end
     filtersOff = named and { on = {} } or nil
     wanted, wantedSay = nil, nil
+    if not named then H.gift = nil end   -- your own search: no longer for somebody else
     H.RefreshFilters()
     words = (words or ""):match("^%s*(.-)%s*$")
     local filters = {}
@@ -258,7 +259,16 @@ function H.SearchFor(name, itemID, plain, was)
     local sent = H.Search(name, true)
     plainName = plain ~= name and plain or nil
     wanted = was and { key = was.key, price = was.price, name = name, itemID = itemID } or nil
+    H.gift = was and was.gift or nil
     return sent
+end
+
+-- Shopping for another of your characters (Upgrades): H.gift = { char, id,
+-- name, slot }. Whom a tooltip here is about: that character, or nil: you.
+function H.TipFor(itemID)
+    local tab = H.Current()
+    if tab == "gear" then return H.GearFor and H.GearFor() or nil end
+    if tab == "buy" and H.gift and H.gift.id == itemID then return H.gift.char end
 end
 
 -- The results as rows; `from`: only these results (a new page), else all
@@ -576,13 +586,14 @@ function H.ShowForYou()
     local words = {}
     if not item.commodity and #listed > 0 then
         local link = (picked or listed[1]).link
-        for _, line in ipairs(ns.ForYouLines(item.itemID, link) or {}) do
+        local char = H.TipFor(item.itemID)
+        for _, line in ipairs(ns.ForYouLines(item.itemID, link, char) or {}) do
             local right = line.right
             words[#words + 1] = right and ("|cffffd14d%s:|r |cff%02x%02x%02x%s|r"):format(line[1], right[2] * 255, right[3] * 255, right[4] * 255, right[1])
                 or line[2] < 1 and ("|cff999999%s|r"):format(line[1]) or line[1]
         end
         local others = {}
-        for _, name in ipairs(ns.BetterFor(item.itemID, link) or {}) do if name ~= "you" then others[#others + 1] = name end end
+        for _, name in ipairs(not char and ns.BetterFor(item.itemID, link) or {}) do if name ~= "you" then others[#others + 1] = name end end
         if #others > 0 then words[#words + 1] = "|cff66ff66Better for: " .. table.concat(others, ", ") .. "|r" end
     end
     forYou:SetText(table.concat(words, "\n"))
@@ -1228,7 +1239,15 @@ events:SetScript("OnEvent", function(_, event, arg, arg2)
         end
     elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
         if item and not item.commodity then
-            H.Say(("Bought %s. It's in the mail."):format(item.name))
+            local gift = H.gift and H.gift.id == item.itemID and H.gift
+            if gift then
+                -- For another of your characters: remembered until they have it.
+                ns.AddGift(gift.char, { id = item.itemID, name = item.name, link = picked and picked.link, icon = item.icon, quality = item.quality, slot = gift.slot })
+                H.gift = nil
+                H.Say(("Bought for %s. Collect it from your mail, then %s."):format(gift.char.name, type(MailMateDB) == "table" and "Quick send it" or "mail it to them"))
+            else
+                H.Say(("Bought %s. It's in the mail."):format(item.name))
+            end
             picked = nil
             QueryItem()
             H.RefreshBuy()

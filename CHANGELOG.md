@@ -1,5 +1,21 @@
 # AuctionMate
 
+## 1.19.0
+
+- **Shop for your other characters.** On the Upgrades tab, press **For: you**, choose one of your characters, and see the best buy for each of their gear slots, by the gear, level and talents they had when you last played them. It works start to finish with a controller.
+- **What you buy for them is kept as theirs.** The slot says "in your mail", "mail it" or "mailed", so you don't buy it twice. With MailMate 1.6.0, Quick send has it ready to go; without it, a line in chat at the mailbox says who it's for.
+- **Something in your bags they could use** shows too, if it can still be mailed. Press it to set it aside for them.
+- Tips and the Buy page say what an item does for the character you're shopping for, not for you, and red words mean that they can't use it yet.
+- Changed your mind? Press the slot twice and it looks for another.
+- **It knows which characters you have.** The game is asked who is on your account, and a deleted character leaves AuctionMate's lists by itself, and what was saved about them is erased.
+- New file: needs a full restart of the game (not just /reload).
+- **A two-hander or a shield, never both.** When the best main hand uses both hands, nothing is offered for the other one, and the total counts only what they can wear together.
+- **What an item costs you is never cut off.** On the list, a loss ("-32 Armor") comes right after the main gain.
+- **New items load faster.** AuctionMate asked the game for the same items again and again before moving on to the next.
+- **An empty slot lists only what helps,** most useful first. "Frost Damage" no longer shows as a gain for a paladin.
+- The controller's cursor goes to the first item once the list has filled, even when that takes a few seconds.
+- Log in to a character once with AuctionMate on, so their gear is known. Each visit to the auction house starts with you.
+
 ## 1.18.0
 
 - **Tips for new players, one at a time.** The first time you use the auction window, a short tip along the bottom says what to do on the page you're on, with a gold frame around the button it means. "Got it" (X on a controller) shows the next one, and each tip comes only once. Tips have their own space, so nothing is covered.

@@ -14,7 +14,12 @@ local addonName, ns = ...
 -- talents and your gold (ns.BestBuys, at the end). Asked for with `all`,
 -- as the Upgrades tab does.
 --
--- ns.FindUpgrades(done, all) looks through the items a little each frame and
+-- And the same for another of your characters (`char`, from
+-- ns.MyCharacters): by the gear, level and talents they last had, with no
+-- plan (SecondOpinion's is for the one you're on). What you buy for them is
+-- kept as a gift until they have it (the end of this file).
+--
+-- ns.FindUpgrades(done, all, char) looks through the items a little each frame and
 -- calls done(result) once:
 --   { plan, goals, list = { { id, link, name, quality, icon, itemLevel,
 --     slot, slotWord, from, soon, gain, result, price, priceFrom, priceSeen } },
@@ -233,6 +238,37 @@ local function Allowed(link, subType, soon)
     return true
 end
 
+-- The same for another of your characters. The game's red is about the one
+-- you're on, so only what the words say counts: a profession (nobody says
+-- which ones they have here), or a class that isn't theirs.
+local function Before(text) return type(text) == "string" and text:match("^[^%%]+") or nil end
+local function AllowedFor(link, char)
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return true end
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+    if not (ok and type(data) == "table" and type(data.lines) == "table") then return true end
+    local level, needs = Before(ITEM_MIN_LEVEL) or "Requires Level", Before(ITEM_REQ_SKILL) or "Requires "
+    local classes = Before(ITEM_CLASSES_ALLOWED) or "Classes: "
+    local own = type(LOCALIZED_CLASS_NAMES_MALE) == "table" and LOCALIZED_CLASS_NAMES_MALE[char.classFile]
+    for _, line in ipairs(data.lines) do
+        local left = type(line) == "table" and ns.Usable(line.leftText) and type(line.leftText) == "string" and line.leftText or ""
+        if RETRIEVING_ITEM_INFO and left == RETRIEVING_ITEM_INFO then return nil end
+        if left:find(needs, 1, true) == 1 and left:find(level, 1, true) ~= 1 then return false end
+        if own and left:find(classes, 1, true) == 1 and not left:find(own, 1, true) then return false end
+    end
+    return true
+end
+
+-- Asked of the server lately: not again for half a minute, so each look asks
+-- for the next ones. (Every random ending of an item shares its number.)
+local askedFor, ASK_AGAIN = {}, 30
+local function AskFor(id)
+    local now = GetTime and GetTime() or 0
+    if not (C_Item and C_Item.RequestLoadItemDataByID) or (askedFor[id] and now - askedFor[id] < ASK_AGAIN) then return false end
+    askedFor[id] = now
+    pcall(C_Item.RequestLoadItemDataByID, id)
+    return true
+end
+
 local function Look(entry, me, gear, plan, ask, all, counts)
     local quick = Instant(entry.id, me.classFile)
     if not quick then return nil end
@@ -241,8 +277,7 @@ local function Look(entry, me, gear, plan, ask, all, counts)
     if not getInfo then return nil end
     local ok, name, link, quality, itemLevel, minLevel, _, subType, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.ask or entry.id)
     if not (ok and name) then
-        if ask and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, entry.id) end
-        return "wait", true, quick
+        return "wait", ask and AskFor(entry.id), quick
     end
     local slot = SLOT_OF[equipLoc]
     if not slot or (classID ~= 2 and classID ~= 4) then return nil end
@@ -285,7 +320,8 @@ local function Look(entry, me, gear, plan, ask, all, counts)
     if buy and (slot == 17 or ONE_HAND[equipLoc]) and TwoHander(gear[16]) then buy = false end
     if not buy and not goal then return not soon and slot or nil end
     if not pick then
-        local allowed = Allowed(link, classID == 4 and subType or nil, soon)
+        local allowed
+        if me.me then allowed = Allowed(link, classID == 4 and subType or nil, soon) else allowed = AllowedFor(link, me) end
         if allowed == nil then return "wait", false, slot end
         if not allowed then return nil end
     end
@@ -327,11 +363,19 @@ local function Finish(found)
     return list
 end
 
-local job
-local cache                 -- the last result
-local memo = { stamp = nil, items = {} }   -- what each item came to, for this plan and gear
+-- Yours, and another character's: kept apart, so looking for them never
+-- stops or replaces your own (SecondOpinion's report reads yours).
+--   job: the look under way; cache: the last result; memo: what each item
+--   came to, for this plan and gear
+local MINE, THEIRS = { memo = { items = {} } }, { memo = { items = {} } }
 -- `all`: what each item came to as well (you may have learned a skill since).
-function ns.ForgetUpgrades(all) cache = nil; if all then memo = { stamp = nil, items = {} } end; if ns.ForgetTags then ns.ForgetTags() end end
+function ns.ForgetUpgrades(all)
+    for _, S in ipairs({ MINE, THEIRS }) do
+        S.cache = nil
+        if all then S.memo = { items = {} } end
+    end
+    if ns.ForgetTags then ns.ForgetTags() end
+end
 
 local function Me()
     if not (UnitClass and UnitName) then return nil end
@@ -351,7 +395,7 @@ local function PriceStamp()
 end
 
 local function Stamp(me, gear, plan)
-    local parts = { tostring(me.name), tostring(me.level), tostring(me.spec) }
+    local parts = { tostring(me.key), tostring(me.name), tostring(me.level), tostring(me.spec) }
     for slot = 1, 18 do parts[#parts + 1] = type(gear) == "table" and tostring(gear[slot] or "") or "" end
     for _, goal in ipairs(plan.goals) do
         parts[#parts + 1] = goal.slot .. ":" .. goal.itemLevel .. (goal.met and "+" or goal.loading and "?" or "") .. ":" .. table.concat(goal.picks or {}, ",")
@@ -362,11 +406,20 @@ end
 -- Looks for items that meet your plan's open gear goals. done(result) is
 -- called once, maybe straight away. `all`: every slot, for ns.BestBuys too
 -- (`found`: all that's better than what you wear; `had`: slots with gear
--- you could wear for sale, better or not).
-function ns.FindUpgrades(done, all)
+-- you could wear for sale, better or not). `char`: for that one of your
+-- characters (`who` on the result is their key); a look for somebody else
+-- drops it unanswered.
+function ns.FindUpgrades(done, all, char)
     local me, specFrom = Me()
     if not me then return end
-    local plan, why = ns.ActivePlan()
+    local S = char and THEIRS or MINE
+    local plan, why
+    if char then
+        me, specFrom, all = { key = char.key, name = char.name, classFile = char.classFile, level = char.level, spec = char.spec }, nil, true
+        why = "other"
+    else
+        plan, why = ns.ActivePlan()
+    end
     local base = { plan = plan, goals = plan and plan.goals or {}, list = {}, looked = 0, waiting = 0,
         found = {}, had = {}, waits = {}, all = all, spec = me.spec, specFrom = specFrom, level = me.level, me = me }
     if not plan or why or plan.open == 0 then
@@ -374,39 +427,49 @@ function ns.FindUpgrades(done, all)
         -- What you wear is still loading: ask again in a moment.
         if base.noPlan == "loading" then base.waiting = plan.loading end
         if not all then
-            if cache and not cache.all then cache = nil end
+            if S.cache and not S.cache.all then S.cache = nil end
             done(base)
             return
         end
     end
     plan = plan or EMPTY_PLAN
-    local gear = ns.WornGear() or {}
+    local gear = char and (char.gear or {}) or ns.WornGear() or {}
+    base.gear, base.who = gear, me.key
+    -- What they wear, asked for by name: nothing can be compared before.
+    for _, link in pairs(char and gear or {}) do
+        local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+        if id and not ns.ItemStats(link) and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
     local stamp = Stamp(me, gear, plan)
     local version = PriceStamp()
+    local cache = S.cache
     if cache and cache.stamp == stamp and cache.version == version and (cache.all or not all) then done(cache); return end
     -- A look already under way for the same plan, gear and prices: wait for
     -- it rather than stop it (the tab, the background look and SecondOpinion
     -- can all ask at once). A look for something older is stopped, and
     -- whoever waited on it waits on the new one.
     local waiters = { done }
+    local job = S.job
     if job then
         if job.stamp == stamp and job.version == version and (job.all or not all) then
             job.waiters[#job.waiters + 1] = done
             return
         end
-        for _, waiter in ipairs(job.waiters) do waiters[#waiters + 1] = waiter end
+        if job.key == me.key then
+            for _, waiter in ipairs(job.waiters) do waiters[#waiters + 1] = waiter end
+        end
         -- Whoever wanted every slot still gets every slot.
         if job.all then all, base.all = true, true end
         job.stop = true
     end
-    if memo.stamp ~= stamp or (all and not memo.all) then memo = { stamp = stamp, all = all, items = {}, counts = {} } end
-    local known = memo
+    if S.memo.stamp ~= stamp or (all and not S.memo.all) then S.memo = { stamp = stamp, all = all, items = {}, counts = {} } end
+    local known = S.memo
     -- The same prices as the last look (it's only waiting for items): the same list.
     if known.version ~= version then known.candidates, known.version = Candidates(), version end
     local candidates, found = known.candidates, {}
     local since = ns.ListedSince()
-    local this = { all = all, index = 0, waiting = 0, asked = 0, stamp = stamp, version = version, waiters = waiters }
-    job = this
+    local this = { all = all, index = 0, waiting = 0, asked = 0, stamp = stamp, version = version, waiters = waiters, key = me.key }
+    S.job = this
     local function Step()
         if this.stop then return end
         local started = Clock()
@@ -456,7 +519,7 @@ function ns.FindUpgrades(done, all)
             C_Timer.After(0, function() ns.Try("FindUpgrades", Step) end)
             return
         end
-        if job == this then job = nil end
+        if S.job == this then S.job = nil end
         -- For the plan: what meets a goal and is for sale (your AI's picks
         -- always), and for ns.BestBuys everything that's better.
         local meets = {}
@@ -464,7 +527,7 @@ function ns.FindUpgrades(done, all)
             if item.goal and (item.listed or item.pick) then meets[#meets + 1] = item end
         end
         base.found, base.since = found, since
-        if all and type(ns.db.upgradeCheck) ~= "string" then
+        if all and not char and type(ns.db.upgradeCheck) ~= "string" then
             -- Whether the game gives a random ending's stats when asked.
             ns.db.upgradeCheck = { when = time(), looked = #candidates, waiting = this.waiting,
                 read = known.counts.read or 0, blank = known.counts.blank or 0 }
@@ -478,14 +541,14 @@ function ns.FindUpgrades(done, all)
             if per[item.slot] <= CHOICES_PER_SLOT or item.pick then choices[#choices + 1] = item end
         end
         base.choices, base.when = choices, date and date("%Y-%m-%d %H:%M") or nil
-        cache = base
+        S.cache = base
         if ns.ForgetTags then ns.ForgetTags() end
         for _, waiter in ipairs(this.waiters) do ns.Try("FindUpgrades done", waiter, base) end
     end
     Step()
 end
 
-function ns.UpgradesBusy() return job ~= nil end
+function ns.UpgradesBusy() return MINE.job ~= nil or THEIRS.job ~= nil end
 
 -- For the Buy list and tooltips: "plan" when an item meets an open gear
 -- goal of your plan (the slot, the item level, you can wear it now or in
@@ -550,16 +613,17 @@ function ns.ForgetTags() tagCache, tagWhen = {}, 0 end
 local function Plain(text) return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 local lastSettle = -100
 function AuctionMate_GearChoices()
-    if not (cache and cache.choices and not cache.noPlan) then
-        if not job then pcall(ns.FindUpgrades, function() end) end
-        if not (cache and cache.choices and not cache.noPlan) then return nil end
+    local function Ready() local cache = MINE.cache return cache and cache.choices and not cache.noPlan end
+    if not Ready() then
+        if not MINE.job then pcall(ns.FindUpgrades, function() end) end
+        if not Ready() then return nil end
     end
-    local result = cache
+    local result = MINE.cache
     -- Items still loading: look again (only at those) for next time.
     local now = GetTime and GetTime() or 0
-    if (result.waiting or 0) > 0 and not job and now - lastSettle > 5 then
+    if (result.waiting or 0) > 0 and not MINE.job and now - lastSettle > 5 then
         lastSettle = now
-        cache = nil
+        MINE.cache = nil
         pcall(ns.FindUpgrades, function() end)
     end
     local out = { when = result.when, looked = result.looked, waiting = result.waiting, goals = {} }
@@ -586,11 +650,11 @@ end
 -- seconds apart, until the items the game was still loading are in, so
 -- SecondOpinion's report (and the Upgrades tab) has the full list.
 local function Settle(pass)
-    if pass > 20 or job then return end
+    if pass > 20 or MINE.job then return end
     ns.FindUpgrades(function(result)
         if (result.waiting or 0) > 0 and (not result.noPlan or result.noPlan == "loading") and C_Timer and C_Timer.After then
             C_Timer.After(5, function()
-                if cache == result then cache = nil end
+                if MINE.cache == result then MINE.cache = nil end
                 ns.Try("SettleUpgrades", Settle, pass + 1)
             end)
         end
@@ -652,18 +716,24 @@ function ns.UpgradeMode(set)
     return ns.db.upgradeMode == "biggest" and "biggest" or "value"
 end
 
--- What in your bags beats what you wear: { [slot] = entry }.
+-- What in your bags beats what you wear: { [slot] = entry }. For another
+-- character: only what can still be mailed to them.
 function ns.BagUpgrades(result)
     local best, me = {}, result.me
     if not (me and C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemLink) then return best end
-    local gear = ns.WornGear() or {}
+    local gear = result.who and result.gear or ns.WornGear() or {}
+    local function CanGo(bag, index)
+        if not result.who then return true end
+        local ok, info = pcall(C_Container.GetContainerItemInfo, bag, index)
+        return ok and type(info) == "table" and ns.Usable(info.isBound) and info.isBound == false
+    end
     for bag = 0, 4 do
         local ok, slots = pcall(C_Container.GetContainerNumSlots, bag)
         for index = 1, ok and tonumber(slots) or 0 do
             local okLink, link = pcall(C_Container.GetContainerItemLink, bag, index)
             local id = okLink and ns.Usable(link) and type(link) == "string" and tonumber(link:match("item:(%d+)"))
             local entry = id and Look({ id = id, link = link }, me, gear, EMPTY_PLAN, false, true)
-            if type(entry) == "table" and entry.buy and not entry.soon
+            if type(entry) == "table" and entry.buy and not entry.soon and CanGo(bag, index)
                     and not (best[entry.slot] and best[entry.slot].gain >= entry.gain) then best[entry.slot] = entry end
         end
     end
@@ -673,9 +743,11 @@ end
 -- One answer for every slot, in order: { slot, word, state, item, top }.
 --   "buy"      item: what to buy; top: a bigger upgrade that costs more
 --   "bag"      item: as good or better, in your bags already
+--   "got"      item: a gift, bought for them already (another character)
 --   "over"     item: the cheapest upgrade, over what you want to spend
 --   "level"    item: the first you grow into; dear: over what you'd spend
 --   "hands"    your two-hander uses this hand as well
+--   "above"    the two-hander chosen for the main hand does
 --   "wait"     still looking
 --   "nothing"  gear for sale, none better;  "none": none for sale at all
 -- result: from ns.FindUpgrades(done, true); `settled` on it: the rest
@@ -713,15 +785,137 @@ function ns.BestBuys(result, max, mode, bags)
                 end
             end
             local bag = bags and bags[slot]
-            if bag and (not choice or bag.gain >= choice.gain) then row.state, row.item = "bag", bag
+            local gift = result.who and ns.GiftFor(result.who, slot)
+            local main = slot == 17 and rows[1] and rows[1].slot == 16 and rows[1] or nil
+            local twoHands = main and (main.state == "buy" or main.state == "bag" or main.state == "got") and TwoHander(main.item.link)
+                and not TwoHander((result.gear or ns.WornGear() or {})[16])
+            if gift then row.state, row.item = "got", gift
+            elseif twoHands then row.state = "above"
+            elseif bag and (not choice or bag.gain >= choice.gain) then row.state, row.item = "bag", bag
             elseif choice then row.state, row.item, row.top = "buy", choice, choice ~= best and best or nil
             elseif over then row.state, row.item = "over", over
             elseif level then row.state, row.item, row.dear = "level", level, max ~= nil and level.price > max
-            elseif slot == 17 and TwoHander((ns.WornGear() or {})[16]) then row.state = "hands"
+            elseif slot == 17 and TwoHander((result.gear or ns.WornGear() or {})[16]) then row.state = "hands"
             elseif not result.settled and result.waits and (result.waits[slot] or result.waits[true]) then row.state = "wait"
             else row.state = (result.had or {})[slot] and "nothing" or "none" end
             rows[#rows + 1] = row
         end
     end
     return rows
+end
+
+----------------------------------------------------------------------------
+-- Gifts: bought (or set aside) for another of your characters
+----------------------------------------------------------------------------
+
+-- db.gifts = { { to = their key, toName, id, name, link, icon, quality,
+-- slot, at, sent } }. Kept until they have it, or a month. MailMate offers
+-- the ones in your bags on Quick send (AuctionMate_ForMail).
+local MONTH = 30 * 86400
+local function Gifts()
+    local kept = {}
+    for _, gift in ipairs(type(ns.db.gifts) == "table" and ns.db.gifts or {}) do
+        if type(gift) == "table" and type(gift.to) == "string" and tonumber(gift.id) and time() - (tonumber(gift.at) or 0) < MONTH then kept[#kept + 1] = gift end
+    end
+    ns.db.gifts = kept
+    return kept
+end
+
+function ns.AddGift(char, item)
+    local list = Gifts()
+    local name = type(item.link) == "string" and item.link:match("%[(.-)%]") or item.name
+    list[#list + 1] = { to = char.key, toName = char.name, id = tonumber(item.id), name = name, link = item.link, icon = item.icon,
+        quality = item.quality, slot = item.slot, at = time() }
+    return list[#list]
+end
+function ns.GiftFor(key, slot)
+    for _, gift in ipairs(Gifts()) do if gift.to == key and gift.slot == slot then return gift end end
+end
+function ns.DropGift(gift)
+    local list = Gifts()
+    for index = #list, 1, -1 do if list[index] == gift then table.remove(list, index) end end
+end
+
+-- Where it is: "sent", "bags" (yours: ready to mail), or "bought" (waiting
+-- in your own mail).
+function ns.GiftState(gift)
+    if gift.sent then return "sent" end
+    local ok, count = pcall(function() return C_Item.GetItemCount(gift.id) end)
+    return ok and ns.Usable(count) and (tonumber(count) or 0) > 0 and "bags" or "bought"
+end
+
+-- You're on that character now, and they have it: done.
+function ns.GotGifts(guid)
+    local list = Gifts()
+    local worn = ns.WornGear() or {}
+    for index = #list, 1, -1 do
+        local gift = list[index]
+        if gift.to == guid then
+            local has = ns.GiftState({ id = gift.id }) == "bags"
+            for _, link in pairs(worn) do if type(link) == "string" and link:find("item:" .. gift.id .. ":", 1, true) then has = true end end
+            if has then table.remove(list, index) end
+        end
+    end
+end
+
+-- For MailMate: what's still to be mailed, { to = key, toName, id, name }.
+function AuctionMate_ForMail()
+    local out = {}
+    local me = UnitGUID and UnitGUID("player")
+    if not ns.db then return out end
+    for _, gift in ipairs(Gifts()) do
+        if not gift.sent and gift.to ~= me then out[#out + 1] = { to = gift.to, toName = gift.toName, id = gift.id, name = gift.name } end
+    end
+    return out
+end
+
+-- A mail went to one of them with it on, from any mail window.
+do
+    local going
+    local function Named(to, name)
+        to, name = tostring(to or ""):lower(), tostring(name or ""):lower()
+        return name ~= "" and (to == name or to:sub(1, #name + 1) == name .. " " or to:sub(1, #name + 1) == name .. "-")
+    end
+    if hooksecurefunc and type(SendMail) == "function" then
+        hooksecurefunc("SendMail", function(to)
+            going = {}
+            if not ns.db or not GetSendMailItem then return end
+            local on = {}
+            for slot = 1, 12 do
+                local ok, name, id = pcall(GetSendMailItem, slot)
+                if ok and ns.Usable(id) and id then on[#on + 1] = { id = id, name = name } end
+            end
+            for _, gift in ipairs(Gifts()) do
+                if not gift.sent and Named(to, gift.toName) then
+                    for index, item in ipairs(on) do
+                        if item.id == gift.id and (not gift.name or item.name == gift.name) then
+                            going[#going + 1] = gift
+                            table.remove(on, index)
+                            break
+                        end
+                    end
+                end
+            end
+        end)
+    end
+    local mail = CreateFrame("Frame")
+    for _, event in ipairs({ "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_SHOW", "MAIL_CLOSED" }) do pcall(mail.RegisterEvent, mail, event) end
+    local told = {}
+    mail:SetScript("OnEvent", function(_, event)
+        if not ns.db then return end
+        if event == "MAIL_SHOW" then
+            -- MailMate shows them itself; without it, a line in chat, once.
+            if type(MailMateDB) == "table" then return end
+            for _, gift in ipairs(Gifts()) do
+                if not told[gift] and gift.to ~= (UnitGUID and UnitGUID("player")) and ns.GiftState(gift) == "bags" then
+                    told[gift] = true
+                    ns.Print(("%s is for %s: mail it to them."):format(gift.name or "Something you bought", gift.toName or "another character"))
+                end
+            end
+            return
+        end
+        if event == "MAIL_SEND_SUCCESS" then for _, gift in ipairs(going or {}) do gift.sent = time() end end
+        going = nil
+    end)
+    ns.giftMail = mail   -- for the tests
 end
