@@ -449,6 +449,10 @@ local function Read(fill)
         left, right = Words(left), Words(right)
         if left then Add(Tint(left, r, g, b) .. (right and ("  " .. Tint(right, r2, g2, b2)) or "")) end
     end
+    -- The strip's own: what follows starts in this column (or after it, when
+    -- what came before ran on).
+    tip.isStrip = true
+    function tip:Column(index) lines[#lines + 1] = "\1" .. index end
     -- The strip's own: right under the name, so it's never what doesn't fit.
     local top = 1
     function tip:First(text, r, g, b)
@@ -496,19 +500,28 @@ local function Write(strip, lines)
     if strip.wrote == words then return strip.fits end
     local room, at, all = STRIP - 14, 1, true
     local texts = { "", "", "" }
+    local head   -- a heading just written: its column, and the column without it
     for _, line in ipairs(lines) do
-        local placed = false
+        local column = tonumber(line:match("^\1(%d)$"))
+        local placed = column ~= nil
+        if column then at = math.max(at, column) end
         while at <= COLUMNS and not placed do
             local more = texts[at] == "" and line or (texts[at] .. "\n" .. line)
             strip.columns[at]:SetText(more)
             if (tonumber((strip.columns[at]:GetStringHeight())) or 0) <= room then
+                head = line:gsub("|r$", ""):find(":$") and { at, texts[at] } or nil
                 texts[at], placed = more, true
             else
                 strip.columns[at]:SetText(texts[at])
                 at = at + 1
             end
         end
-        if not placed then all = false break end
+        if not placed then
+            -- Never a heading with nothing under it.
+            if head then texts[head[1]] = head[2] end
+            all = false
+            break
+        end
     end
     for index = 1, COLUMNS do strip.columns[index]:SetText(texts[index]) end
     strip.wrote, strip.fits = words, all

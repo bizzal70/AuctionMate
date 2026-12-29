@@ -249,7 +249,7 @@ do
         end)
 
         addBox = H.Box(parent, 250)
-        ns.Hint(addBox, "Item name, or shift-click one")
+        ns.Hint(addBox, H.PadUI() and "Item name" or "Item name, or shift-click one")
         addBox.hint:SetPoint("LEFT", 8, 0)
         local function Add()
             local id, name = ns.ParseItem(addBox:GetText())

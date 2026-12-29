@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.22.2
+
+- **With a controller, the shopping list's box just asks for an item name.** Before, it also said to shift-click one, which a controller can't do.
+- The strip along the bottom keeps its headings with the text under them.
+- The page with errors for a bug report says when something takes a keyboard, and that a screenshot of it helps just as much.
+
 ## 1.22.1
 
 - **"Get these from my bank" says how much of it is there:** "all of them" or "some of them". Before, only the color of the words told you.
