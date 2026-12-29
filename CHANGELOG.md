@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.22.1
+
+- **"Get these from my bank" says how much of it is there:** "all of them" or "some of them". Before, only the color of the words told you.
+- American spelling throughout.
+
 ## 1.22.0
 
 - **What an upgrade really costs you.** Gear you've outgrown can be sold to a vendor, so part of the price comes back. On the Upgrades tab, an item's details now say so: "Real cost 30 silver: a vendor pays 20 silver when you sell it later." With a controller it's on the strip along the bottom, with nothing to press.
@@ -107,7 +112,7 @@
 
 ## 1.11.7
 
-- **Your own line in "On your characters" always uses your own name.** It used to switch between "Bizzal (you)" and "Bizzal Wolfbane (you)" from one recipe to the next, depending on whether AltGlance had you down as holding a reagent.
+- **Your own line in "On your characters" always uses your own name.** It used to switch between "Benno (you)" and "Benno Oakhill (you)" from one recipe to the next, depending on whether AltGlance had you down as holding a reagent.
 
 ## 1.11.6
 
@@ -146,7 +151,7 @@
 
 ## 1.10.1
 
-- Chat lines now start with the suite's gold-brown name colour, the same as the rest of Bizzal's Forever addons.
+- Chat lines now start with the suite's gold-brown name color, the same as the rest of Bizzal's Forever addons.
 - The Options window's ticks and outlines use the suite's gold-brown, like the other addons' Options.
 - Under the hood: a chat line given a number or nothing no longer causes a Lua error.
 - Under the hood: README's "More from this author" list refreshed (handhelds like the Legion Go, current descriptions).
@@ -198,7 +203,7 @@
 ## 1.6.6
 
 - **Upgrades only lists gear you can wear now.**
-- **No more odd picks:** an item that lowers your main stat (Strength for Retribution) or is a lighter armour than you wear there (leather or cloth for a paladin in mail) is left out, like Light Leather Pants, Phoenix Pants or Woodworking Gloves for a Ret paladin.
+- **No more odd picks:** an item that lowers your main stat (Strength for Retribution) or is a lighter armor than you wear there (leather or cloth for a paladin in mail) is left out, like Light Leather Pants, Phoenix Pants or Woodworking Gloves for a Ret paladin.
 - Goal headings are shorter, so "(you wear 19)" is no longer cut off.
 
 ## 1.6.5
@@ -231,7 +236,7 @@
 - **Judged by your talent path, not just your class.** The path is the build TalentMate follows for you (even before the points are spent), else the talent tree with the most points, else your class's usual leveling spec. Stats count by the stat priority in Wowhead's WoW Forever guide for that spec (the same as SecondOpinion uses), so a caster staff is an upgrade for a Holy paladin and not for a Retribution one.
 - **Your SecondOpinion plan's gear goals are marked.** A plan item like "Main hand, item level 25" puts matching gear first on the Upgrades tab, marks it **Plan** in blue in the Buy results, and says so in its tooltip.
 - **Best picks in the Buy results:** the top upgrade for a slot is marked **Best** in gold.
-- The green + on the Buy list and the "Usable by" tooltip lines now also judge by each character's path, and the tooltip says which ("Bizshann as Retribution").
+- The green + on the Buy list and the "Usable by" tooltip lines now also judge by each character's path, and the tooltip says which ("Bertha as Retribution").
 
 ## 1.5.2
 
@@ -253,9 +258,9 @@
 ## 1.4.0
 
 - **Easier to read: what an item would change for your other characters.** Each character gets a line of their own with a verdict on the right (Better, About the same, Worse), the stats below it (gains green, losses red), and what it would replace.
-- **What matters first:** damage per second for weapons, then the stats that class uses most. Tiny changes such as resistances fold into a grey "(+1 small change)".
+- **What matters first:** damage per second for weapons, then the stats that class uses most. Tiny changes such as resistances fold into a gray "(+1 small change)".
 - **A stat the game names twice is counted once** ("-1 Shadow Resistance" showed twice).
-- **"Log in once to compare" is one quiet grey line at the bottom.**
+- **"Log in once to compare" is one quiet gray line at the bottom.**
 - **A green + on an item's picture in the auction list** when it's better than what one of your characters wears (you too). Hover it to see who.
 
 ## 1.3.0
@@ -265,7 +270,7 @@
 
 ## 1.2.0
 
-- **What a piece of gear would change for each of your characters.** Under "Usable by", each of your other characters who can use it gets a line like "Bizzal: +3.1 damage per second, -2 Strength, +6 Stamina", against what they wear in that slot (the weaker ring or trinket; both hands for a two-hander). Green is all better, red all worse, yellow mixed. Handy before buying on a bank alt.
+- **What a piece of gear would change for each of your characters.** Under "Usable by", each of your other characters who can use it gets a line like "Benno: +3.1 damage per second, -2 Strength, +6 Stamina", against what they wear in that slot (the weaker ring or trinket; both hands for a two-hander). Green is all better, red all worse, yellow mixed. Handy before buying on a bank alt.
 - Each character's worn gear is remembered when you play it (and when you change gear), so log in once on each character after updating. Until then the tooltip says "Log in once to compare".
 
 ## 1.1.0
@@ -281,7 +286,7 @@
 
 ## 1.0.12
 
-- **"Usable by" names in class colours.**
+- **"Usable by" names in class colors.**
 - **Full stats in the Buy results' tooltips:** the game's own tooltip for a group of auctions leaves out the stats of items like "…of Healing". AuctionMate now shows the whole item, from an auction of it you've looked at before or from one your characters have (AltGlance). Until then, the tooltip says to press the item to see each auction's full stats.
 
 ## 1.0.11
@@ -294,7 +299,7 @@
 
 ## 1.0.9
 
-- **"Usable by" on gear tooltips:** armour and weapons now say which of your characters on this realm and faction can use them ("Usable by: you, Bizshann"). They also say who can use them later and from what level ("Later: Tankie at 12"), or that none of them can. It goes by class (armour type, shields, weapon kinds) and level. AuctionMate remembers each character you log in with, and with AltGlance installed it knows all of them straight away. Nothing is added until it knows at least two of your characters.
+- **"Usable by" on gear tooltips:** armor and weapons now say which of your characters on this realm and faction can use them ("Usable by: you, Bertha"). They also say who can use them later and from what level ("Later: Tankie at 12"), or that none of them can. It goes by class (armor type, shields, weapon kinds) and level. AuctionMate remembers each character you log in with, and with AltGlance installed it knows all of them straight away. Nothing is added until it knows at least two of your characters.
 
 ## 1.0.8
 
@@ -331,7 +336,7 @@
 
 - **Closed in a fight:** the game is told the window has gone as soon as the fight is over, which frees the controller's buttons and the X prompt (before, the screen had to be tapped).
 - **The game's yellow pointer** is put away if it stays on screen after the window closes.
-- Y passes over a greyed-out green button.
+- Y passes over a grayed-out green button.
 
 ## 1.0.0
 
@@ -357,7 +362,7 @@
 
 ## 0.10.2
 
-- The crafting panel is wider, so full character names fit on a handheld's larger text ("Bizzshan Wolfsbane (you)", not "(y..."). "Plan this craft here" fits on its button (it spilled out of the panel); hover it for what it does. The total reads "All together (mailed to one)".
+- The crafting panel is wider, so full character names fit on a handheld's larger text ("Bettina Oakdale (you)", not "(y..."). "Plan this craft here" fits on its button (it spilled out of the panel); hover it for what it does. The total reads "All together (mailed to one)".
 
 ## 0.10.1
 

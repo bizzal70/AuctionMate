@@ -282,12 +282,12 @@ do
     local realCount = C_Item.GetItemCount
     local realUnitName = UnitName
     -- 1.11.7: your own line keeps your own name, even when AltGlance knows
-    -- you by your full one (it said "Bizzal (you)" or "Bizzal Wolfbane (you)").
-    UnitName = function(unit) if unit == "player" then return "Shannizz" end return realUnitName(unit) end
+    -- you by your full one (it said "Benno (you)" or "Benno Oakhill (you)").
+    UnitName = function(unit) if unit == "player" then return "Sylvie" end return realUnitName(unit) end
     C_Item.GetItemCount = function(id) return ({ [2589] = 2, [2320] = 0 })[id] or 0 end
     AltGlance_Holders = function(id)
         if id == 2589 then
-            return { { key = "B", name = "Bank Alt", classFile = "MAGE", total = 9 }, { key = "me", name = "Shannizz Wolfbane", me = true, mail = 2, total = 4 } }
+            return { { key = "B", name = "Bank Alt", classFile = "MAGE", total = 9 }, { key = "me", name = "Sylvie Oakhill", me = true, mail = 2, total = 4 } }
         elseif id == 2320 then
             return { { key = "B", name = "Bank Alt", classFile = "MAGE", total = 1 }, { key = "C", name = "Crafter", classFile = "PALADIN", total = 3 } }
         end
@@ -296,15 +296,15 @@ do
     local supply = ns.CraftSupply(recipe)
     local byName = {}
     for _, char in ipairs(supply.chars) do byName[char.name] = char end
-    check(byName["Bank Alt"].crafts == 1 and byName["Shannizz"].crafts == 0 and byName["Crafter"].crafts == 0,
+    check(byName["Bank Alt"].crafts == 1 and byName["Sylvie"].crafts == 0 and byName["Crafter"].crafts == 0,
         "each character's crafts from what they hold (2 linen and 1 thread a craft)")
-    check(byName["Shannizz"].have[2589] == 4 and byName["Shannizz"].me, "you: your bags and bank now, plus mail waiting")
+    check(byName["Sylvie"].have[2589] == 4 and byName["Sylvie"].me, "you: your bags and bank now, plus mail waiting")
     check(supply.chars[1].name == "Bank Alt" and supply.together == 4, "who makes most first; all together makes 4")
     ns.RefreshCraft()
     local text = PanelText()
     check(text:find("ON YOUR CHARACTERS", 1, true) and text:find("Bank Alt", 1, true) and text:find("makes 1", 1, true)
         and text:find("Linen Cloth 9/2", 1, true) and text:find("All together", 1, true) and text:find("makes 4", 1, true)
-        and text:find("Shannizz (you)", 1, true) and not text:find("Shannizz Wolfbane", 1, true), "the panel lists them, what they hold, and all together: " .. text)
+        and text:find("Sylvie (you)", 1, true) and not text:find("Sylvie Oakhill", 1, true), "the panel lists them, what they hold, and all together: " .. text)
     -- Plan this craft here: AltGlance takes it, one craft a press.
     local planned
     AltGlance_PlanAdd = function(profession, r, n) planned = { r = r, n = n }; return 3 end
@@ -386,7 +386,15 @@ do
     check(#plan == 2 and plan[1].take == 1 and plan[2].take == 1 and enough,
         "the bags are 1 linen and 1 thread short of a craft, and the bank has both")
     ns.RefreshCraft()
-    check(panel.bank:IsShown() and panel.bank.label:GetText() == "Get these from my bank", "the panel offers to get them from the bank")
+    check(panel.bank:IsShown() and panel.bank.label:GetText() == "Get these from my bank: all of them", "the panel offers to get them from the bank, and says it has all of them")
+    do
+        local real = ns.BankFetchPlan
+        ns.BankFetchPlan = function(...) return real(...), false end
+        ns.RefreshCraft()
+        check(panel.bank.label:GetText() == "Get these from my bank: some of them", "or only some, in words and not just by color")
+        ns.BankFetchPlan = real
+        ns.RefreshCraft()
+    end
     check(ns.db.recipes and ns.db.recipes[1].name == recipe.name, "a recipe looked at is remembered for the bank")
     panel.bank.__scripts.OnClick(panel.bank)
     check(ns.db.recipes[1].asked and Total(2589, false) == 1
@@ -510,7 +518,7 @@ do
     local G = function(classID, sub, minLevel, equipLoc) return { classID = classID, subclassID = sub, minLevel = minLevel, equipLoc = equipLoc or "INVTYPE_CHEST" } end
     check(ns.GearLevelFor(G(4, 3, 10), "PALADIN") == 10 and ns.GearLevelFor(G(4, 4, 10), "PALADIN") == 40
         and ns.GearLevelFor(G(4, 4, 10), "MAGE") == nil and ns.GearLevelFor(G(4, 1, 10), "WARRIOR") == 10,
-        "armour: mail now for a paladin, plate from 40, never plate for a mage, cloth for anyone")
+        "armor: mail now for a paladin, plate from 40, never plate for a mage, cloth for anyone")
     check(ns.GearLevelFor(G(2, 8, 15, "INVTYPE_2HWEAPON"), "PALADIN") == 15 and ns.GearLevelFor(G(2, 8, 15, "INVTYPE_2HWEAPON"), "ROGUE") == nil,
         "weapons: two-handed swords for a paladin, not a rogue")
     check(ns.GearLevelFor(G(4, 6, 5, "INVTYPE_SHIELD"), "PRIEST") == nil and ns.GearLevelFor(G(4, 7, 5, "INVTYPE_RELIC"), "PALADIN") == 5,
@@ -520,11 +528,11 @@ do
     UnitGUID = function() return "Player-11-0001" end
     UnitLevel = function() return 10 end
     UnitClass = function() return "Warlock", "WARLOCK" end
-    UnitName = function() return "Shannizz" end
+    UnitName = function() return "Sylvie" end
     ns.db.chars = nil
     ns.RecordCharacter()
     AltGlanceDB = { chars = {
-        ["Player-11-0002"] = { name = "Bizshann", classFile = "PALADIN", level = 14, faction = UnitFactionGroup("player") },
+        ["Player-11-0002"] = { name = "Bertha", classFile = "PALADIN", level = 14, faction = UnitFactionGroup("player") },
         ["Player-11-0003"] = { name = "Tankie", classFile = "WARRIOR", level = 8, faction = UnitFactionGroup("player") },
         ["Player-99-0004"] = { name = "Elsewhere", classFile = "PALADIN", level = 60 },
     } }
@@ -535,17 +543,17 @@ do
     end
     local function Text(lines) local t = {} for _, l in ipairs(lines or {}) do t[#t + 1] = l[1] end return table.concat(t, " / ") end
     local lines = ns.UsableByLines(1)
-    check(lines and lines[1][1] == "Usable by: Bizshann" and Text(lines):find("Later: Tankie at 12", 1, true)
-        and Text(lines):find("Log in once to compare: Bizshann", 1, true),
+    check(lines and lines[1][1] == "Usable by: Bertha" and Text(lines):find("Later: Tankie at 12", 1, true)
+        and Text(lines):find("Log in once to compare: Bertha", 1, true),
         "a two-hander: usable by the paladin now, the warrior once level 12, not you (a warlock): " .. tostring(lines and lines[1][1]))
     check(ns.UsableByLines(2) == nil, "nothing is added for things that aren't gear")
     lines = ns.UsableByLines(3)
-    check(lines and lines[1][1] == "Usable by: Bizshann" and Text(lines):find("Later: you at 12, Tankie at 12", 1, true),
+    check(lines and lines[1][1] == "Usable by: Bertha" and Text(lines):find("Later: you at 12, Tankie at 12", 1, true),
         "cloth: you first, characters on another realm are left out")
     RAID_CLASS_COLORS = { PALADIN = { colorStr = "fff58cba" }, WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
     lines = ns.UsableByLines(1)
-    check(lines[1][1] == "Usable by: |cfff58cbaBizshann|r" and Text(lines):find("Later: |cffc79c6eTankie|r at 12", 1, true),
-        "names are in their class colours: " .. Text(lines))
+    check(lines[1][1] == "Usable by: |cfff58cbaBertha|r" and Text(lines):find("Later: |cffc79c6eTankie|r at 12", 1, true),
+        "names are in their class colors: " .. Text(lines))
     RAID_CLASS_COLORS = nil
     -- What it would change for each character, against what they wear.
     local STATS = {
@@ -557,9 +565,9 @@ do
     local savedStats = C_Item.GetItemStats
     C_Item.GetItemStats = function(link) return STATS[link] end
     AltGlanceDB.chars["Player-11-0002"].gear = { [16] = "worn:2h" }   -- read from AltGlance it has no gear: AuctionMate's own record has
-    ns.db.chars["Player-11-0002"] = { name = "Bizshann", classFile = "PALADIN", level = 14, faction = UnitFactionGroup("player"), gear = { [16] = "worn:2h" } }
+    ns.db.chars["Player-11-0002"] = { name = "Bertha", classFile = "PALADIN", level = 14, faction = UnitFactionGroup("player"), gear = { [16] = "worn:2h" } }
     lines = ns.UsableByLines(1)
-    check(lines[2][1] == " Bizshann" and lines[2].right[1] == "Better" and lines[2].right[3] == 1
+    check(lines[2][1] == " Bertha" and lines[2].right[1] == "Better" and lines[2].right[3] == 1
         and lines[3][1] == "    |cff66ff66+3.1 damage per second|r, |cffff6666-2 Strength|r, |cff66ff66+6 Stamina|r"
         and not Text(lines):find("Log in once", 1, true),
         "each character on a line of their own with a verdict, the stats below: gains green, losses red, what matters to a paladin first: " .. Text(lines))
@@ -571,7 +579,7 @@ do
     check(result.verdict == "better" and result.instead == "Militia Dagger" and result.small == 1 and #result.stats == 3
         and result.stats[1].text == "+3.4 damage per second" and result.stats[2].text == "+5 Spirit" and result.stats[3].text == "-1 Stamina",
         "damage first, then what a priest cares about; the shadow resistance named twice is one small change: " .. ns.CompareText(result))
-    check(ns.CompareText(result):find("(+1 small change)", 1, true) ~= nil, "small changes are counted in grey")
+    check(ns.CompareText(result):find("(+1 small change)", 1, true) ~= nil, "small changes are counted in gray")
     STATS["worse:one"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 1 }
     check(ns.GearCompare("worse:one", "INVTYPE_2HWEAPON", { [16] = "[Militia Dagger]" }, "WARRIOR").verdict == "worse", "less of everything that matters is worse")
     STATS["mixed:one"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2, ITEM_MOD_INTELLECT_SHORT = 1, ITEM_MOD_STAMINA_SHORT = 0 }
@@ -583,9 +591,9 @@ do
     check(Text(lines):find("    instead of Militia Dagger", 1, true), "it says what it would replace: " .. Text(lines))
     ns.ForgetBetter()
     local better = ns.BetterFor(1, "sword:spirit")
-    check(better and better[1] == "Bizshann", "the auction list knows who it's better for")
+    check(better and better[1] == "Bertha", "the auction list knows who it's better for")
     STATS["sword:spirit"] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.5 }
-    check(ns.BetterFor(1, "sword:spirit")[1] == "Bizshann", "kept a little, rows are drawn often")
+    check(ns.BetterFor(1, "sword:spirit")[1] == "Bertha", "kept a little, rows are drawn often")
     ns.ForgetBetter()
     check(ns.BetterFor(1, "sword:spirit") == nil, "worse for everyone: no mark")
     ns.db.chars["Player-11-0002"].gear = { [16] = "worn:2h" }
@@ -915,7 +923,7 @@ do
     UnitGUID = function() return "Player-6928-0001" end
     ns.db.realmNames = {}
     AltGlanceDB = { chars = {
-        ["Player-6928-0002"] = { realm = "Wolfbane" },
+        ["Player-6928-0002"] = { realm = "Oakhill" },
         ["Player-6928-0003"] = { realm = "CAMWOW Realm 10" },
         ["Player-6928-0004"] = { realm = "CAMWOW Realm 10" },
     } }
@@ -958,7 +966,7 @@ do
         ns.AuctionHouseWas = nil
         C_Timer.After, CloseBackpack, CloseBag = realAfter, realClose, realBag
     end
-    local function Click(button) assert(button.allowed ~= false, "pressed a greyed-out button"); button.__scripts.OnClick(button) end
+    local function Click(button) assert(button.allowed ~= false, "pressed a grayed-out button"); button.__scripts.OnClick(button) end
     local function Button(words)
         local found
         for _, f in ipairs(Frames()) do
@@ -1324,7 +1332,7 @@ do
     UnitGUID = function() return "Player-11-0042" end
     UnitLevel = function() return 20 end
     UnitClass = function() return "Paladin", "PALADIN" end
-    UnitName = function() return "Bizzal", "Wolfbane" end
+    UnitName = function() return "Benno", "Oakhill" end
     C_ClassTalents = nil
     TalentMateCharDB = { build = "paladin-ret-leveling" }
     ns.ForgetSpec()
@@ -1867,7 +1875,7 @@ do
             local charsWas, mailWas, glanceWas = ns.db.chars, MailMateDB, AltGlanceDB
             AltGlanceDB, MailMateDB = nil, nil
             ns.db.chars = {
-                ["Player-11-0042"] = { name = "Bizzal", classFile = "PALADIN", level = 20, faction = faction, seen = time(), spec = "PALADIN/retribution" },
+                ["Player-11-0042"] = { name = "Benno", classFile = "PALADIN", level = 20, faction = faction, seen = time(), spec = "PALADIN/retribution" },
                 ["Player-11-0077"] = { name = "Smash", classFile = "WARRIOR", level = 18, faction = faction, seen = time() - 2 * day, spec = "WARRIOR/arms", gear = { [16] = "str:mace" } },
                 ["Player-11-0088"] = { name = "Newbie", classFile = "MAGE", level = 3, faction = faction, seen = time() - day },
                 ["Player-22-0099"] = { name = "Elsewhere", classFile = "MAGE", level = 9, faction = faction, seen = time(), gear = {} },
@@ -1883,7 +1891,7 @@ do
             ns.FindUpgrades(function(result) mine = result end, true)
             ns.FindUpgrades(function(result) theirs = result end, true, smash)
             for _ = 1, 30 do RunAfters() end
-            check(mine and mine.who == nil and mine.me.name == "Bizzal", "for: yours stays yours")
+            check(mine and mine.who == nil and mine.me.name == "Benno", "for: yours stays yours")
             check(theirs and theirs.who == "Player-11-0077" and theirs.level == 18 and #theirs.goals == 0 and theirs.gear[16] == "str:mace", "for: theirs by their level and gear, with no plan")
             theirs.settled = true
             local by = {}
@@ -2231,7 +2239,7 @@ do
                 check(H.View("gear").back() and Find("Main hand"), "why: and back again")
                 ns.db.chars["Player-11-0077"].spec = was
                 H.ShowTab("buy"); H.ShowTab("gear"); for _ = 1, 8 do RunAfters() end
-                if H.GearFor() then Click(Labelled("For: Smash")); Click(Find("You (Bizzal)")) end
+                if H.GearFor() then Click(Labelled("For: Smash")); Click(Find("You (Benno)")) end
             end
             -- The build says one thing, the points spent another: say so, one press switches.
             do
@@ -2289,7 +2297,7 @@ do
             end
             forButton = Labelled("For: you")
             Click(forButton)
-            check(Find("You (Bizzal)") and Find("Smash") and Find("Newbie") and not Find("Elsewhere"), "for: a press lists your characters here")
+            check(Find("You (Benno)") and Find("Smash") and Find("Newbie") and not Find("Elsewhere"), "for: a press lists your characters here")
             check(Find("Smash").change.__text:find("Arms, level 18", 1, true) and Find("Smash").price.__text == "2 days ago", "for: with what's known of each: " .. tostring(Find("Smash").price.__text))
             check(not Labelled("Look again") or not Labelled("Look again").allowed, "for: the other buttons wait")
             check(Find("Newbie").price.__text:find("log in once", 1, true), "for: and who has to be played first")
@@ -2327,7 +2335,7 @@ do
             Click(Find("Main hand"))
             check(#AuctionMate_ForMail() == 0 and Find("Main hand").item.best == "buy", "for: the second looks for another")
             -- They have it: forgotten. Too old: forgotten.
-            ns.AddGift({ key = "Player-11-0042", name = "Bizzal" }, { id = 101, name = "Ironforge Maul", slot = 16 })
+            ns.AddGift({ key = "Player-11-0042", name = "Benno" }, { id = 101, name = "Ironforge Maul", slot = 16 })
             C_Item.GetItemCount = function() return 1 end
             ns.GotGifts("Player-11-0042")
             check(#ns.db.gifts == 0, "for: done once they have it")
@@ -2368,7 +2376,7 @@ do
                 UnitGUID = function() return "Player-11-0088" end
                 ns.RecordCharacter()
                 UnitGUID = realGuid
-                check(Has("Bizzal") and ns.db.chars["Player-11-0088"].keep, "yours: playing them brings them back for good")
+                check(Has("Benno") and ns.db.chars["Player-11-0088"].keep, "yours: playing them brings them back for good")
                 ns.db.chars["Player-11-0088"] = nil
                 -- Noted by an older version: only the first name is known.
                 ns.db.chars["Player-11-0077"].fullName = nil
@@ -2383,7 +2391,7 @@ do
                 ns.db.chars["Player-11-0066"] = nil
                 -- Your only other character, deleted: a minute, and only when the game knows you.
                 account = {}
-                ns.db.chars["Player-11-0042"].fullName = "Bizzal Wolf"
+                ns.db.chars["Player-11-0042"].fullName = "Benno Wolf"
                 now = now + 100; Twice(); now = now + 100
                 check(not ns.CheckAccount() and Has("Smash"), "yours: an only other one stays while the game knows nobody")
                 ns.db.known["Player-11-0077"] = time() - 90000   -- known until yesterday
@@ -2616,7 +2624,7 @@ do
     UnitGUID = function() return "Player-11-0001" end
     UnitLevel = function() return 11 end
     UnitClass = function() return "Warlock", "WARLOCK" end
-    UnitName = function() return "Shannizz" end
+    UnitName = function() return "Sylvie" end
     ns.RecordCharacter()
     UnitGUID, UnitLevel, UnitClass, UnitName, ns.db.chars = savedGUID, savedLevel, savedClass, savedName, savedChars
     check(Show(7001) == "Usable by: Tankie 3", "a new level (the character recorded again): afresh too")
@@ -2650,13 +2658,13 @@ do
     UnitGUID = function() return "Player-91-01" end
     ns.db.chars = {}
     AltGlanceDB = { chars = {
-        ["Player-91-01"] = { name = "Bizzshan", fullName = "Bizzshan Wolfbane", classFile = "WARRIOR", level = 10 },
-        ["Player-91-02"] = { name = "Bizzshan", fullName = "Bizzshan Wolfsbane", classFile = "WARRIOR", level = 20 },
-        ["Player-91-03"] = { name = "Shannbizz", fullName = "Shannbizz Wolfbane", classFile = "DRUID", level = 30 },
+        ["Player-91-01"] = { name = "Bettina", fullName = "Bettina Oakhill", classFile = "WARRIOR", level = 10 },
+        ["Player-91-02"] = { name = "Bettina", fullName = "Bettina Oakdale", classFile = "WARRIOR", level = 20 },
+        ["Player-91-03"] = { name = "Selma", fullName = "Selma Oakhill", classFile = "DRUID", level = 30 },
     } }
     local names = {}
     for _, char in ipairs(ns.MyCharacters()) do names[char.name] = true end
-    check(names["Bizzshan Wolfsbane"] and names["Bizzshan Wolfbane"] and names["Shannbizz"], "full names only where a first name is shared")
+    check(names["Bettina Oakdale"] and names["Bettina Oakhill"] and names["Selma"], "full names only where a first name is shared")
     AltGlanceDB, ns.db.chars, UnitGUID = savedGlance, savedChars, savedGUID
     local worn, count = true, 1
     C_Item = { IsEquippedItem = function() return worn end, GetItemCount = function() return count end }
@@ -3002,7 +3010,7 @@ do
     H.PadRefresh = function(button) target = button or target end
     H.SellLocation(ItemLocation:CreateFromBagAndSlot(0, 1))
     H.PadRefresh = refresh
-    check(target and rawget(target, "label") and target.label.__text == "Like others", "endings: the controller's cursor starts on Like others, not on a greyed-out Post")
+    check(target and rawget(target, "label") and target.label.__text == "Like others", "endings: the controller's cursor starts on Like others, not on a grayed-out Post")
     check(ns.Sellable()[1].usual == nil and ns.Sellable()[1].other == 2080, "endings: the bag list knows it's the others' price")
     Fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 3193, itemLevel = 0, itemSuffix = 0 })
     local facts, likeOthers, marked, post

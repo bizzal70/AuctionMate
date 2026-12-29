@@ -104,7 +104,7 @@ do
             local cost = ns.CancelCost(auction)
             if H.Arm(cancelButton, auction.auctionID, cost and cost > 0 and ("Sure? Costs " .. ns.MoneyText(cost)) or "Sure? Press again", H.RefreshMine) then
                 if pcall(C_AuctionHouse.CancelAuction, auction.auctionID) then
-                    H.Say(("Cancelled your %s; it comes back in the mail."):format(auction.name))
+                    H.Say(("Canceled your %s; it comes back in the mail."):format(auction.name))
                     chosenID = nil
                 else
                     H.Say("The game didn't cancel it.", true)

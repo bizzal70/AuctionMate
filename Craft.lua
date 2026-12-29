@@ -194,8 +194,8 @@ function ns.CraftSupply(recipe)
         for _, holder in ipairs(holders or {}) do
             if holder.me then
                 -- Your own name stays your own: AltGlance's name for you
-                -- (its full "Bizzal Wolfbane" when a name is shared) made the
-                -- line read "Bizzal (you)" or "Bizzal Wolfbane (you)"
+                -- (its full "Benno Oakhill" when a name is shared) made the
+                -- line read "Benno (you)" or "Benno Oakhill (you)"
                 -- depending on whether AltGlance listed you as a holder.
                 mineMail = holder.mail or 0
             else
@@ -820,12 +820,13 @@ function ns.RefreshCraft()
     else
         panel.plan:Hide()
     end
-    -- Your bank holds some of what the bags are short of: green when it
-    -- holds all of it.
+    -- Your bank holds some of what the bags are short of, or all of it: said
+    -- in words, and green for all.
     local fetch, enough = ns.BankFetchPlan(recipe)
     if #fetch > 0 then
         panel.bank:ClearAllPoints()
         panel.bank:SetPoint("TOPLEFT", 10, bottom - 30)
+        panel.bank.label:SetText(enough and "Get these from my bank: all of them" or "Get these from my bank: some of them")
         panel.bank.label:SetTextColor(enough and 0.4 or 0.9, enough and 0.9 or 0.9, enough and 0.4 or 0.9)
         panel.bank:Show()
         bottom = bottom - 30

@@ -226,7 +226,7 @@ function ns.PressCancel(auction)
         armedID, armedAt = nil, nil
         local ok = pcall(C_AuctionHouse.CancelAuction, auction.auctionID)
         if ok then
-            ns.Print(("Cancelled your %s; it comes back to you."):format(auction.name))
+            ns.Print(("Canceled your %s; it comes back to you."):format(auction.name))
         else
             ns.Print("The game didn't cancel it; try its own Auctions tab.")
         end

@@ -7,7 +7,7 @@ Help at the auction house in World of Warcraft: Forever. Put something up for sa
 - **Its own auction house window,** in place of the game's, for keyboard and mouse, controller, or touch. "Game's window" swaps to the game's for a visit.
 - **Tips for new players,** one at a time: a short line says what to do on the page, with a gold frame around the button it means. The Tips button shows them again.
 
-With a controller, tooltips keep off the window: beside it where there is room. Where there isn't, as on a handheld, a strip along the bottom of the window says what the cursor is on: an item in the game's own words, or what a button does. **X** opens an item's whole tooltip, and X again puts it away.
+With a controller, tooltips keep off the window: beside it where there is room. Where there isn't, as on a handheld, a strip along the bottom of the window says what the cursor is on: an item in the game's own words, or what a button does. **X** opens an item's whole tooltip, and X again puts it away. This page uses the Xbox names: on a PlayStation controller A is Cross, B is Circle, X is Square and Y is Triangle, and on a Nintendo one A and B, and X and Y, are the other way around.
 
 - **Tooltips keep clear of the prices.** They open beside the window and say what a piece of gear changes for you; hold Shift for the game's own comparison. The Buy panel says it too, next to the Buy button.
 - **Buy:** opens on what's still to buy on your shopping lists and what you looked at lately. Search, browse by kind, filter, and see how a price compares with the usual one.
@@ -98,6 +98,6 @@ Copy this folder into `World of Warcraft\_forever_\Interface\AddOns\` as `Auctio
 
 A tag starting with `v` makes GitHub package the addon, attach the zip to a GitHub release and upload it to CurseForge (project 1838071, `CF_API_KEY` repository secret).
 
-## Licence
+## License
 
 MIT. See `LICENSE`.
