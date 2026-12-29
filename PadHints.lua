@@ -137,7 +137,8 @@ end
 -- The hint for a window, still with {A}; nil when its buttons aren't in
 -- use (no controller, a fight, or the cursor is in another window).
 -- options: go (the green button Y presses), front and back (hints of its
--- own, before and after), close (what B does; "Close").
+-- own, before and after), close (what B does; "Close"), a (what A does,
+-- when it isn't the button the cursor is on; the same as B is said once).
 function Hints.Line(window, options)
     options = options or {}
     if not Hints.PadUI() or (InCombatLockdown and InCombatLockdown()) then return nil end
@@ -146,7 +147,9 @@ function Hints.Line(window, options)
     local parts = {}
     if options.front then parts[#parts + 1] = options.front end
     local close = options.close or "Close"
-    if button and Enabled(button) then
+    if options.a then
+        if options.a ~= close then parts[#parts + 1] = "{A} " .. options.a end
+    elseif button and Enabled(button) then
         local does = Words(button) or Is(button, "EditBox") and "Type" or "Choose"
         -- On the x (or a Back button) A and B do the same: said once.
         if does ~= close then parts[#parts + 1] = "{A} " .. does end
@@ -476,6 +479,10 @@ end
 
 -- Down one column, then the next. True when all of it is there.
 local function Write(strip, lines)
+    -- The same words again (a list that fills looks again and again): left
+    -- alone, or the strip flickers (seen 28 Dec 2026).
+    local words = table.concat(lines, "\n")
+    if strip.wrote == words then return strip.fits end
     local room, at, all = STRIP - 14, 1, true
     local texts = { "", "", "" }
     for _, line in ipairs(lines) do
@@ -493,11 +500,12 @@ local function Write(strip, lines)
         if not placed then all = false break end
     end
     for index = 1, COLUMNS do strip.columns[index]:SetText(texts[index]) end
+    strip.wrote, strip.fits = words, all
     return all
 end
 
 local function Clear(strip)
-    strip.owner, strip.fill, strip.at, strip.tries = nil, nil, nil, 0
+    strip.owner, strip.fill, strip.at, strip.tries, strip.away = nil, nil, nil, 0, nil
     -- On something whose own words say it all: nothing, not "move onto".
     strip.idle = Hints.Current(strip:GetParent()) == nil
     Write(strip, { strip.idle and IDLE or nil })
@@ -529,9 +537,15 @@ function Hints.Strip(window, up, relayout)
     end
     strip:Hide()
     -- The cursor moved on to something with nothing to say.
-    strip:SetScript("OnUpdate", function()
+    strip:SetScript("OnUpdate", function(_, elapsed)
         if strip.owner then
-            if not Visible(strip.owner) or Hints.Current(window) ~= strip.at then Clear(strip) end
+            -- The game's cursor can lose its place for a moment: not blank at once.
+            if not Visible(strip.owner) then Clear(strip)
+            elseif Hints.Current(window) == strip.at then strip.away = nil
+            else
+                strip.away = (strip.away or 0) + (tonumber(elapsed) or 1)
+                if strip.away > 0.15 then Clear(strip) end
+            end
         elseif strip.idle and Hints.Current(window) then
             Clear(strip)
         end
@@ -548,6 +562,7 @@ function Hints.StripHeight(window)
     if on and not strip.on then Clear(strip) end
     strip.on = on
     strip:SetShown(on)
+    strip.wrote = nil
     if not on then strip.owner = nil return 0 end
     local wide = ((tonumber((window:GetWidth())) or 900) - 20 - 20 - 16 * (COLUMNS - 1)) / COLUMNS
     for index, text in ipairs(strip.columns) do
@@ -566,9 +581,13 @@ function Hints.Told(owner, fill)
     if not (strip and strip.on) then return false end
     local lines, item, loading = Read(fill)
     if not lines[1] and not loading then Clear(strip) return false end
+    -- Half-loaded words never take the place of whole ones about the same thing.
+    local keep = loading and strip.owner == owner and strip.whole
     strip.tries = loading and 15 or 0
+    strip.whole, strip.away = keep or not loading, nil
     strip.owner, strip.fill, strip.at = owner, fill, Hints.Current(window)
-    local all = Write(strip, lines)
+    local all
+    if keep then all = strip.fits else all = Write(strip, lines) end
     if Fighting() or (all and not item) then
         if held == owner then held = nil end
         return true
@@ -594,7 +613,8 @@ local function TickStrip(window)
         strip.tries = strip.tries - 1
         local lines, _, loading = Read(strip.fill)
         if not loading then strip.tries = 0 end
-        if lines[1] then Write(strip, lines) end
+        if lines[1] and (not loading or not strip.whole) then Write(strip, lines) end
+        if not loading then strip.whole = true end
     end
 end
 

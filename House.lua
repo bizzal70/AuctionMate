@@ -767,7 +767,15 @@ end
 -- The footer's hints: what the controller's buttons do right now.
 function H.ShowHint()
     if not (hintText and frame) then return end
-    local line = ns.PadHints.Line(frame, { front = "{LB}{RB} Tabs", go = H.GoTarget(), close = "Back",
+    -- A page can say what A and B do on the line the cursor is on.
+    local view = views[H.tab]
+    local a, close
+    if view and view.does then
+        local row = ns.PadHints.Current(frame)
+        local ok, first, second = pcall(view.does, type(row) == "table" and rawget(row, "padList") and row.item or nil)
+        if ok then a, close = first, second end
+    end
+    local line = ns.PadHints.Line(frame, { front = "{LB}{RB} Tabs", go = H.GoTarget(), close = close or "Back", a = a,
         back = not ns.db.hideBags and "{LT}{RT} Bags" or nil })
     local text = line and ns.PadHints.Fill(line, 24) or ""
     if hintText.words ~= text then

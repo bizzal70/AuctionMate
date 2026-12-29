@@ -1574,6 +1574,11 @@ do
         by = Best(30000, "biggest")
         check(by["Main hand"].item.name == "Cheap Maul", "within your gold, as good for less: " .. tostring(by["Main hand"].item and by["Main hand"].item.name))
         by = Best(5000, "biggest")
+        check(by["Main hand"].state == "level" and by["Main hand"].item.name == "Big Maul" and not by["Main hand"].dear, "too dear now, cheap in two levels: the cheap one")
+        local big = store[103]
+        store[103] = nil
+        by = Best(5000, "biggest")
+        store[103] = big
         check(by["Main hand"].state == "over" and by["Main hand"].item.name == "Cheap Maul", "too dear: the cheapest upgrade, and from what")
         -- Value: the cheapest that does most of the best one's good.
         INFO[109] = { "Good Maul", 2, 24, 18, "INVTYPE_2HWEAPON", 2, 5 }
@@ -1714,7 +1719,7 @@ do
             ns.priceVersion = (ns.priceVersion or 0) + 1
             ns.ForgetUpgrades()
             ns.H.ShowTab("gear")
-            for _ = 1, 8 do RunAfters() end   -- until it stops looking again
+            for _ = 1, 60 do RunAfters() end   -- until it stops looking again
             local out = {}
             for _, f in ipairs(Frames()) do
                 local item = rawget(f, "item")
@@ -1782,7 +1787,7 @@ do
                 local out = {}
                 for _, f in ipairs(Frames()) do
                     local item = rawget(f, "item")
-                    if item and f.__shown and f:IsVisible() and (item.char or item.best or item.gift) then out[#out + 1] = f end
+                    if item and f.__shown and f:IsVisible() and (item.char or item.best or item.gift or item.group or item.switch) then out[#out + 1] = f end
                 end
                 return out
             end
@@ -1883,6 +1888,249 @@ do
             for _ = 1, 8 do RunAfters() end
             local forButton = Labelled("For: you")
             check(forButton and forButton.__shown and H.TipFor(101) == nil, "for: starts with you")
+            -- "What to look for": every spec has a page, in plain words.
+            do
+                local empty, long
+                for key in pairs(ns.STAT_PRIORITY) do
+                    local guide, skip = ns.StatGuide(key)
+                    if not guide or #guide < 5 or #skip == 0 then empty = key end
+                    for index, stat in ipairs(guide or {}) do
+                        if not (stat.word and stat.does) then empty = key .. " " .. stat.kind end
+                        if #stat.word + #stat.does > 62 then long = key .. " " .. stat.kind end
+                        if index > 1 and stat.weight > guide[index - 1].weight then empty = key .. " order" end
+                    end
+                end
+                check(not empty and not long, "why: a full page for every spec: " .. tostring(empty or long))
+                local function Stat(key, kind) for index, stat in ipairs((ns.StatGuide(key))) do if stat.kind == kind then return stat, index end end end
+                check(Stat("PALADIN/retribution", "hit").enough == nil and Stat("PALADIN/protection", "hit").enough == "8%", "why: the guide's (1%) isn't a cap, (8%) is")
+                check(Stat("WARRIOR/arms", "hit").enough == "8%" and Stat("WARRIOR/protection", "defense").enough == "440" and Stat("ROGUE/combat", "expertise").enough == "6.5%"
+                    and Stat("SHAMAN/enhancement", "hit").enough == "8%" and Stat("WARLOCK/affliction", "hit").enough == "12%" and Stat("MAGE/frost", "hit").enough == "11-12%", "why: how much is enough")
+                check(Stat("SHAMAN/elemental", "str").leveling and Stat("DRUID/feral", "expertise") and not Stat("DRUID/feral", "dodge"), "why: leveling only; the guide's own names")
+                check(ns.StatSheet("WARLOCK/destruction")[1].words:find("Spell Damage, Fire Damage", 1, true) and Stat("PALADIN/holy", "crit").does:find("heals", 1, true), "why: in the spec's own terms")
+                check(Stat("WARRIOR/fury", "ap") and Stat("WARRIOR/arms", "ap"), "why: Attack Power counts where Strength does")
+                STATS.power, STATS.plain = { ITEM_MOD_SPELL_POWER_SHORT = 10 }, { ITEM_MOD_SPIRIT_SHORT = 1 }
+                check(ns.GearCompare("power", "INVTYPE_CHEST", { [5] = "plain" }, "PALADIN", "PALADIN/holy").verdict == "better", "why: Spell Power counts for a healer")
+                local whyButton = Labelled("What to look for")
+                check(whyButton and whyButton.allowed ~= false, "why: a button")
+                Click(whyButton)
+                check(Find("Look for") and Find("Look for").name.__text:find("Strength", 1, true) and Find("Skip").name.__text:find("Spirit, Healing", 1, true) and not Find("Main hand") and #Rows() <= 5, "why: the stats, for you")
+                check(Labelled("Back to upgrades") and Labelled("For: you").allowed == false and Labelled("Look again").allowed == false, "why: one way on: back")
+                check(Find("Also good").item.group and Find("Also good").padIndex, "why: the cursor can stop on each, to scroll")
+                H.RefreshGear(); for _ = 1, 8 do RunAfters() end
+                check(Find("Look for") and not Find("Main hand"), "why: loading items don't take the page away")
+                do
+                    local most = 0
+                    for key in pairs(ns.STAT_PRIORITY) do
+                        local sheet, guide = ns.StatSheet(key)
+                        local count = 0
+                        for index, group in ipairs(sheet) do count = count + #(group.stats or {}); if index == 1 then most = math.max(most, #group.stats) end end
+                        if count ~= #guide then most = 99 end
+                    end
+                    check(most == 6, "why: never more than six to look for, and none lost: " .. most)
+                    check(ns.StatSheet("WARRIOR/protection")[2].words:find("Dodge, Block Value", 1, true), "why: the rest are also good")
+                end
+                do
+                    local real = C_Item.GetItemStats
+                    local set = { a = { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 3 }, b = { ITEM_MOD_SPELL_POWER_SHORT = 2, RESISTANCE2_NAME = 5 } }
+                    C_Item.GetItemStats = function(link) return set[link] or real(link) end
+                    local r = ns.GearCompare("a", "INVTYPE_CHEST", { [5] = "b" }, "WARLOCK", "WARLOCK/demonology")
+                    C_Item.GetItemStats = real
+                    check(#r.stats == 1 and r.stats[1].text == "+1 Spell Damage" and r.verdict == "better", "spell: one line, added up: " .. tostring(r.stats[1] and r.stats[1].text) .. " " .. #r.stats)
+                    check(r.minor and #r.minor == 1 and r.minor[1]:find("^5 "), "minor: a small loss is named: " .. tostring(r.minor and r.minor[1]))
+                    check(not ns.CompareText(r, true):find("small", 1, true) and ns.CompareText(r):find("small", 1, true), "minor: not in the narrow column")
+                    -- An item with endings is never judged by its plain number.
+                    local store, judged = ns.db.latest[ns.RealmKey()], {}
+                    store[7777], store["7777:12719"] = 50, 90
+                    local info = C_Item.GetItemInfo
+                    C_Item.GetItemInfo = function(id) judged[tostring(id)] = true return info(id) end
+                    ns.priceVersion = (ns.priceVersion or 0) + 1
+                    ns.ForgetUpgrades(true)
+                    ns.FindUpgrades(function() end, true)
+                    RunAfters()
+                    C_Item.GetItemInfo = info
+                    local ending
+                    for id in pairs(judged) do if id:find("^item:7777:") then ending = true end end
+                    check(ending and not judged["7777"], "endings: the ending is judged, not the plain number")
+                    store[7777], store["7777:12719"] = nil, nil
+                    -- Look again: a find the game has to load once more stays.
+                    ns.priceVersion = ns.priceVersion + 1
+                    ns.ForgetUpgrades(true)
+                    local first, again
+                    ns.FindUpgrades(function(result) first = result end, true)
+                    RunAfters()
+                    C_Item.GetItemInfo = function() return nil end
+                    for round = 1, 2 do
+                        ns.ForgetUpgrades(true)
+                        ns.FindUpgrades(function(result) again = result end, true)
+                        RunAfters()
+                        check(#first.found > 0 and #again.found == #first.found and again.waiting > 0,
+                            "again: finds stay while they load, round " .. round .. ": " .. #first.found .. " then " .. #again.found)
+                    end
+                    C_Item.GetItemInfo = info
+                    -- Not loaded: asked for, never looked up; not for sale: neither.
+                    do
+                        local list, junk = ns.db.latest[ns.RealmKey()], JunkMateDB
+                        for id = 210000, 210700 do list[id] = 10 end
+                        local looks, asks, realNow = 0, {}, ns.NowPrice
+                        C_Item.GetItemInfo = function(id) if tonumber(id) and tonumber(id) >= 210000 then looks = looks + 1 end return info(id) end
+                        C_Item.IsItemDataCachedByID = function(id) return id < 210000 end
+                        C_Item.RequestLoadItemDataByID = function(id) asks[#asks + 1] = id end
+                        ns.NowPrice = function(key, since)
+                            if tonumber(key) and tonumber(key) > 210600 then return 10, false, 1 end
+                            return realNow(key, since)
+                        end
+                        ns.priceVersion = ns.priceVersion + 1
+                        ns.ForgetUpgrades(true)
+                        local slow
+                        ns.FindUpgrades(function(result) slow = result end, true)
+                        RunAfters()
+                        local gone = false
+                        for _, id in ipairs(asks) do if id > 210600 then gone = true end end
+                        check(looks == 300 and #asks > 0 and #asks <= 120 and not gone, "load: few asked, 300 looked up, none that's gone: " .. looks .. ", " .. #asks)
+                        check(slow.waiting >= 601 and slow.waiting < 701, "load: only what's for sale is waited for: " .. slow.waiting)
+                        for _ = 1, 2 do ns.ForgetUpgrades(); ns.FindUpgrades(function(result) slow = result end, true); RunAfters() end
+                        check(looks == 601, "load: the others get their turn, once each: " .. looks)
+                        local log = ns.db.upgradeLoad
+                        check(log[#log].why.item >= 601 and log[#log].asked > 0, "load: what they wait for is noted")
+                        C_Item.GetItemInfo = info
+                        -- Something in your bags the game hasn't loaded (it
+                        -- stopped the whole page, 28 Dec 2026), and its tooltip.
+                        do
+                            local bags = C_Container
+                            C_Item.IsItemDataCachedByID = function() return false end
+                            C_Container = { GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end, GetContainerItemLink = function() return "item:101:mine" end,
+                                GetContainerItemInfo = function() return { isBound = false } end }
+                            local okBags, bagWhy = pcall(ns.BagUpgrades, slow)
+                            local okTag, tagWhy = pcall(ns.UpgradeTag, 101)
+                            C_Container = bags
+                            check(okBags and okTag, "bags: an item not loaded yet stops nothing: " .. tostring(bagWhy) .. " " .. tostring(tagWhy))
+                        end
+                        C_Item.IsItemDataCachedByID, C_Item.RequestLoadItemDataByID, ns.NowPrice, C_Item.GetItemInfo = nil, nil, realNow, info
+                        for id = 210000, 210700 do list[id] = nil end
+                        ns.priceVersion = ns.priceVersion + 1
+                        ns.ForgetUpgrades(true)
+                    end
+                    -- Over the limit now, or cheap and soon: the cheap one.
+                    local over = { slot = 5, buy = true, listed = true, price = 20000, gain = 9, link = "x", from = 1 }
+                    local soon = { slot = 5, buy = true, listed = true, price = 600, gain = 5, link = "y", from = 12, soon = true }
+                    for _, row in ipairs(ns.BestBuys({ found = { over, soon }, gear = {}, level = 10 }, 10000, "biggest")) do
+                        if row.slot == 5 then check(row.state == "level" and row.item == soon and not row.dear, "limit: cheap and soon before over the limit: " .. tostring(row.state)) end
+                    end
+                    ns.priceVersion = ns.priceVersion + 1
+                    ns.ForgetUpgrades(true)
+                end
+                -- The hints say what A does: on the cheat sheet it only goes back, said once.
+                local does = H.View("gear").does
+                local a, b = does(Find("Look for").item)
+                check(a == "Back to upgrades" and b == a, "does: A and B both go back")
+                local pads, combat, now = ns.PadHints.PadUI, InCombatLockdown, ns.PadHints.Current
+                ns.PadHints.PadUI, InCombatLockdown = function() return true end, function() return false end
+                ns.PadHints.Current = function() return Find("Look for"), true end
+                local line = ns.PadHints.Line(H.Frame(), { a = a, close = b })
+                check(not line:find("{A}", 1, true) and line:find("{B} Back to upgrades", 1, true), "does: said once: " .. line)
+                check(ns.PadHints.Line(H.Frame(), { a = "Switch", close = b }):find("{A} Switch", 1, true), "does: anything else by its name")
+                ns.PadHints.PadUI, InCombatLockdown, ns.PadHints.Current = pads, combat, now
+                check(does({ char = {} }) == "Shop for them" and does({ best = "buy" }) == "Find it on Buy" and does({ gift = {} }) == "Look for another" and does({ switch = {} }) == "Switch" and does(nil) == nil, "does: each line")
+                -- What each stat does, as the cursor comes to its line.
+                local realTip, said = H.Tip, {}
+                local function Fake()
+                    local tip = {}
+                    for _, name in ipairs({ "SetText", "AddLine", "First" }) do tip[name] = function(_, text) said[#said + 1] = tostring(text) end end
+                    tip.SetItemByID = function() said[#said + 1] = "ITEM" .. tostring(H.rowTip) end
+                    tip.SetHyperlink = tip.SetItemByID
+                    return tip
+                end
+                H.Tip = function(_, fill) said = {}; fill(Fake()) end
+                Find("Look for").__scripts.OnEnter(Find("Look for"))
+                check(table.concat(said, "\n"):find("Strength|r: more weapon damage; a shield blocks more", 1, true), "why: the strip says what each does")
+                Find("Skip").__scripts.OnEnter(Find("Skip"))
+                Click(Find("Look for"))
+                Find("Main hand").__scripts.OnEnter(Find("Main hand"))
+                local all = table.concat(said, "\n")
+                check(all:find("Good for Retribution:", 1, true) and (all:find("You give up:", 1, true) or all:find("Nothing given up", 1, true) or all:find("Nothing worn there", 1, true)), "gives: an item says what it gives and takes: " .. all)
+                check(said[1] == "ITEMtrue" and H.rowTip == nil and said[3]:find("Good for", 1, true) and select(2, all:gsub("Good for", "")) == 1, "gives: first of all, and not twice")
+                H.Tip = realTip
+                local gives, takes = ns.GainLoss({ stats = { { text = "+4 Intellect", up = true, kind = "int" }, { text = "-2 Stamina", up = false, kind = "sta" }, { text = "no shield", up = false },
+                    { text = "+1 A", up = true }, { text = "+1 B", up = true }, { text = "+1 C", up = true } } }, "PRIEST/shadow")
+                check(gives == "+4 Intellect (mana, crits), +1 A, +1 B and 1 more" and takes == "2 Stamina (health), the shield", "gives: in plain words: " .. gives .. " / " .. takes)
+                check(Find("Main hand") and not Find("Skip") and Labelled("What to look for"), "why: a press goes back to the upgrades")
+                Click(Labelled("What to look for"))
+                check(H.View("gear").back() == true and not H.View("gear").back(), "why: B goes back, then on out")
+                for _ = 1, 8 do RunAfters() end
+                -- For another character: theirs.
+                Click(Labelled("For: you")); check(Labelled("What to look for").allowed == false, "why: not while choosing"); Click(Find("Smash"))
+                Click(Labelled("What to look for"))
+                check(Find("Skip") and Find("Skip").name.__text:find("Intellect, Spirit", 1, true), "why: about the one you shop for")
+                H.ShowTab("buy"); H.ShowTab("gear"); for _ = 1, 8 do RunAfters() end
+                check(Labelled("What to look for") and not Find("Skip"), "why: a new visit starts with the upgrades")
+                -- Talents not known: says what to do.
+                local was = ns.db.chars["Player-11-0077"].spec
+                ns.db.chars["Player-11-0077"].spec = nil
+                H.ShowTab("buy"); H.ShowTab("gear"); for _ = 1, 8 do RunAfters() end
+                Click(Labelled("For: ")); Click(Find("Smash"))
+                check(H.GearFor() and H.GearFor().spec == nil, "why: a character whose talents aren't known")
+                Click(Labelled("What to look for"))
+                check(not Find("Look for") and not Find("Main hand"), "why: unknown talents: no guess")
+                check(H.View("gear").back() and Find("Main hand"), "why: and back again")
+                ns.db.chars["Player-11-0077"].spec = was
+                H.ShowTab("buy"); H.ShowTab("gear"); for _ = 1, 8 do RunAfters() end
+                if H.GearFor() then Click(Labelled("For: Smash")); Click(Find("You (Bizzal)")) end
+            end
+            -- The build says one thing, the points spent another: say so, one press switches.
+            do
+                local realSpec = { ns.MySpec() }
+                local tmWas = TalentMateCharDB
+                TalentMateCharDB = { build = "paladin-prot-leveling" }
+                local realTabs, realInfo, realTraits = GetNumTalentTabs, GetTalentTabInfo, C_ClassTalents
+                C_ClassTalents = nil
+                local points = { Holy = 0, Protection = 3, Retribution = 8 }
+                GetNumTalentTabs = function() return 3 end
+                GetTalentTabInfo = function(tab) local name = ({ "Holy", "Protection", "Retribution" })[tab]; return name, 1, points[name] end
+                local hit, exp = 3, 0
+                GetCombatRatingBonus, GetHitModifier, GetSpellHitModifier = function() return 0 end, function() return hit end, function() return 9 end
+                GetExpertise, UnitDefenseSkill = function() return exp, 0, 0 end, function() return 95, 5 end
+                ns.ForgetSpec()
+                check(ns.MySpec() == "PALADIN/protection", "path: the build you follow, first")
+                local choice = ns.PathChoice()
+                check(choice and choice.spent == "PALADIN/retribution" and not choice.bySpent, "path: your points say another")
+                H.ShowTab("buy"); H.ShowTab("gear"); for _ = 1, 8 do RunAfters() end
+                Click(Labelled("What to look for"))
+                local switch
+                for _, f in ipairs(Frames()) do local item = rawget(f, "item"); if item and item.switch and f.__shown then switch = f end end
+                check(switch and switch.name.__text:find("Retribution", 1, true) and switch.padIndex == #Rows(), "path: the page says so, last")
+                check(not Find("For raid bosses"), "have: nothing about raid bosses at level 20")
+                local realLevel = UnitLevel
+                UnitLevel = function() return 60 end
+                H.View("gear").back(); Click(Labelled("What to look for"))
+                local goals = Find("For raid bosses").name.__text
+                check(goals:find("Hit chance 3% of 8%", 1, true) and goals:find("Defense 100 of 440", 1, true) and goals:find("Expertise 0% of 6.5%", 1, true), "have: at 60, how much of what's enough: " .. goals)
+                UnitLevel = realLevel
+                for _, f in ipairs(Frames()) do local item = rawget(f, "item"); if item and item.switch and f.__shown then switch = f end end
+                Click(switch)
+                check(ns.MySpec() == "PALADIN/retribution" and Find("Skip") and not Find("Skip").name.__text:find("Stamina", 1, true) and ns.db.chars["Player-11-0042"].bySpent == true, "path: one press goes by your points")
+                check(ns.db.chars["Player-11-0042"].spec == "PALADIN/retribution" and ns.db.chars["Player-11-0042"].have.hit == 3, "path: tooltips and your other characters follow; what you have is kept")
+                ns.RecordCharacter(); ns.ForgetSpec()
+                check(ns.MySpec() == "PALADIN/retribution", "path: kept for this character")
+                for _, f in ipairs(Frames()) do local item = rawget(f, "item"); if item and item.switch and f.__shown then switch = f end end
+                Click(switch)
+                check(ns.MySpec() == "PALADIN/protection" and not ns.db.chars["Player-11-0042"].bySpent, "path: and back")
+                points.Protection = 8; ns.ForgetSpec()
+                check(ns.PathChoice() == nil, "path: a tie isn't a disagreement")
+                points.Protection, points.Retribution = 0, 0
+                check(ns.PathChoice() == nil and ns.MySpec() == "PALADIN/protection", "path: no points yet: nothing to say")
+                local function Have(value, spec, kind) for _, stat in ipairs((ns.StatGuide(spec))) do if stat.kind == (kind or "hit") then return ns.StatHave(stat, value and { [kind or "hit"] = value }) end end end
+                check(select(2, Have(8, "WARRIOR/arms")) == true and Have(8, "WARRIOR/arms") == "8%, enough", "have: enough says so")
+                check(Have(11.5, "MAGE/frost") == "11.5% of 11-12%" and Have(3, "WARLOCK/affliction") == "12% from gear" and Have(nil, "ROGUE/combat") == "enough at 8%", "have: a range, a goal from gear only, and not known")
+                check(ns.StatsNow("PALADIN/holy").hit == 9 and ns.StatsNow("HUNTER/survival").hit == nil, "have: spells for a healer; what the game won't say is left out")
+                GetHitModifier = function() error("no") end
+                check(ns.StatsNow("PALADIN/protection").hit == nil and ns.StatsNow("PALADIN/protection").defense == 100, "have: a failing call only loses that one")
+                GetCombatRatingBonus, GetHitModifier, GetSpellHitModifier, GetExpertise, UnitDefenseSkill = nil, nil, nil, nil, nil
+                GetNumTalentTabs, GetTalentTabInfo, C_ClassTalents, TalentMateCharDB = realTabs, realInfo, realTraits, tmWas
+                ns.ForgetSpec()
+                check(ns.MySpec() == realSpec[1], "path: as before")
+                H.ShowTab("buy"); H.ShowTab("gear"); for _ = 1, 8 do RunAfters() end
+            end
+            forButton = Labelled("For: you")
             Click(forButton)
             check(Find("You (Bizzal)") and Find("Smash") and Find("Newbie") and not Find("Elsewhere"), "for: a press lists your characters here")
             check(Find("Smash").change.__text:find("Arms, level 18", 1, true) and Find("Smash").price.__text == "2 days ago", "for: with what's known of each: " .. tostring(Find("Smash").price.__text))

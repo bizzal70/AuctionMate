@@ -1,5 +1,24 @@
 # AuctionMate
 
+## 1.20.0
+
+- **Is it good for me, and what do I give up?** On the Upgrades tab, an item's details now start with that: "Good for Shadow: +4 Intellect (mana, crits)", then what you lose and what it replaces. With a controller it's on the strip along the bottom as you move down the list, with nothing to press.
+- **"What to look for":** a short cheat sheet for your character. Look for, also good, fine but don't pay for it, and skip. Move onto a line and the strip says what each stat in it does.
+- It goes by your talents, and by the other character's when you're shopping for one of them. The order is the one AuctionMate judges gear by, from Wowhead's WoW Forever guides; what each stat does comes from the game itself.
+- **At level 60** it also says how far you are towards what raid bosses need ("Hit chance 3% of 17%"), with talents like Precision counted in.
+- **When your TalentMate build and the points you've spent disagree,** the page says so, and one press goes by the other. The Upgrades tab and item tooltips follow, and your choice is kept for that character.
+- The bar at the bottom says what A really does on the Upgrades tab: "Find it on Buy", "Shop for them", "Switch".
+- The heading says who it's looking for while the list loads.
+- **Attack Power counts for Arms and Fury warriors.** Their guides only name Strength, so gear with Attack Power was treated as a small change.
+- The strip along the bottom no longer flickers while the list loads.
+- **The Upgrades list keeps going until it's done.** It gave up after a few seconds without news from the game; now it waits longer, and skips items that aren't for sale.
+- **Look again keeps what it found** until each item has been judged again, so a good buy no longer drops off the list while the game loads it.
+- A cheap upgrade you can wear within three levels comes before one that's over your limit.
+- **Only real items are suggested.** An item with random endings ("of the Bear") was also judged without its ending, at the price of its cheapest one, so the list could offer armor that nobody was selling.
+- Spell Power and Spell Damage are added up for damage casters: "+1 Spell Damage", not "+3 Spell Damage, -2 Spell Power".
+- "Nothing given up" now means exactly that: a small loss, like Fire Resistance, is named.
+- **Spell Power counts for every healer.** For Holy paladins and Restoration druids it was treated as a small change.
+
 ## 1.19.0
 
 - **Shop for your other characters.** On the Upgrades tab, press **For: you**, choose one of your characters, and see the best buy for each of their gear slots, by the gear, level and talents they had when you last played them. It works start to finish with a controller.

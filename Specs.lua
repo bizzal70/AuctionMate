@@ -113,6 +113,9 @@ function ns.StatWeights(key)
     end
     local class = key:match("^(%u+)/")
     if (PHYSICAL[class] or PHYSICAL[key]) and not weights.dps then weights.dps = 0.9 end
+    -- Strength counts for the Attack Power it gives, so Attack Power does
+    -- too (the warrior guides only name Strength).
+    if (PHYSICAL[class] or PHYSICAL[key]) and not weights.ap then weights.ap = weights.str end
     weights.sta = weights.sta or 0.1   -- staying alive while leveling
     weights.armor = weights.armor or 0.1
     for _, school in ipairs(USES[key] or USES[class] or {}) do weights[school] = weights.spell end
@@ -167,6 +170,199 @@ ns.StatKind = Kind
 ns.PER_POINT = PER_POINT
 ns.SCHOOL = {}
 for _, school in ipairs(SCHOOLS) do ns.SCHOOL[school] = true end
+
+-- What each kind of stat does, for "What to look for": from the game's own
+-- words on the character page (WoW Forever, read 2026-12-28).
+local WORDS = { hit = "Hit chance", crit = "Critical Strike", haste = "Haste", expertise = "Expertise", spellpen = "Spell Piercing",
+    spell = "Spell Damage", heal = "Healing", ap = "Attack Power", str = "Strength", agi = "Agility", sta = "Stamina",
+    int = "Intellect", spi = "Spirit", armor = "Armor", defense = "Defense", block = "Block chance", blockvalue = "Block Value",
+    parry = "Parry", dodge = "Dodge", mp5 = "Mana every 5 seconds", dps = "Weapon damage" }
+local HEALERS = { ["DRUID/restoration"] = true, ["PALADIN/holy"] = true, ["PRIEST/discipline"] = true, ["PRIEST/holy"] = true,
+    ["SHAMAN/restoration"] = true }
+local BLOCKERS = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+
+local function Does(kind, key)
+    local class = key:match("^(%u+)/")
+    local weapon, healer = PHYSICAL[class] or PHYSICAL[key], HEALERS[key]
+    -- Weapon users who cast too.
+    local both = weapon and (class == "PALADIN" or class == "SHAMAN")
+    if kind == "hit" then return weapon and "fewer attacks miss" or "fewer spells miss" end
+    if kind == "crit" then return healer and "big heals more often" or "big hits more often" end
+    if kind == "haste" then return both and "faster attacks and casting" or weapon and "faster attacks" or "faster casting" end
+    if kind == "expertise" then return "enemies dodge and parry less" end
+    if kind == "dps" then return "harder swings and shots" end
+    if kind == "ap" then return "more weapon damage" end
+    if kind == "str" then return BLOCKERS[class] and "more weapon damage; a shield blocks more" or "more weapon damage" end
+    if kind == "agi" then
+        if class == "HUNTER" or class == "ROGUE" then return "more damage, crits, armor and dodge" end
+        if key == "DRUID/feral" then return "more crits, armor and dodge; damage as a cat" end
+        return "more crits, armor and dodge"
+    end
+    if kind == "int" then return "more mana and spell crits" end
+    if kind == "spi" then return "health and mana back faster between fights" end
+    if kind == "sta" then return "more health" end
+    if kind == "armor" then return "less damage from weapons" end
+    if kind == "mp5" then return "some mana back every 5 seconds" end
+    if kind == "heal" then return "bigger heals" end
+    if kind == "spellpen" then return "enemies resist spells less" end
+    if kind == "defense" then return "harder to hit and crit" end
+    if kind == "block" then return "a shield blocks more often" end
+    if kind == "blockvalue" then return "each block stops more" end
+    if kind == "parry" or kind == "dodge" then return "avoids more attacks" end
+    if kind == "spell" then
+        local schools = {}
+        for _, school in ipairs(USES[key] or USES[class] or {}) do schools[#schools + 1] = school:sub(1, 1):upper() .. school:sub(2) end
+        return "stronger spells" .. (#schools > 0 and " (" .. table.concat(schools, ", ") .. " too)" or "")
+    end
+end
+
+-- The same in a word or two, for beside a number ("+4 Intellect (mana,
+-- crits)"); nil when the stat's own name says it.
+local BRIEF = { expertise = "fewer dodged", ap = "damage", str = "damage", int = "mana, crits", spi = "recovery",
+    sta = "health", armor = "protection", defense = "protection", spellpen = "fewer resists" }
+local function Brief(kind, key)
+    if kind == "agi" then return (key:find("^HUNTER") or key:find("^ROGUE")) and "damage, crits" or "crits, dodge" end
+    return BRIEF[kind or ""]
+end
+
+-- What a piece of gear gives and takes for a spec, as two plain lines:
+-- "+4 Intellect (mana, crits)" and "2 Stamina (health)". The most
+-- important first, three at most; nil for a side with nothing.
+function ns.GainLoss(result, key)
+    local sides = { [true] = {}, [false] = {} }
+    for _, stat in ipairs(result and result.stats or {}) do
+        local brief = type(key) == "string" and Brief(stat.kind, key)
+        local text = stat.up and stat.text or stat.text:gsub("^%-", "")
+        if stat.text == "no shield" then text = "the shield" end
+        table.insert(sides[stat.up and true or false], text .. (brief and (" (" .. brief .. ")") or ""))
+    end
+    local function Join(list)
+        if #list == 0 then return nil end
+        local text = table.concat(list, ", ", 1, math.min(3, #list))
+        return #list > 3 and ("%s and %d more"):format(text, #list - 3) or text
+    end
+    return Join(sides[true]), Join(sides[false])
+end
+
+-- How much is enough, from the guide's words: "8%", "440"; and whether
+-- it's only for leveling. "Hit Chance (1%)" is the guide's unit, not a cap.
+local function Enough(words)
+    local lower = words:lower()
+    local at = lower:match("until ([%d%.%-]+%%?)") or lower:match("minimum ([%d%.]+%%?)") or lower:match("to ([%d%.]+%%?)")
+        or lower:match("%(([%d%.]+%%)")
+    if at == "1%" then at = nil end
+    return at, lower:find("while leveling", 1, true) ~= nil
+end
+
+-- How much hit, expertise and defense this character has now, worked out
+-- as the game's own character page does (Forever's PaperDollFrameStats).
+-- Talents are in it: Precision 3/3 and no hit on any gear reads 3% (seen in
+-- SecondOpinion's saved data, 2026-12-28). { hit, expertise, defense };
+-- what the game won't say is left out.
+function ns.StatsNow(key)
+    if type(key) ~= "string" then return nil end
+    local class = key:match("^(%u+)/")
+    local function Number(fn, ...)
+        if type(fn) ~= "function" then return nil end
+        local ok, value, more = pcall(fn, ...)
+        if not ok or not ns.Usable(value) or type(value) ~= "number" then return nil end
+        return value, ns.Usable(more) and tonumber(more) or 0
+    end
+    local out = {}
+    local rating, plus
+    if class == "HUNTER" then
+        rating, plus = Number(GetCombatRatingBonus, CR_HIT_RANGED or 7), Number(GetRangedHitModifier)
+    elseif PHYSICAL[class] or PHYSICAL[key] then
+        rating, plus = Number(GetCombatRatingBonus, CR_HIT_MELEE or 6), Number(GetHitModifier)
+    else
+        rating, plus = Number(GetCombatRatingBonus, CR_HIT_SPELL or 8), Number(GetSpellHitModifier)
+    end
+    if plus then out.hit = plus + (rating or 0) end
+    out.expertise = Number(GetExpertise)
+    local base, extra = Number(UnitDefenseSkill, "player")
+    if base then out.defense = math.max(0, base + extra) end
+    return next(out) and out or nil
+end
+
+local function Plain(value, percent)
+    local text = ("%.1f"):format(value):gsub("%.0$", "")
+    return text .. (percent and "%" or "")
+end
+-- How far along a stat with a goal is: "3% of 8%", "8%, enough", and
+-- whether it's enough. The guide's "12% from gear" can't be held against a
+-- number with talents in it: only the goal is said.
+function ns.StatHave(stat, have)
+    local value = have and tonumber(have[stat.kind])
+    if not value or stat.gearOnly then
+        return stat.enough and ((stat.gearOnly and "%s from gear" or "enough at %s"):format(stat.enough)) or nil, false
+    end
+    local text = Plain(value, stat.kind ~= "defense")
+    if not stat.enough then return text, false end
+    local need = 0
+    for number in stat.enough:gmatch("[%d%.]+") do need = math.max(need, tonumber(number) or 0) end
+    if value + 0.001 >= need then return text .. ", enough", true end
+    return text .. " of " .. stat.enough, false
+end
+
+-- A spec's stats as AuctionMate counts them, most important first:
+-- { { kind, word, does, enough, leveling } }, and the words of the common
+-- stats that are little use to it. Nil for a spec it doesn't know.
+function ns.StatGuide(key)
+    local weights = ns.SpecWeights(key)
+    if not weights then return nil end
+    local list = ns.STAT_PRIORITY[key]
+    local rows, seen = {}, {}
+    local function Add(kind, weight, words)
+        if seen[kind] or not weight then return end
+        seen[kind] = true
+        local enough, leveling
+        if words then enough, leveling = Enough(words) end
+        rows[#rows + 1] = { kind = kind, word = WORDS[kind], does = Does(kind, key), enough = enough, leveling = leveling,
+            gearOnly = words ~= nil and words:lower():find("from gear", 1, true) ~= nil or nil, weight = weight, at = #rows }
+    end
+    for _, words in ipairs(list) do
+        local lower = words:lower()
+        local reduced = lower:find("reduced", 1, true)
+        for _, phrase in ipairs(PHRASES) do
+            if phrase[2] and lower:find(phrase[1], 1, true) and not (reduced and phrase[2] ~= "expertise") then Add(phrase[2], weights[phrase[2]], words) end
+        end
+    end
+    -- What the guide doesn't name but AuctionMate counts.
+    for _, kind in ipairs({ "dps", "ap", "sta", "armor" }) do Add(kind, weights[kind]) end
+    table.sort(rows, function(a, b)
+        if a.weight ~= b.weight then return a.weight > b.weight end
+        return a.at < b.at
+    end)
+    local skip = {}
+    for _, kind in ipairs({ "str", "agi", "int", "spi", "ap", "spell", "heal" }) do
+        if not weights[kind] then skip[#skip + 1] = WORDS[kind] end
+    end
+    return rows, skip
+end
+
+-- The same at a glance: { { label, words, stats } }, best group first.
+local GROUPS = { { "Look for", 0.5 }, { "Also good", 0.2 }, { "Fine, but don't pay for it", 0 } }
+function ns.StatSheet(key)
+    local guide, skip = ns.StatGuide(key)
+    if not guide then return nil end
+    local class = key:match("^(%u+)/")
+    local sheet, at = {}, 1
+    for _, group in ipairs(GROUPS) do
+        local words, stats = {}, {}
+        -- Six at most to look for: a tank's nine were no glance (28 Dec 2026).
+        while guide[at] and (guide[at].weight > group[2] or group[2] == 0) and not (#sheet == 0 and #stats >= 6) do
+            local stat = guide[at]
+            stats[#stats + 1], words[#words + 1] = stat, stat.word
+            if stat.kind == "spell" then
+                for _, school in ipairs(USES[key] or USES[class] or {}) do words[#words + 1] = school:sub(1, 1):upper() .. school:sub(2) .. " Damage" end
+            end
+            at = at + 1
+        end
+        if #stats > 0 then sheet[#sheet + 1] = { label = group[1], words = table.concat(words, ", "), stats = stats } end
+    end
+    if #skip > 0 then sheet[#sheet + 1] = { label = "Skip", words = table.concat(skip, ", "), skip = true } end
+    return sheet, guide
+end
 
 -- "Retribution", "Beast Mastery" for "PALADIN/retribution".
 function ns.SpecWords(key)
@@ -263,6 +459,48 @@ end
 -- that came from. The build TalentMate follows comes first (it's where
 -- your points are going, even before they're spent), then the tree with
 -- the most points, then the class's usual leveling spec.
+-- The tree with the most points: "WARRIOR/arms", or nil with none spent.
+-- `prefer` wins a tie.
+local function Spent(class, prefer)
+    local best, most = nil, 0
+    for tree, points in pairs(TreePoints() or {}) do
+        local spec = type(tree) == "string" and TREES[class][tree:lower()]
+        local key, count = spec and (class .. "/" .. spec), tonumber(points) or 0
+        if key and (count > most or (count == most and count > 0 and (key == prefer or (best ~= prefer and key < best)))) then best, most = key, count end
+    end
+    return best
+end
+
+local function MyRecord()
+    local guid = UnitGUID and UnitGUID("player")
+    if not (ns.db and type(ns.db.chars) == "table" and ns.Usable(guid) and type(guid) == "string") then return nil end
+    local record = ns.db.chars[guid]
+    return type(record) == "table" and record or nil
+end
+
+-- When the build TalentMate follows and the points spent say different
+-- things: both, and whether you chose to go by the points. Else nil.
+function ns.PathChoice()
+    if not UnitClass then return nil end
+    local _, class = UnitClass("player")
+    if not (class and TREES[class]) then return nil end
+    local build = FromTalentMate(class)
+    local spent = build and Spent(class, build)
+    if not spent or spent == build then return nil end
+    local record = MyRecord()
+    return { build = build, spent = spent, bySpent = record ~= nil and record.bySpent == true }
+end
+
+-- Go by the points spent (true) or by the TalentMate build (false). Kept
+-- for this character.
+function ns.GoBySpent(on)
+    local record = MyRecord()
+    if not record then return false end
+    record.bySpent = on and true or nil
+    ns.ForgetSpec()
+    return true
+end
+
 local mine, mineFrom
 function ns.MySpec()
     if mine then return mine, mineFrom end
@@ -270,17 +508,14 @@ function ns.MySpec()
     local _, class = UnitClass("player")
     if not (class and TREES[class]) then return nil end
     local key = FromTalentMate(class)
-    if key then
+    local record = MyRecord()
+    local best = (not key or (record and record.bySpent)) and Spent(class, key) or nil
+    if key and not best then
         mine, mineFrom = key, "your TalentMate build"
         return mine, mineFrom
     end
-    local best, most = nil, 0
-    for tree, points in pairs(TreePoints() or {}) do
-        local spec = type(tree) == "string" and TREES[class][tree:lower()]
-        if spec and (tonumber(points) or 0) > most then best, most = spec, tonumber(points) end
-    end
     if best then
-        mine, mineFrom = class .. "/" .. best, "your talents"
+        mine, mineFrom = best, "your talents"
     else
         mine, mineFrom = class .. "/" .. DEFAULT_SPEC[class], "the usual leveling spec (no talents yet)"
     end

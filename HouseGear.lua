@@ -9,15 +9,20 @@ local _, ns = ...
 --
 -- "For" shops for another of your characters instead: choose one from the
 -- list, buy, and it's kept as theirs until they have it (Upgrades.lua).
+--
+-- "What to look for" is a short cheat sheet: which stats to look for, which
+-- are fine and which to skip (ns.StatSheet, Specs.lua). Each row of the list
+-- says what the item gives and takes for them (ns.GainLoss).
 
 local H = ns.H
 
 do
     local view = {}
     H.AddView("gear", nil)
-    local list, summary, sub, againButton, lessButton, moreButton, modeButton, maxText, forButton
+    local list, summary, sub, againButton, lessButton, moreButton, modeButton, maxText, forButton, whyButton
     local who                -- one of ns.MyCharacters() to shop for; nil: you
     local choosing = false   -- the list shows your characters
+    local explaining = false -- the list shows what the stats do
     local undo, undoAt       -- a gift pressed once: again looks for another
     function H.GearFor() return who end
     local shown              -- the last result
@@ -146,11 +151,15 @@ do
     local function Labels()
         forButton:SetLabel("For: " .. (who and who.name or "you"))
         forButton:SetShown(who ~= nil or #Others() > 0)
-        for _, button in ipairs({ lessButton, moreButton, modeButton, againButton }) do button:Allow(not choosing) end
-        list.nameHead:SetText(choosing and "Shop for" or "Item (press to find it on the Buy tab)")
-        list.heads.change:SetText(choosing and "" or "What it changes")
-        list.heads.wear:SetText(choosing and "" or "Wear")
-        list.heads.price:SetText(choosing and "Gear seen" or "Price")
+        for _, button in ipairs({ lessButton, moreButton, modeButton, againButton }) do button:Allow(not choosing and not explaining) end
+        forButton:Allow(not explaining)
+        whyButton:Allow(not choosing)
+        whyButton:SetLabel(explaining and "Back to upgrades" or "What to look for")
+        local other = choosing or explaining
+        list.nameHead:SetText(choosing and "Shop for" or explaining and "At a glance" or "Item (press to find it on the Buy tab)")
+        list.heads.change:SetText(other and "" or "What it changes")
+        list.heads.wear:SetText(other and "" or "Wear")
+        list.heads.price:SetText(choosing and "Gear seen" or explaining and "" or "Price")
         maxText:SetText(Limit())
         modeButton:SetLabel(ns.UpgradeMode() == "biggest" and "Show: biggest upgrade" or "Show: best value")
     end
@@ -173,17 +182,58 @@ do
         H.PadRefresh(list.rows[at or 1])
     end
 
+    -- Which gear to look for, at a glance, for the one being shopped for.
+    -- What each stat does is on the strip as the cursor comes to its line.
+    local function ShowWhy(onSwitch)
+        Labels()
+        local spec, from, choice, have
+        local level = who and who.level or tonumber(UnitLevel and UnitLevel("player")) or 1
+        if who then spec, from, have = who.spec, who.specFrom, who.have
+        elseif ns.MySpec then
+            spec, from = ns.MySpec()
+            choice, have = ns.PathChoice(), ns.StatsNow(spec)
+        end
+        if who and from then from = from:gsub("your", "their") end
+        local sheet, guide = ns.StatSheet(spec)
+        local rows = {}
+        if sheet then
+            summary:SetText(("%s, as %s%s|r"):format(who and ("What " .. who.name .. " should look for") or "What to look for on gear", GOLD, ns.SpecWords(spec)))
+            sub:SetText(("Going by %s."):format(from or "their talents"))
+            for _, group in ipairs(sheet) do rows[#rows + 1] = { group = group } end
+            -- The goals are for raid bosses: nothing to think about before 60.
+            local goals = {}
+            for _, stat in ipairs(level >= 60 and guide or {}) do
+                if stat.enough then goals[#goals + 1] = stat.word .. " " .. ns.StatHave(stat, have) end
+            end
+            if #goals > 0 then rows[#rows + 1] = { group = { label = "For raid bosses", words = table.concat(goals, ", ") } } end
+            -- The TalentMate build and the points spent disagree: say so,
+            -- and one press goes by the other. Last, so a second press of A
+            -- never switches by accident.
+            if choice then rows[#rows + 1] = { switch = choice } end
+        else
+            summary:SetText("What to look for")
+            sub:SetText("")
+        end
+        list:SetItems(rows, who and ("Log in to %s once with AuctionMate on, so their talents are known."):format(who.name) or "The game hasn't said what your talents are yet. Try again in a moment.")
+        for _, row in ipairs(list.rows) do if row.padPins then row.padPins.UP = nil end end
+        local first = sheet and list.rows[1] or nil
+        H.PadJump(first, "UP", whyButton)
+        if whyButton.padPins then whyButton.padPins.DOWN = first end
+        H.PadJump(whyButton, "DOWN", first)
+        H.PadRefresh(onSwitch and choice and list.rows[#rows] or first or whyButton)
+    end
+
     local function Show(result)
-        -- For somebody chosen before, or while you're choosing: not now.
-        if result.who ~= (who and who.key or nil) or choosing then return end
+        -- For somebody chosen before, or while the list shows something else: not now.
+        if result.who ~= (who and who.key or nil) or choosing or explaining then return end
         local waiting = result.waiting or 0
         if result ~= shown and waiting > 0 then
             stuck = lastWaiting and waiting >= lastWaiting and stuck + 1 or 0
             retries, lastWaiting = retries + 1, waiting
         end
-        -- A few items never load: after a few looks that get no further,
-        -- say what's known.
-        local more = waiting > 0 and retries < 40 and stuck < 3
+        -- A few items never load: after half a minute that gets no further
+        -- (each has been asked for twice by then), say what's known.
+        local more = waiting > 0 and retries < 200 and stuck < 24
         result.settled = not more
         shown = result
         if H.Current() ~= "gear" or not list then return end
@@ -225,6 +275,8 @@ do
             if not first and item and not item.head then first = index; H.PadJump(row, "UP", modeButton) end
         end
         H.PadJump(modeButton, "DOWN", first and list.rows[first] or nil)
+        if whyButton.padPins then whyButton.padPins.DOWN = first and list.rows[first] or nil end
+        H.PadJump(whyButton, "DOWN", first and list.rows[first] or nil)
         if forButton.padPins then forButton.padPins.DOWN = modeButton end
         -- The cursor starts on the first item, unless you've been here a while.
         local now = GetTime and GetTime() or 0
@@ -251,7 +303,12 @@ do
     function H.RefreshGear()
         if H.Current() ~= "gear" or not list then return end
         if choosing then ShowChoice() return end
-        if not shown then list:SetItems({}, "Looking through the prices...") end
+        if explaining then return end
+        if not shown then
+            summary:SetText(("Looking for upgrades for %s..."):format(who and who.name or "you"))
+            sub:SetText("")
+            list:SetItems({}, "Looking through the prices...")
+        end
         ns.FindUpgrades(function(result) ns.Try("ShowUpgrades", Show, result) end, true, who)
     end
 
@@ -274,6 +331,25 @@ do
         Labels()
         H.PadRefresh(forButton)
         H.RefreshGear()
+    end
+
+    -- By the points spent instead of the TalentMate build, or back.
+    local function Switch(choice)
+        local on = not choice.bySpent
+        if not ns.GoBySpent(on) then H.Say("Couldn't switch: try again in a moment.", true) return end
+        ns.Try("RecordCharacter", ns.RecordCharacter)
+        ns.ForgetUpgrades(true)
+        Fresh()
+        ShowWhy(true)
+        H.Say(("Upgrades now go by %s: %s."):format(on and "the points you've spent" or "your TalentMate build", ns.SpecWords(on and choice.spent or choice.build)))
+    end
+
+    -- Back to the upgrades, as they were.
+    local function StopWhy()
+        explaining = false
+        Labels()
+        if shown then Show(shown) else H.RefreshGear() end
+        H.PadRefresh(whyButton)
     end
 
     -- The limit or the choice changed: the same items, chosen again.
@@ -325,6 +401,11 @@ do
         moreButton = H.Button(parent, "More", 70, function() Step(1) end)
         maxText = H.Text(parent, "GameFontHighlight", "CENTER")
         maxText:SetWordWrap(false)
+        whyButton = H.Button(parent, "What to look for", 160, function()
+            if explaining then StopWhy() return end
+            explaining = true
+            ShowWhy()
+        end)
         list = H.List(parent, {
             icon = true, nameTitle = "Item (press to find it on the Buy tab)",
             columns = {
@@ -333,6 +414,27 @@ do
                 { key = "price", title = "Price", width = 130 },
             },
             fill = function(row, item)
+                if item.switch then
+                    local choice = item.switch
+                    row.icon:Hide()
+                    row.name:ClearAllPoints()
+                    row.name:SetPoint("LEFT", 8, 0)
+                    row.name:SetPoint("RIGHT", row, "RIGHT", -148, 0)
+                    row.name:SetText((choice.bySpent and "Your TalentMate build is %s%s|r. Press to go by that instead."
+                        or "Most of the points you've spent are in %s%s|r. Press to go by those instead."):format(GOLD, ns.SpecWords(choice.bySpent and choice.build or choice.spent)))
+                    row.price:SetText(BLUE .. "switch|r")
+                    return
+                end
+                if item.group then
+                    local group = item.group
+                    row.icon:Hide()
+                    -- The words have the whole row.
+                    row.name:ClearAllPoints()
+                    row.name:SetPoint("LEFT", 8, 0)
+                    row.name:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                    row.name:SetText(("%s%s:|r  %s"):format(group.skip and GREY or GOLD, group.label, group.skip and GREY .. group.words .. "|r" or group.words))
+                    return
+                end
                 if item.char then
                     local char = item.char
                     row.icon:Hide()
@@ -375,6 +477,8 @@ do
                 else row.price:SetText((item.priceOther and GREY .. "from|r " or "") .. ns.ShortMoney(item.price)) end
             end,
             click = function(item)
+                if item.group then StopWhy() return end
+                if item.switch then Switch(item.switch) return end
                 if item.char then Choose(item.char) return end
                 if item.gift then
                     -- Changed your mind, or it never came: a second press.
@@ -408,6 +512,15 @@ do
                         gift = who and { char = who, id = item.id, name = item.name, slot = item.slot } or nil })
             end,
             tip = function(item, row)
+                if item.switch or (item.group and not item.group.stats) then return end
+                if item.group then
+                    H.Tip(row, function(tip)
+                        -- On the strip the row itself is the heading.
+                        if not tip.First then tip:SetText(item.group.label) end
+                        for _, stat in ipairs(item.group.stats) do tip:AddLine(GOLD .. stat.word .. "|r: " .. stat.does, 1, 1, 1, true) end
+                    end)
+                    return
+                end
                 if item.char then
                     H.Tip(row, function(tip)
                         local char = item.char
@@ -421,16 +534,37 @@ do
                 H.Tip(row, function(tip)
                     -- Why it's here: first on the strip, under the item on a tooltip.
                     local Why = tip.First or tip.AddLine
-                    if item.link and item.link:find("|H", 1, true) then tip:SetHyperlink(item.link) else tip:SetItemByID(item.id) end
+                    H.rowTip = not item.gift
+                    pcall(function() if item.link and item.link:find("|H", 1, true) then tip:SetHyperlink(item.link) else tip:SetItemByID(item.id) end end)
+                    H.rowTip = nil
                     tip:AddLine(" ")
                     if item.gift then
                         Why(tip, ("For %s already. Press twice to look for another."):format(item.gift.toName or "them"), 0.4, 0.8, 1, true)
                         return
                     end
+                    -- First of all: is it good for them, and what does it cost them?
+                    do
+                        local result = item.result
+                        local path = result.spec and ns.SpecWords(result.spec)
+                        local gives, takes = ns.GainLoss(result, result.spec)
+                        local instead = result.instead and not result.empty and result.instead
+                        if gives then
+                            Why(tip, ("%s%s:|r %s"):format("|cff66ff66", path and ("Good for " .. path) or "It gives", gives), 1, 1, 1, true)
+                        end
+                        if takes then Why(tip, ("%s%s:|r %s"):format("|cffff9040", who and "They give up" or "You give up", takes), 1, 1, 1, true)
+                        elseif result.empty then Why(tip, "Nothing worn there now.", 0.7, 0.7, 0.7, true)
+                        elseif result.minor then
+                            local minor = result.minor
+                            Why(tip, ("%s, but little use here: %s"):format(who and "They lose" or "You lose", table.concat(minor, ", ", 1, math.min(3, #minor))
+                                .. (#minor > 3 and (" and %d more"):format(#minor - 3) or "")), 0.7, 0.7, 0.7, true)
+                        elseif gives then Why(tip, "Nothing given up.", 0.7, 0.7, 0.7, true) end
+                        if instead then Why(tip, "Instead of " .. instead, 0.7, 0.7, 0.7, true) end
+                    end
                     -- SecondOpinion 0.10.0+ adds its reason to every item tooltip.
                     if item.goal and type(SecondOpinion_PlanMatch) ~= "function" then
                         for index, line in ipairs(ns.UpgradeReason(item) or {}) do
-                            Why(tip, line, index == 1 and 0.4 or 0.85, index == 1 and 0.8 or 0.85, index == 1 and 1 or 0.85, true)
+                            -- What it gives is said above.
+                            if not (line:find("^Good for ") or line:find("^Adds ") or line:find("^Fills an empty")) then Why(tip, line, index == 1 and 0.4 or 0.85, index == 1 and 0.8 or 0.85, index == 1 and 1 or 0.85, true) end
                         end
                     end
                     if item.best == "bag" and who then Why(tip, ("In your bags already, and as good as anything for sale. Press to set it aside for %s."):format(who.name), 0.4, 0.8, 1, true)
@@ -440,9 +574,6 @@ do
                         Why(tip, ("Nearly as good as the biggest upgrade, %s (%s), for less."):format(item.top.name, ns.MoneyText(item.top.price)), 0.4, 1, 0.4, true)
                     end
                     if item.met then Why(tip, "You meet your plan's goal for this slot; this would beat what you wear.", 0.4, 0.8, 1, true) end
-                    -- Said already, higher up, when the game's own comparison isn't shown.
-                    if not H.compared then tip:AddLine(ns.CompareText(item.result), 1, 1, 1, true) end
-                    if not H.compared and item.result.instead and not item.result.empty then tip:AddLine("Instead of " .. item.result.instead, 0.6, 0.6, 0.6) end
                     if not item.best and Owned(item.id) then Why(tip, "You have one in your bags: equip it to meet this goal.", 0.4, 0.8, 1, true) end
                     if item.soon then Why(tip, (who and "Nothing better for now. They can wear this at level %d." or "Nothing better for now. Buy this, wear it at level %d."):format(item.from), 1, 0.82, 0.3, true) end
                     if item.soon and item.dear then Why(tip, "Over your limit. Press More to raise it.", 1, 0.56, 0.25, true) end
@@ -459,14 +590,18 @@ do
             maxText:ClearAllPoints(); maxText:SetPoint("LEFT", lessButton, "RIGHT", 6, 0); maxText:SetWidth(320)
             moreButton:ClearAllPoints(); moreButton:SetPoint("LEFT", maxText, "RIGHT", 6, 0)
             modeButton:ClearAllPoints(); modeButton:SetPoint("TOPRIGHT", 0, top)
+            whyButton:ClearAllPoints(); whyButton:SetPoint("RIGHT", modeButton, "LEFT", -8, 0)
             list.frame:SetPoint("TOPLEFT", 0, top - M.button - 8)
             list.frame:SetPoint("BOTTOMRIGHT", 0, 0)
         end)
         -- The buttons in a row, left to right, with the D-pad.
         H.PadJump(lessButton, "RIGHT", moreButton)
         H.PadJump(moreButton, "LEFT", lessButton)
-        H.PadJump(moreButton, "RIGHT", modeButton)
-        H.PadJump(modeButton, "LEFT", moreButton)
+        H.PadJump(moreButton, "RIGHT", whyButton)
+        H.PadJump(whyButton, "LEFT", moreButton)
+        H.PadJump(whyButton, "RIGHT", modeButton)
+        H.PadJump(whyButton, "UP", forButton)
+        H.PadJump(modeButton, "LEFT", whyButton)
         H.PadJump(modeButton, "UP", againButton)
         H.PadJump(againButton, "DOWN", modeButton)
         H.PadJump(againButton, "LEFT", forButton)
@@ -484,7 +619,7 @@ do
 
     function view.show()
         Fresh()
-        choosing = false
+        choosing, explaining = false, false
         -- As they are now (removed since, say: back to you).
         local key = who and who.key
         who = nil
@@ -495,11 +630,24 @@ do
         H.RefreshGear()
     end
     function view.target() return modeButton end
+    -- What A and B do, for the hints: A on the cheat sheet only goes back,
+    -- so that's said once, for B.
+    function view.does(item)
+        local back = explaining and "Back to upgrades" or nil
+        if not item or item.head then return nil, back end
+        if item.group then return back, back end
+        if item.switch then return "Switch", back end
+        if item.char then return item.char.me and "Shop for you" or "Shop for them", nil end
+        if item.gift then return "Look for another", nil end
+        if item.best == "bag" then return who and "Set aside" or nil, nil end
+        return "Find it on Buy", nil
+    end
     function view.back()
         if choosing then StopChoosing(); return true end
+        if explaining then StopWhy(); return true end
     end
     -- The next visit starts with you.
-    function view.hide() who, choosing = nil, false end
+    function view.hide() who, choosing, explaining = nil, false, false end
     local target = H.View("gear")
     for key, value in pairs(view) do target[key] = value end
 end

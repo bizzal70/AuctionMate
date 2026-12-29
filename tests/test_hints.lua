@@ -236,6 +236,30 @@ do
     S.Told(b, function(tip) tip:SetItemByID(7); for i = 1, 40 do tip:AddLine("Line " .. i) end tip:First("Why one"); tip:First("Why two") end)
     
     check(Say():find("Item 7.-Why one.-Why two.-Cloth"), "strip: in the order given: " .. Say():sub(1, 200))
+    -- A list that looks again every second or so must not make it flicker.
+    S.Told(b, Item)
+    local before, sets = Say(), 0
+    for _, column in ipairs(strip.columns) do
+        local set = column.SetText
+        column.SetText = function(...) sets = sets + 1 return set(...) end
+    end
+    for _ = 1, 5 do S.Told(b, Item) end
+    check(sets == 0 and Say() == before, "flicker: the same words are not written again: " .. sets)
+    loaded = false
+    S.Told(b, Item)
+    watch.scripts.OnUpdate(watch, 0.25)
+    check(sets == 0 and Say() == before, "flicker: half-loaded words don't take the place of whole ones")
+    loaded = true
+    cursor = nil
+    strip.scripts.OnUpdate(strip, 0.02)
+    check(Say() == before, "flicker: the cursor lost for a moment: still there")
+    cursor = b
+    strip.scripts.OnUpdate(strip, 0.02)
+    cursor = a
+    for _ = 1, 8 do strip.scripts.OnUpdate(strip, 0.02) end
+    check(not Say():find("Item 7", 1, true), "flicker: but gone once the cursor really has moved on")
+    cursor = b
+    S.Told(b, Item)
     -- Room beside the window, or no controller.
     S.PadUI = function() return false end
     watch.scripts.OnUpdate(watch, 0.25)

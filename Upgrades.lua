@@ -146,7 +146,15 @@ local function Candidates()
     local junk = type(JunkMateDB) == "table" and type(JunkMateDB.auction) == "table" and JunkMateDB.auction[realm]
     for id in pairs(type(junk) == "table" and type(junk.prices) == "table" and junk.prices or {}) do Add(id) end
     for key in pairs(links) do Add(key) end
-    return list
+    -- An item with random endings is listed under its plain number too, at
+    -- the price of its cheapest ending: no item anyone can buy, so nothing
+    -- to judge ("Sage's Circlet, +36 Armor", seen 28 Dec 2026).
+    local endings, real = {}, {}
+    for _, candidate in ipairs(list) do if candidate.version then endings[candidate.id] = true end end
+    for _, candidate in ipairs(list) do
+        if candidate.version or not endings[candidate.id] then real[#real + 1] = candidate end
+    end
+    return real
 end
 
 local function Clock()
@@ -242,6 +250,7 @@ end
 -- you're on, so only what the words say counts: a profession (nobody says
 -- which ones they have here), or a class that isn't theirs.
 local function Before(text) return type(text) == "string" and text:match("^[^%%]+") or nil end
+local refused   -- the words that ruled the last item out
 local function AllowedFor(link, char)
     if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return true end
     local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
@@ -252,8 +261,8 @@ local function AllowedFor(link, char)
     for _, line in ipairs(data.lines) do
         local left = type(line) == "table" and ns.Usable(line.leftText) and type(line.leftText) == "string" and line.leftText or ""
         if RETRIEVING_ITEM_INFO and left == RETRIEVING_ITEM_INFO then return nil end
-        if left:find(needs, 1, true) == 1 and left:find(level, 1, true) ~= 1 then return false end
-        if own and left:find(classes, 1, true) == 1 and not left:find(own, 1, true) then return false end
+        if left:find(needs, 1, true) == 1 and left:find(level, 1, true) ~= 1 then refused = left return false end
+        if own and left:find(classes, 1, true) == 1 and not left:find(own, 1, true) then refused = left return false end
     end
     return true
 end
@@ -261,23 +270,54 @@ end
 -- Asked of the server lately: not again for half a minute, so each look asks
 -- for the next ones. (Every random ending of an item shares its number.)
 local askedFor, ASK_AGAIN = {}, 30
+-- What the game answered for the ones asked for: arrived, or how often it
+-- failed; and what the items still loading wait for (saved, to look into).
+local arrived, failed, tally, waitsFor = {}, {}, { asked = 0, came = 0, failed = 0 }, nil
+local TURN = 300   -- items not loaded that are looked up anyway, per look, in turns
+if CreateFrame then
+    local loads = CreateFrame("Frame")
+    pcall(loads.RegisterEvent, loads, "ITEM_DATA_LOAD_RESULT")
+    loads:SetScript("OnEvent", function(_, _, id, success)
+        if not (ns.Usable(id) and askedFor[id]) then return end
+        if success then
+            if not arrived[id] then tally.came = tally.came + 1 end
+            arrived[id], failed[id] = true, nil
+        else failed[id], tally.failed = (failed[id] or 0) + 1, tally.failed + 1 end
+    end)
+end
 local function AskFor(id)
     local now = GetTime and GetTime() or 0
     if not (C_Item and C_Item.RequestLoadItemDataByID) or (askedFor[id] and now - askedFor[id] < ASK_AGAIN) then return false end
     askedFor[id] = now
+    tally.asked = tally.asked + 1
     pcall(C_Item.RequestLoadItemDataByID, id)
     return true
 end
 
-local function Look(entry, me, gear, plan, ask, all, counts)
+local function Look(entry, me, gear, plan, ask, all, counts, turn)
+    waitsFor = nil
     local quick = Instant(entry.id, me.classFile)
     if not quick then return nil end
     if not all and quick ~= true and not Wanted(plan, quick) then return nil end   -- not a slot the plan asks for
     local getInfo = C_Item and C_Item.GetItemInfo
     if not getInfo then return nil end
+    -- The game says there's no such item: nothing to wait for.
+    if (failed[entry.id] or 0) >= 3 then return nil end
+    -- Not loaded yet: asked for, and looked up only in turns. Looking an item
+    -- up asks the server too, thousands at once every time.
+    local missing, asked = false, false
+    if C_Item.IsItemDataCachedByID and not arrived[entry.id] then
+        local okCached, cached = pcall(C_Item.IsItemDataCachedByID, entry.id)
+        missing = okCached and cached == false
+    end
+    if missing then
+        asked = ask and AskFor(entry.id)
+        if turn and not turn() then waitsFor = "item" return "wait", asked, quick end
+    end
     local ok, name, link, quality, itemLevel, minLevel, _, subType, _, equipLoc, icon, _, classID, subclassID = pcall(getInfo, entry.link or entry.ask or entry.id)
     if not (ok and name) then
-        return "wait", ask and AskFor(entry.id), quick
+        waitsFor = missing and "item" or entry.version and "ending" or "info"
+        return "wait", asked or (ask and AskFor(entry.id)), quick
     end
     local slot = SLOT_OF[equipLoc]
     if not slot or (classID ~= 2 and classID ~= 4) then return nil end
@@ -301,14 +341,14 @@ local function Look(entry, me, gear, plan, ask, all, counts)
     -- A random-stats item ("of the Eagle") seen only by its number has no
     -- stats here: nothing to judge.
     local stats = ns.ItemStats(link)
-    if not stats then return "wait" end
+    if not stats then waitsFor = "stats" return "wait" end
     if entry.version and counts then
         local which = next(stats) and "read" or "blank"
         counts[which] = (counts[which] or 0) + 1
     end
     if not next(stats) and not pick then return nil end
     local result = ns.GearCompare(link, equipLoc, gear, me.classFile, me.spec)
-    if not result then return "wait" end
+    if not result then waitsFor = "worn" return "wait" end
     -- Item level alone isn't enough: it has to be no worse for your path.
     local fits = result.verdict ~= "worse" and (result.gain or 0) > 0 and not ns.CostsShield(me.spec, equipLoc)
         and ns.FitsPath(stats, ns.WornStats(equipLoc, gear), ns.SpecWeights and ns.SpecWeights(me.spec),
@@ -322,7 +362,7 @@ local function Look(entry, me, gear, plan, ask, all, counts)
     if not pick then
         local allowed
         if me.me then allowed = Allowed(link, classID == 4 and subType or nil, soon) else allowed = AllowedFor(link, me) end
-        if allowed == nil then return "wait", false, slot end
+        if allowed == nil then waitsFor = "tooltip" return "wait", false, slot end
         if not allowed then return nil end
     end
     return {
@@ -372,7 +412,17 @@ local MINE, THEIRS = { memo = { items = {} } }, { memo = { items = {} } }
 function ns.ForgetUpgrades(all)
     for _, S in ipairs({ MINE, THEIRS }) do
         S.cache = nil
-        if all then S.memo = { items = {} } end
+        if all then
+            -- What was found stays on show until it's judged again: the game
+            -- may have to load it once more, and a good buy went missing for
+            -- that long (28 Dec 2026).
+            local old, before = S.memo, S.before
+            if before and before.stamp == old.stamp then
+                for key, item in pairs(before.items) do if old.items[key] == nil then old.items[key] = item end end
+            end
+            if old.stamp then S.before = old end
+            S.memo = { items = {} }
+        end
     end
     if ns.ForgetTags then ns.ForgetTags() end
 end
@@ -467,9 +517,17 @@ function ns.FindUpgrades(done, all, char)
     -- The same prices as the last look (it's only waiting for items): the same list.
     if known.version ~= version then known.candidates, known.version = Candidates(), version end
     local candidates, found = known.candidates, {}
-    local since = ns.ListedSince()
+    local since, picks = ns.ListedSince(), {}
+    for _, goal in ipairs(plan.goals or {}) do for _, id in ipairs(goal.picks or {}) do picks[id] = true end end
     local this = { all = all, index = 0, waiting = 0, asked = 0, stamp = stamp, version = version, waiters = waiters, key = me.key }
     S.job = this
+    -- Whose turn it is to be looked up without being loaded.
+    local place, from = 0, known.turn or 0
+    local function Turn()
+        place = place + 1
+        return place > from and place <= from + TURN
+    end
+    local reasons = {}
     local function Step()
         if this.stop then return end
         local started = Clock()
@@ -478,16 +536,45 @@ function ns.FindUpgrades(done, all, char)
             local candidate = candidates[this.index]
             local key = candidate.key
             local entry = known.items[key]
+            -- Not for sale now, and not your AI's pick: nothing to load it for.
+            if entry == nil and not picks[tonumber(candidate.id)] then
+                local _, listed = ns.NowPrice(key, since)
+                if not listed then entry = false end
+            end
             if entry == nil then
                 local asked, slot
-                entry, asked, slot = Look(candidate, me, gear, plan, this.asked < MAX_ASK, known.all, known.counts)
+                refused = nil
+                entry, asked, slot = Look(candidate, me, gear, plan, this.asked < MAX_ASK, known.all, known.counts, Turn)
                 if entry == "wait" then
                     this.waiting = this.waiting + 1
+                    local reason = waitsFor or "other"
+                    reasons[reason] = (reasons[reason] or 0) + 1
+                    reasons["like " .. reason] = tostring(key)
                     if asked then this.asked = this.asked + 1 end
                     -- Which slot it could be for (true: the game can't say yet).
                     base.waits[slot or true] = true
+                    local before = S.before and S.before.stamp == stamp and S.before.items[key]
+                    if type(before) == "table" then entry = before end
                 else
                     known.items[key] = entry or false
+                end
+                -- Words that ruled something better out, with an example: to
+                -- check that none of it is ruled out by mistake.
+                if refused then
+                    local why = type(ns.db.upgradeRefused) == "table" and ns.db.upgradeRefused or { n = 0 }
+                    ns.db.upgradeRefused = why
+                    if not why[refused] and why.n < 30 then why.n, why[refused] = why.n + 1, tostring(key) end
+                end
+                -- An upgrade a moment ago, for the same gear, and not now: kept,
+                -- to find out why (a hood came and went, 28 Dec 2026).
+                S.good = S.good and S.good.stamp == stamp and S.good or { stamp = stamp, names = {} }
+                if type(entry) == "table" then if known.items[key] then S.good.names[key] = entry.name end
+                elseif S.good.names[key] then
+                    local drops = type(ns.db.upgradeDrops) == "table" and ns.db.upgradeDrops or {}
+                    ns.db.upgradeDrops = drops
+                    drops[#drops + 1] = { key = key, name = S.good.names[key], came = tostring(entry), why = refused, at = time() }
+                    if #drops > 10 then table.remove(drops, 1) end
+                    S.good.names[key] = nil
                 end
             end
             if type(entry) == "number" and not base.had[entry] then
@@ -520,6 +607,15 @@ function ns.FindUpgrades(done, all, char)
             return
         end
         if S.job == this then S.job = nil end
+        known.turn = from + TURN < place and from + TURN or 0
+        do
+            -- The last forty looks: how many wait, and for what.
+            local log = type(ns.db.upgradeLoad) == "table" and ns.db.upgradeLoad or {}
+            ns.db.upgradeLoad = log
+            log[#log + 1] = { at = time(), who = char and "other" or "me", all = all and true or false, waiting = this.waiting, of = #candidates, why = reasons,
+                asked = tally.asked, came = tally.came, failed = tally.failed }
+            while #log > 40 do table.remove(log, 1) end
+        end
         -- For the plan: what meets a goal and is for sale (your AI's picks
         -- always), and for ns.BestBuys everything that's better.
         local meets = {}
@@ -793,6 +889,9 @@ function ns.BestBuys(result, max, mode, bags)
             elseif twoHands then row.state = "above"
             elseif bag and (not choice or bag.gain >= choice.gain) then row.state, row.item = "bag", bag
             elseif choice then row.state, row.item, row.top = "buy", choice, choice ~= best and best or nil
+            -- One they can wear within three levels, for what you'd pay, before
+            -- one that's over it.
+            elseif level and (not max or level.price <= max) and level.from <= (result.level or 0) + 3 then row.state, row.item = "level", level
             elseif over then row.state, row.item = "over", over
             elseif level then row.state, row.item, row.dear = "level", level, max ~= nil and level.price > max
             elseif slot == 17 and TwoHander((result.gear or ns.WornGear() or {})[16]) then row.state = "hands"

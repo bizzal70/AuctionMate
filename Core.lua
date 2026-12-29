@@ -843,6 +843,9 @@ local function Weight(classFile, entry, spec)
     -- doesn't list is a small change).
     if spec and ns.StatKind then
         local kind = ns.StatKind(entry.key)
+        -- Spell Power heals too: it counts for a healer whose guide only
+        -- names healing (as in GearScore).
+        if kind == "spell" and not spec.spell and spec.heal and tostring(entry.key):upper():find("SPELL_POWER", 1, true) then kind = "heal" end
         local weight = kind and spec[kind]
         -- Damage of a school the spec doesn't cast is worth nothing.
         if not weight then return ns.SCHOOL[kind or ""] and 0 or 0.05, true end
@@ -856,6 +859,20 @@ local function Weight(classFile, entry, spec)
     if not weights then return name == "DPS" and 1 or 0.5 end
     local weight = weights[name] or 0.5
     return weight, weight == 0
+end
+
+-- Spell Power and Spell Damage are one thing to somebody who casts for
+-- damage: "+3 Spell Damage, -2 Spell Power" is +1 (seen 28 Dec 2026).
+local function OneSpell(list, spec)
+    if not (spec and spec.spell and ns.StatKind) then return list end
+    local out, one = {}, nil
+    for _, entry in ipairs(list) do
+        if ns.StatKind(entry.key) ~= "spell" then out[#out + 1] = entry
+        elseif one then one.change, one.word = one.change + entry.change, "Spell Damage"
+        else one = { key = entry.key, word = entry.word, change = entry.change } end
+    end
+    if one and math.abs(one.change) >= 0.05 then out[#out + 1] = one end
+    return out
 end
 
 -- Specs built around a shield: a two-hander, or anything else in the off
@@ -896,7 +913,7 @@ function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
         -- What it brings, so an empty slot's choices can be compared: what
         -- matters to them first, and nothing they have no use for ("Frost
         -- Damage" for a paladin was shown as a gain, 28 Dec 2026).
-        local list = Changes(new, {})
+        local list = OneSpell(Changes(new, {}), weights)
         for _, entry in ipairs(list) do entry.weight, entry.small = Weight(classFile, entry, weights) end
         table.sort(list, function(x, y)
             if x.weight ~= y.weight then return x.weight > y.weight end
@@ -904,13 +921,13 @@ function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
         end)
         for _, entry in ipairs(list) do
             if entry.small then result.small = result.small + 1
-            elseif entry.change > 0 then result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = true } end
+            elseif entry.change > 0 then result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = true, kind = ns.StatKind and ns.StatKind(entry.key) } end
         end
         return result
     end
     local spec = ns.SpecWeights and ns.SpecWeights(specKey)
     result.spec = spec and specKey or nil
-    local list, score, up, down = Changes(new, worn), 0, false, false
+    local list, score, up, down = OneSpell(Changes(new, worn), spec), 0, false, false
     for _, entry in ipairs(list) do
         local weight, small = Weight(classFile, entry, spec)
         entry.weight, entry.small = weight, small
@@ -927,8 +944,13 @@ function ns.GearCompare(link, equipLoc, gear, classFile, specKey)
         return x.word < y.word
     end)
     for _, entry in ipairs(list) do
-        if entry.small then result.small = result.small + 1
-        else result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = entry.change > 0 } end
+        if entry.small then
+            result.small = result.small + 1
+            if entry.change < 0 then
+                result.minor = result.minor or {}
+                table.insert(result.minor, Number(entry.change, entry.key):sub(2) .. " " .. entry.word)
+            end
+        else result.stats[#result.stats + 1] = { text = Number(entry.change, entry.key) .. " " .. entry.word, up = entry.change > 0, kind = ns.StatKind and ns.StatKind(entry.key) } end
     end
     if up and not down then result.verdict = "better"
     elseif down and not up then result.verdict = "worse"
@@ -965,7 +987,8 @@ function ns.CompareText(result, short)
         parts[#parts + 1] = (stat.up and "|cff66ff66" or "|cffff6666") .. stat.text .. "|r"
     end
     local text = table.concat(parts, ", ")
-    if result.small > 0 then
+    -- Cut off in a column ("+1 sma..."), and the strip says it in full.
+    if result.small > 0 and not (short and #parts > 0) then
         local small = ("(%s%d small change%s)"):format(#parts > 0 and "+" or "", result.small, result.small == 1 and "" or "s")
         text = text .. (text ~= "" and "  " or "") .. "|cff999999" .. small .. "|r"
     end
@@ -998,7 +1021,9 @@ function ns.RecordCharacter()
     end
     ns.db.chars[guid] = { fullName = full or (type(old) == "table" and old.fullName) or nil, keep = keep, name = name, classFile = class, level = level, spec = spec, specFrom = specFrom,
         faction = Usable(faction) and faction or nil, seen = time(),
-        gear = ns.WornGear() or (type(old) == "table" and old.gear) or nil }
+        gear = ns.WornGear() or (type(old) == "table" and old.gear) or nil,
+        have = ns.StatsNow and ns.StatsNow(spec) or (type(old) == "table" and old.have) or nil,
+        bySpent = type(old) == "table" and old.bySpent or nil }
     -- The 30 most recently played are plenty.
     local keys = {}
     for key, record in pairs(ns.db.chars) do keys[#keys + 1] = { key = key, seen = type(record) == "table" and record.seen or 0 } end
@@ -1086,7 +1111,8 @@ function ns.MyCharacters(absent)
         found[key] = true
         list[#list + 1] = { key = key, name = record.name, first = record.name, classFile = record.classFile,
             level = tonumber(record.level) or 1, me = key == guid, gear = type(record.gear) == "table" and record.gear or nil,
-            spec = type(record.spec) == "string" and record.spec or nil, seen = tonumber(record.seen),
+            spec = type(record.spec) == "string" and record.spec or nil, specFrom = type(record.specFrom) == "string" and record.specFrom or nil,
+            have = type(record.have) == "table" and record.have or nil, seen = tonumber(record.seen),
             full = FullNameOf(key, record), keep = record.keep }
         if key == guid and ns.MySpec then list[#list].spec = ns.MySpec() end
     end
@@ -1365,7 +1391,8 @@ local function HouseTip(tooltip, data)
         local ok, _, itemLink = pcall(tooltip.GetItem, tooltip)
         if ok and Usable(itemLink) and type(itemLink) == "string" then link = itemLink end
     end
-    for _, line in ipairs(itemID and ns.ForYouLines(itemID, link, char) or {}) do
+    -- A row of the Upgrades tab says what it gives and takes itself.
+    for _, line in ipairs(itemID and not H.rowTip and ns.ForYouLines(itemID, link, char) or {}) do
         if line.right then
             tooltip:AddDoubleLine(line[1], line.right[1], line[2], line[3], line[4], line.right[2], line.right[3], line.right[4])
         else
@@ -1390,7 +1417,8 @@ function ns.StripLines(tip, itemID, link)
     end
     -- Shopping for another of your characters: only about them.
     local char = ns.H and ns.H.TipFor and ns.H.TipFor(itemID)
-    if Add(ns.ForYouLines(itemID, link, char)) and ns.H then ns.H.compared = true end
+    -- (a row of the Upgrades tab says what it gives and takes itself).
+    if not (ns.H and ns.H.rowTip) and Add(ns.ForYouLines(itemID, link, char)) and ns.H then ns.H.compared = true end
     if char then return end
     local _, words
     if ns.UpgradeTag then _, words = ns.UpgradeTag(itemID) end
@@ -1525,7 +1553,11 @@ events:SetScript("OnEvent", function(_, event, name)
         C_Timer.After(1, function() ns.Try("RecordCharacter", ns.RecordCharacter) end)
     elseif event == "PLAYER_LOGIN" then
         ns.Try("PruneHistory", ns.PruneHistory)
-        if C_Timer and C_Timer.After then C_Timer.After(10, ns.CheckAccountSoon) end
+        if C_Timer and C_Timer.After then
+            C_Timer.After(10, ns.CheckAccountSoon)
+            -- Again once everything has loaded: hit and such can read 0 at first.
+            C_Timer.After(10, function() ns.Try("RecordCharacter", ns.RecordCharacter) end)
+        end
         ns.Try("RecordCharacter", ns.RecordCharacter)
         if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
                 and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
