@@ -1,5 +1,10 @@
 # AuctionMate
 
+## 1.22.4
+
+- **GatherLog can show AuctionMate's prices:** what an ore or herb is worth, right above it when you're close enough to gather it (GatherLog 0.39.0).
+- **Easier to find in the game's addon list:** it now sits under one heading with the other addons, Bizzal's Forever Toolkit.
+
 ## 1.22.3
 
 - **Fixed: with a controller connected, the chat box could lose the keyboard while you were typing,** and your next keys opened windows instead. The check that frees a stuck controller now waits until you are done typing.

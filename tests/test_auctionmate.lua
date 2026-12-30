@@ -81,6 +81,7 @@ check(ns.SuggestedPrice(2589) == 99 and BigText():find("Price it at", 1, true) a
 check(NoteText():find("Lowest listed: 1c 0c", 1, true) or NoteText():find("Lowest listed: 1s", 1, true) or NoteText():find("Lowest listed: 100c", 1, true) or NoteText():find("Lowest listed:", 1, true),
     "a line above Post says the lowest listing: " .. NoteText())
 check(ns.UsualPrice(2589) == 100, "and the lowest is remembered as today's price")
+check(AuctionMate_PriceOf(2589) == 100 and AuctionMate_PriceOf(999999) == nil and AuctionMate_PriceOf(nil) == nil, "and other addons can ask for it")
 
 -- Type the suggestion and the line says so.
 sell.PriceInput.amount = 99
@@ -3047,4 +3048,14 @@ do
     check(copy.how:GetText():find("Press Ctrl+C", 1, true) and focus == 1, "mouse: the bug report page as before")
     copy:Hide()
     ns.PadHints.PadUI = was
+end
+
+-- A price last seen over 30 days ago is not given to other addons.
+do
+    local usual = ns.UsualPrice
+    ns.UsualPrice = function() return 50, "AuctionMate", 1, time() - 40 * 86400 end
+    check(AuctionMate_PriceOf(2589) == nil, "price for others: not one 40 days old")
+    ns.UsualPrice = function() return 50, "AuctionMate", 1, time() - 5 * 86400 end
+    check(AuctionMate_PriceOf(2589) == 50, "price for others: one 5 days old is fine")
+    ns.UsualPrice = usual
 end

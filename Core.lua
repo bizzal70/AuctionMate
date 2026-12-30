@@ -1433,6 +1433,15 @@ function ns.StripLines(tip, itemID, link)
     end
 end
 
+-- For GatherLog, which shows what an ore or herb is worth above its node:
+-- the usual auction price of one, or nil when it was last seen over 30 days ago.
+function AuctionMate_PriceOf(itemID)
+    if not (ns.db and type(itemID) == "number") then return nil end
+    local each, _, _, seen = ns.UsualPrice(itemID)
+    if type(seen) == "number" and time() - seen > 30 * 86400 then return nil end
+    return each
+end
+
 -- For SwiftQuest and JunkMate, whose lines on the same tooltip would say it
 -- again, or say how to sell a thing you are about to buy.
 function AuctionMate_SaysForYou(tooltip, link)
