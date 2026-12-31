@@ -3,7 +3,7 @@
 ## Notes: A clean auction house window for keyboard, controller and touch: fills in a price for what you sell, shows the usual price, keeps shopping lists, says which of your auctions are undercut, and shows crafting cost and profit. Type /auctionmate.
 ## Author: bizzal70
 ## Category: Bizzal's Forever Toolkit
-## Version: 1.22.4
+## Version: 1.22.5
 ## SavedVariables: AuctionMateDB
 ## X-Curse-Project-ID: 1838071
 ## IconTexture: Interface\Icons\INV_Misc_Coin_04

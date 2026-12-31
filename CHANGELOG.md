@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.22.5
+
+- **Fixed: the controller's yellow arrow could float outside the window** when a list was scrolled with the mouse wheel or the scroll bar. The cursor now moves along to the nearest line you can see.
+
 ## 1.22.4
 
 - **GatherLog can show AuctionMate's prices:** what an ore or herb is worth, right above it when you're close enough to gather it (GatherLog 0.39.0).
