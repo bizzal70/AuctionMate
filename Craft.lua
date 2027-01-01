@@ -348,10 +348,22 @@ function ns.PlanRecipe(recipe)
     local count = AltGlance_PlanAdd(ProfessionName(), { name = recipe.name, reagents = recipe.reagents }, 1)
     if count then
         ns.Print(("Planned %s x%d here. Your other characters holding the reagents are reminded to send them when you log in to them (AltGlance)."):format(recipe.name or "it", count))
+        ns.CraftSaid(recipe, "plan", "Planned for your alts" .. (count > 1 and (" (x%d)"):format(count) or ""))
+    else
+        ns.CraftSaid(recipe, "plan", "AltGlance couldn't plan this one", true)
     end
     return count
 end
 panel.plan:SetScript("OnClick", function() ns.PlanRecipe(ns.SelectedRecipe()) end)
+
+-- What a press did, in a few words under the buttons (chat, often behind
+-- the window, has the details). It stays until another recipe is picked or
+-- another button pressed; with no room below, it's on the button itself.
+local done
+function ns.CraftSaid(recipe, button, text, bad)
+    done = recipe and recipe.name and { name = recipe.name, button = button, text = text, bad = bad or false } or nil
+    if ns.RefreshCraft then ns.Try("RefreshCraft", ns.RefreshCraft) end
+end
 
 -- Adds one craft's reagents to the current shopping list (or a new
 -- "Crafting" list).
@@ -364,7 +376,10 @@ function ns.AddRecipeToList(recipe)
         else buy[#buy + 1] = reagent end
     end
     if #vendor > 0 then ns.Print(("Buy from a vendor: %s."):format(table.concat(vendor, ", "))) end
-    if #buy == 0 then return nil end
+    if #buy == 0 then
+        ns.CraftSaid(recipe, "shop", "Nothing added: vendors sell it all")
+        return nil
+    end
     local list = ns.CurrentList() or ns.NewList("Crafting")
     local names = {}
     for _, reagent in ipairs(buy) do
@@ -373,6 +388,9 @@ function ns.AddRecipeToList(recipe)
     end
     ns.Print(("Added %s to %s. Open it at the auction house, or with /auctionmate lists."):format(table.concat(names, ", "), list.name))
     if ns.RefreshShopping then ns.RefreshShopping() end
+    local times = done and done.button == "shop" and done.name == recipe.name and done.list == list.name and done.times + 1 or 1
+    ns.CraftSaid(recipe, "shop", "Added to " .. list.name .. (times > 1 and (" (x%d)"):format(times) or ""))
+    if done then done.list, done.times = list.name, times end
     return list
 end
 
@@ -478,7 +496,14 @@ end
 
 local function Stop(text)
     if fetching then fetching:Cancel(); fetching = nil end
-    if text then ns.Print(text) end
+    if text then
+        ns.Print(text)
+        -- In the cost panel too, when it was asked for there.
+        if done and done.button == "bank" then
+            done.bad = not text:find("^Took out")
+            done.text = done.bad and "Not all of it: see chat" or "Taken out of the bank"
+        end
+    end
     -- BagMate's Recipes tab says it too, and lists again.
     if type(BagMate_RecipesDone) == "function" then pcall(BagMate_RecipesDone, text) end
     if ns.RefreshCraft then ns.Try("RefreshCraft", ns.RefreshCraft) end
@@ -562,6 +587,7 @@ function ns.FetchRecipeFromBank(recipe)
     local plan = ns.BankFetchPlan(recipe)
     if #plan == 0 then
         ns.Print("Your bank has none of what's missing for this.")
+        ns.CraftSaid(recipe, "bank", "Your bank has none of it", true)
         return nil
     end
     local wanted, names = {}, {}
@@ -570,11 +596,14 @@ function ns.FetchRecipeFromBank(recipe)
         names[#names + 1] = ("%s x%d"):format(ItemName(step.id), step.take)
     end
     if bankOpen then
-        ns.TakeFromBank(wanted)
+        if ns.TakeFromBank(wanted) then ns.CraftSaid(recipe, "bank", "Taking it out of the bank...")
+        elseif fetching then ns.CraftSaid(recipe, "bank", "Still taking things out of the bank...")
+        else ns.CraftSaid(recipe, "bank", "Not in a fight: try again after it", true) end
         return "now"
     end
     ns.RememberRecipe(recipe, true)
     ns.Print(("%s is on AuctionMate's list beside your bank: next time you open it, press it there to take %s."):format(recipe.name or "This recipe", table.concat(names, ", ")))
+    ns.CraftSaid(recipe, "bank", "On the list for your next bank visit")
     return "later"
 end
 
@@ -643,6 +672,11 @@ panel.note = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 panel.note:SetWidth(WIDTH - 20)
 panel.note:SetJustifyH("LEFT")
 panel.note:SetWordWrap(true)
+panel.done = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+panel.done:SetWidth(WIDTH - 20)
+panel.done:SetJustifyH("CENTER")
+panel.done:SetWordWrap(false)
+panel.done:Hide()
 
 local function Money(copper) return copper and ns.MoneyText(copper) or "|cff808080no price|r" end
 
@@ -833,7 +867,30 @@ function ns.RefreshCraft()
     else
         panel.bank:Hide()
     end
-    panel:SetHeight(-bottom + 34)
+    -- What the last press did, for this recipe.
+    if done and done.name ~= recipe.name then done = nil end
+    local height = -bottom + 34
+    panel.done:SetShown(done ~= nil)
+    if done then
+        panel.done:SetText(done.text)
+        if done.bad then panel.done:SetTextColor(1, 0.55, 0.45) else panel.done:SetTextColor(0.4, 0.9, 0.4) end
+        panel.done:ClearAllPoints()
+        panel.done:SetPoint("TOPLEFT", 10, bottom - 32)
+        local more = 20
+        local dock = Dock()
+        local okRoom, room = pcall(function() return dock and dock:GetHeight() end)
+        room = okRoom and Number(room) or nil
+        if room and room > 0 and height + more > room then
+            -- No room below: on the button that was pressed.
+            panel.done:Hide()
+            local button = panel[done.button]
+            button.label:SetText(done.text)
+            if done.bad then button.label:SetTextColor(1, 0.55, 0.45) else button.label:SetTextColor(0.4, 0.9, 0.4) end
+        else
+            height = height + more
+        end
+    end
+    panel:SetHeight(height)
     Anchor(window)
     panel:Show()
     return figures

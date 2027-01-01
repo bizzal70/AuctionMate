@@ -1,5 +1,9 @@
 # AuctionMate
 
+## 1.23.0
+
+- **The cost and profit panel now says when a press worked,** right under its buttons: "Added to List 1", "Planned for your alts" or "Taken out of the bank". Press again and it counts along. Before, only chat said so, often behind the window.
+
 ## 1.22.6
 
 - **Fixed: without JunkMate, some auction prices could be far too high.** AuctionMate could read the auction house before the game had sent the whole list, miss the cheap listings and keep an overpriced one. It now waits until the list is complete. (With JunkMate installed, JunkMate does the reading: update that to 0.58.3 for the same fix.)

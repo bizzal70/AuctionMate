@@ -402,6 +402,7 @@ do
     panel.bank.__scripts.OnClick(panel.bank)
     check(ns.db.recipes[1].asked and Total(2589, false) == 1
         and PRINTED[#PRINTED]:find("on AuctionMate's list beside your bank", 1, true), "away from the bank, it's marked for the bank's list, nothing moves: " .. PRINTED[#PRINTED])
+    check(panel.done:IsShown() and panel.done:GetText() == "On the list for your next bank visit", "said: noted for the bank: " .. tostring(panel.done:GetText()))
     ns.db.recipes[#ns.db.recipes + 1] = { name = "Other Thing", reagents = { { id = 9999, n = 1 } }, seen = 1 }
     ns.BankOpenChanged(true)
     local timers = AFTERS; AFTERS = {}
@@ -422,6 +423,7 @@ do
     panel.bank.__scripts.OnClick(panel.bank)
     Run()
     check(Total(2589, false) == 4 and Total(2320, false) == 2, "and at the bank it happens straight away")
+    check(panel.done:GetText() == "Taken out of the bank", "said: what came out of the bank: " .. tostring(panel.done:GetText()))
     -- BagMate's Recipes tab: the same list, through AuctionMate's API.
     local got = AuctionMate_BankRecipes()
     check(#got == 1 and got[1].name == recipe.name and #got[1].takes == 2 and got[1].takes[1].take == 2,
@@ -444,6 +446,42 @@ do
     SLOTS[-1] = {}
     ns.RefreshCraft()
     check(not panel.bank:IsShown(), "with nothing useful in the bank, no button")
+    -- A few words under the buttons when a press worked (1.23.0).
+    do
+        local savedLists, savedIndex = ns.db.lists, ns.db.listIndex
+        ns.db.lists, ns.db.listIndex = nil, nil
+        panel.shop.__scripts.OnClick(panel.shop)
+        check(panel.done:IsShown() and panel.done:GetText() == "Added to Crafting", "said: what went where: " .. tostring(panel.done:GetText()))
+        panel.shop.__scripts.OnClick(panel.shop)
+        check(panel.done:GetText() == "Added to Crafting (x2)", "said: pressing again counts along: " .. tostring(panel.done:GetText()))
+        local dock = CreateFrame("Frame"); dock.GetHeight = function() return 60 end
+        local realDock = CraftingMate_Dock
+        CraftingMate_Dock = function() return dock end
+        ns.RefreshCraft()
+        check(not panel.done:IsShown() and panel.shop.label:GetText() == "Added to Crafting (x2)", "said: no room below, so on the button")
+        dock.GetHeight = function() return 2000 end
+        ns.RefreshCraft()
+        check(panel.done:IsShown() and panel.shop.label:GetText():find("add to shopping list", 1, true), "said: with room, below, and the button keeps its own words")
+        CraftingMate_Dock = realDock
+        local realPlan, planned = AltGlance_PlanAdd, 0
+        AltGlance_PlanAdd = function() planned = planned + 1; return planned end
+        ns.PlanRecipe(recipe)
+        check(panel.done:GetText() == "Planned for your alts", "said: planned for your alts")
+        ns.PlanRecipe(recipe)
+        check(panel.done:GetText() == "Planned for your alts (x2)", "said: and how many")
+        AltGlance_PlanAdd = function() return nil end
+        ns.PlanRecipe(recipe)
+        check(panel.done:GetText() == "AltGlance couldn't plan this one", "said: when it couldn't be planned")
+        AltGlance_PlanAdd = realPlan
+        local realSelected = ns.SelectedRecipe
+        ns.SelectedRecipe = function() return { name = "Something Else", out = recipe.out, made = 1, reagents = recipe.reagents } end
+        ns.RefreshCraft()
+        check(not panel.done:IsShown(), "said: gone with another recipe")
+        ns.SelectedRecipe = realSelected
+        ns.RefreshCraft()
+        check(not panel.done:IsShown(), "said: and it doesn't come back")
+        ns.db.lists, ns.db.listIndex = savedLists, savedIndex
+    end
     C_Item.GetItemCount, C_Container, C_Timer.NewTicker = realCount, realContainer, realTicker
     C_Item.GetItemMaxStackCountByID = nil
     ns.RefreshCraft()
