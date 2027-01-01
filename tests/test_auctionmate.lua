@@ -198,6 +198,8 @@ check(asked == 1 and PRINTED[#PRINTED]:find("Reading auction prices", 1, true), 
 Fire("REPLICATE_ITEM_LIST_UPDATE")
 Fire("REPLICATE_ITEM_LIST_UPDATE")   -- the game can say it twice: read once
 RunAfters()
+check(ns.scan.reading and not (ns.db.latest and ns.db.latest["Forever-Alliance"] and ns.db.latest["Forever-Alliance"][2842]), "not read before the list has stopped growing")
+for _ = 1, 10 do RunAfters() end
 local reads = 0
 for _, line in ipairs(PRINTED) do if line:find("Auction prices read:", 1, true) then reads = reads + 1 end end
 check(reads == 1 and PRINTED[#PRINTED]:find("Auction prices read: 2 items", 1, true), "and notes the lowest price each, reading once: " .. PRINTED[#PRINTED])
@@ -2512,6 +2514,41 @@ do
     check(ns.UsualPrice(880003) == nil and ns.UsualPrice(880001) == nil, "prices more than 30 days old aren't used")
     ns.PruneHistory()
     check(ns.db.latest[key] == nil and ns.db.latestOld[key] == nil, "and are pruned away")
+
+    -- A short read: its silly prices don't replace recent ones.
+    do
+        ns.db.latest, ns.db.latestAt, ns.db.latestOld, ns.db.readItems, ns.db.readShort = {}, nil, nil, nil, nil
+        local whole = {}
+        for i = 1, 400 do whole[700000 + i] = 50 end
+        local _, short = ns.StoreFullRead(whole)
+        check(not short and ns.db.readItems[key] == 400, "short read: how many items a read has is kept")
+        clock = clock + 3600
+        local few = { [700001] = 250000, [700002] = 20, [799999] = 7 }
+        _, short = ns.StoreFullRead(few)
+        check(short and ns.UsualPrice(700001) == 50, "short read: a silly price doesn't replace a recent one")
+        check(ns.UsualPrice(700002) == 20 and ns.UsualPrice(799999) == 7 and ns.UsualPrice(700300) == 50, "short read: a lower price and a new one count, the rest stay")
+        clock = clock + 3600
+        ns.StoreFullRead(few)
+        check(ns.UsualPrice(700001) == 50, "short read: nor the second time")
+        clock = clock + 3600
+        _, short = ns.StoreFullRead(few)
+        check(not short and ns.UsualPrice(700001) == 250000, "short read: three in a row, and it is that empty")
+        ns.StoreFullRead(whole)
+        _, short = ns.StoreFullRead({ [700001] = 900 }, true)
+        check(short and ns.UsualPrice(700001) == 50, "cut off: only a part, so the same")
+        -- One left from before this version goes, once.
+        local day = math.floor(clock / 86400)
+        local bad, left = {}, {}
+        for i = 1, 100 do bad[i] = 250000 end
+        for i = 101, 500 do left[i] = 50 end
+        ns.db.latest, ns.db.latestAt, ns.db.latestOld, ns.db.readItems = { [key] = bad }, { [key] = clock }, { [key] = { [day - 1] = left } }, nil
+        ns.PruneHistory()
+        check(ns.UsualPrice(5) == nil and ns.UsualPrice(200) == 50, "old short read: its prices go, the others stay")
+        ns.db.latest, ns.db.latestAt, ns.db.latestOld, ns.db.readItems = { [key] = left }, { [key] = clock }, { [key] = { [day - 1] = bad } }, nil
+        ns.PruneHistory()
+        check(ns.UsualPrice(200) == 50 and ns.db.readItems[key] == 400, "old short read: a whole read loses nothing")
+        ns.db.latest, ns.db.latestAt, ns.db.latestOld, ns.db.readItems, ns.db.readShort = {}, {}, {}, nil, nil
+    end
 
     -- Undated prices go 30 days after they were first found undated.
     ns.db.latest[key] = { [880004] = 9 }

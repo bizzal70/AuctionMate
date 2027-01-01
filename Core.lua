@@ -243,10 +243,32 @@ function ns.PruneHistory()
             if next(items) == nil and key ~= current then history[key] = nil end
         end
     end
-    for _, name in ipairs({ "latest", "latestAt", "latestOld", "latestUnknown" }) do
+    for _, name in ipairs({ "latest", "latestAt", "latestOld", "latestUnknown", "readItems", "readShort" }) do
         if type(ns.db[name]) == "table" then
             for key in pairs(ns.db[name]) do
                 if type(key) == "string" and key:sub(1, 1) == "-" and key ~= current then ns.db[name][key] = nil end
+            end
+        end
+    end
+    -- A last read from before 1.22.6 that was a short one: far fewer items
+    -- than the day before had left over. Its prices go, once.
+    if type(ns.db.latest) == "table" then
+        local usual = Dates("readItems")
+        for key, items in pairs(ns.db.latest) do
+            if type(items) == "table" and usual[key] == nil then
+                local now, most = 0, 0
+                for itemID in pairs(items) do if type(itemID) == "number" then now = now + 1 end end
+                for _, left in pairs(type(ns.db.latestOld) == "table" and type(ns.db.latestOld[key]) == "table" and ns.db.latestOld[key] or {}) do
+                    local count = 0
+                    for itemID in pairs(type(left) == "table" and left or {}) do if type(itemID) == "number" then count = count + 1 end end
+                    most = math.max(most, count)
+                end
+                if now >= 50 and most >= 200 and now < most * 0.5 then
+                    usual[key] = most
+                    ns.db.latest[key], Dates("latestAt")[key] = nil, nil
+                elseif now >= 200 then
+                    usual[key] = now
+                end
             end
         end
     end
@@ -299,12 +321,41 @@ local STALE_DAYS = 3                 -- history this old gives way to a fresher 
 -- A full read has finished: `low` is { [itemID] = copper each } for every
 -- item listed now. It replaces the last read; what that read had and this
 -- one doesn't keep their price under the day they were last seen.
-function ns.StoreFullRead(low)
+--
+-- A read that got only part of the list sees some things only at a silly
+-- price (Linen Cloth at 25 gold, JunkMate, 30 Dec 2026): fewer than half the
+-- items a read usually has, or `part` (known to be cut off). Then a price
+-- from the last week stays when the new one is higher. Three short reads in
+-- a row, and the auction house really is that empty. Also returns whether it
+-- was a short one.
+local SHORT, ENOUGH, SHORT_IN_A_ROW, STANDS = 0.5, 200, 3, 7 * 86400
+local FlatPrice
+local function CountItems(items)
+    local count = 0
+    for itemID in pairs(items) do if type(itemID) == "number" then count = count + 1 end end
+    return count
+end
+function ns.StoreFullRead(low, part)
     local key = ns.RealmKey()
     local old, oldAt = ns.LatestStore(), Dates("latestAt")[key]
+    local usual, shorts, size = Dates("readItems"), Dates("readShort"), CountItems(low)
+    local short = part and true or false
+    if not short then
+        local before = tonumber(usual[key]) or CountItems(old)
+        if before >= ENOUGH and size < before * SHORT then
+            usual[key] = before
+            shorts[key] = (tonumber(shorts[key]) or 0) + 1
+            short = shorts[key] < SHORT_IN_A_ROW
+        end
+        if not short then usual[key], shorts[key] = size, nil end
+    end
     local fresh, count = {}, 0
     for itemID, each in pairs(low) do
-        fresh[itemID] = math.floor(each + 0.5)
+        each = math.floor(each + 0.5)
+        local had, at
+        if short then had, at = FlatPrice(itemID) end
+        -- (left out, its last price is kept below, under its own day)
+        if not (had and at and each > had and time() - at < STANDS) then fresh[itemID] = each end
         if type(itemID) == "number" then count = count + 1 end   -- an ending isn't another item
     end
     -- Undated prices (from before 1.9.0) that weren't seen again are of no
@@ -323,13 +374,13 @@ function ns.StoreFullRead(low)
     Dates("latestAt")[key] = time()
     Dates("latestUnknown")[key] = nil
     ns.priceVersion = (ns.priceVersion or 0) + 1
-    return count
+    return count, short
 end
 
 -- AuctionMate's own full-read price for an item, and when it was read
 -- (nil: before 1.9.0, date unknown), or nil when it has none, or only one
 -- older than 30 days.
-local function FlatPrice(itemID)
+function FlatPrice(itemID)
     local key = ns.RealmKey()
     local latest = type(ns.db.latest) == "table" and ns.db.latest[key]
     local flat = type(latest) == "table" and latest[itemID]

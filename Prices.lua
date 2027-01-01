@@ -59,7 +59,7 @@ local function Clock()
     return debugprofilestop and debugprofilestop() or (GetTime and GetTime() * 1000) or 0
 end
 
-local function ReadReplicate()
+local function ReadReplicate(part)
     local total = C_AuctionHouse.GetNumReplicateItems()
     if type(total) ~= "number" then scanning, reading = false, false; ns.scan.reading = false; return end
     local low, index = {}, 0
@@ -80,7 +80,13 @@ local function ReadReplicate()
             index = index + 1
             if index % 50 == 0 and Clock() - started > BUDGET_MS then break end
         end
-        ns.scan.done = index
+        -- More came while it was reading: on to those too. Less: the game
+        -- took the list away (the auction house was closed).
+        local there = C_AuctionHouse.GetNumReplicateItems()
+        if Usable(there) and type(there) == "number" then
+            if there > total then total = there elseif there < total then part, total = true, math.min(total, index) end
+        end
+        ns.scan.done, ns.scan.total = index, total
         if index < total then
             C_Timer.After(0, Step)
         else
@@ -88,13 +94,44 @@ local function ReadReplicate()
             ns.scan.reading, ns.scan.finished = false, time()
             -- One latest price per item, and when the read was: the saved
             -- data stays small, and old prices can say how old they are.
-            local count = ns.StoreFullRead(low)
+            local count, short = ns.StoreFullRead(low, part)
             ns.scan.items = count
-            if not quietRead then ns.Print(("Auction prices read: %d items."):format(count)) end
+            if not quietRead then
+                ns.Print(short and ("Auction prices read: only %d items this time, so prices that looked higher were left as they were."):format(count)
+                    or ("Auction prices read: %d items."):format(count))
+            end
             quietRead = false
         end
     end
     Step()
+end
+
+-- The game may send the list in parts, and says so after the first. Read once
+-- no more has come for two seconds; after half a minute, what there is.
+local LOOK_EVERY, STILL, LOOKS = 0.5, 4, 60
+local arrived = false        -- the game said something changed since the last look
+local function WaitForAll()
+    local last, still, looks = -1, 0, 0
+    local function Done(part)
+        if not ns.Try("ReadReplicate", ReadReplicate, part) then scanning, reading = false, false; ns.scan.reading = false end
+    end
+    local function Look()
+        local total = C_AuctionHouse.GetNumReplicateItems()
+        total = Usable(total) and type(total) == "number" and total or 0
+        looks = looks + 1
+        if total < last then
+            -- Taken away before it was read: nothing to go by.
+            scanning, reading = false, false
+            ns.scan.reading = false
+            return
+        end
+        still = (total == last and not arrived) and still + 1 or 0
+        last, arrived = total, false
+        if still >= STILL and (total > 0 or looks >= LOOKS / 3) then Done(false)
+        elseif looks >= LOOKS then Done(true)
+        else C_Timer.After(LOOK_EVERY, Look) end
+    end
+    Look()
 end
 
 -- The line in the window's header: how the full read of the auction house
@@ -263,10 +300,12 @@ events:SetScript("OnEvent", function(_, event, added)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         reread:Hide()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
-        -- The game can say this more than once for one read: read it once.
+        -- The game can say this more than once for one read: read it once,
+        -- when all of it is there.
+        arrived = true
         if scanning and not reading then
             reading = true
-            if not ns.Try("ReadReplicate", ReadReplicate) then scanning, reading = false, false; ns.scan.reading = false end
+            if not ns.Try("WaitForAll", WaitForAll) then scanning, reading = false, false; ns.scan.reading = false end
         end
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
         ns.Try("NoteBrowse", ns.NoteBrowse, added)

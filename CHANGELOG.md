@@ -1,5 +1,11 @@
 # AuctionMate
 
+## 1.22.6
+
+- **Fixed: without JunkMate, some auction prices could be far too high.** AuctionMate could read the auction house before the game had sent the whole list, miss the cheap listings and keep an overpriced one. It now waits until the list is complete. (With JunkMate installed, JunkMate does the reading: update that to 0.58.3 for the same fix.)
+- When a read still finds less than half of what it usually does, prices from the last week are no longer raised by it. Three such reads in a row and it takes the auction house to be that empty.
+- If your last read was one of those, its prices are forgotten once. Open the auction house and wait for "Auction prices read" to fill them in again.
+
 ## 1.22.5
 
 - **Fixed: the controller's yellow arrow could float outside the window** when a list was scrolled with the mouse wheel or the scroll bar. The cursor now moves along to the nearest line you can see.
