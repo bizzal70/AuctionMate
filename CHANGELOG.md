@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.24.0
+
+- **"Buy these" adds only what you're short of.** With 6 Clam Meat in your bags or bank and 1 needed, it stays off your shopping list. Each press after the first is for one more craft, and a reagent goes on the list once you run short of it.
+- **Shopping lists count what's in your bank too,** so you don't buy what you already own. Before, only your bags counted.
+- When everything missing comes from a vendor, it says so under the button: "Nothing added: a vendor sells the rest".
+- **The Sell tab shows full item names.** The list is a little wider, and a long name takes a second line. Before, "Handstitched Leather Belt" and "Handstitched Leather Pants" both read "Handstitched Leath...".
+
 ## 1.23.0
 
 - **The cost and profit panel now says when a press worked,** right under its buttons: "Added to List 1", "Planned for your alts" or "Taken out of the bank". Press again and it counts along. Before, only chat said so, often behind the window.

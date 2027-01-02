@@ -190,7 +190,8 @@ do
         local on = chosen ~= nil
         for _, part in ipairs({ lessButton, moreButton, searchButton, removeButton }) do part:SetShown(on); part:Allow(on) end
         chosenName:SetText(on and chosen.name or (current and #current.items > 0 and "Choose something on the list." or ""))
-        wantText:SetText(on and ("Want %d, have %d"):format(chosen.want, ns.HaveCount(chosen)) or "")
+        local banked = on and ns.HaveInBank(chosen) or 0
+        wantText:SetText(on and (("Want %d, have %d"):format(chosen.want, ns.HaveCount(chosen)) .. (banked > 0 and (" (%d in bank)"):format(banked) or "")) or "")
     end
 
     function view.build(_, parent)

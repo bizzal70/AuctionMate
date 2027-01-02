@@ -301,7 +301,7 @@ end
 panel.shop:SetScript("OnEnter", function(self)
     if not ns.PadHints.Own(self, "ANCHOR_RIGHT") then return end
     GameTooltip:AddLine(self.label:GetText())
-    GameTooltip:AddLine("Puts one craft's reagents on your shopping list (a press each). At the auction house the list shows what you want, what you have and what's left to buy. Things a vendor sells are named in chat instead, once you've opened that vendor's shop.", 1, 1, 1, true)
+    GameTooltip:AddLine("Puts what you're short of for one more craft on your shopping list (a press each). What you have enough of stays off. At the auction house the list shows what you want, what you have and what's left to buy. Things a vendor sells are named in chat instead, once you've opened that vendor's shop.", 1, 1, 1, true)
     GameTooltip:Show()
 end)
 panel.shop:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -365,33 +365,75 @@ function ns.CraftSaid(recipe, button, text, bad)
     if ns.RefreshCraft then ns.Try("RefreshCraft", ns.RefreshCraft) end
 end
 
--- Adds one craft's reagents to the current shopping list (or a new
--- "Crafting" list).
+-- Puts on the current shopping list (or a new "Crafting" list) what the
+-- bags and bank are short of for one more craft than they can make now; each press
+-- after that is for one more. What you already have enough of stays off.
+-- A list's "want" counts what you have too, so an item goes on with
+-- the total needed, on top of what the list wanted for something else.
+local run                  -- the presses so far: { name, list, crafts, base, left, have }
+local function Owned(itemID) return ns.HaveCount({ id = itemID }) end
+
 function ns.AddRecipeToList(recipe)
     if not (recipe and ns.AddToList) then return nil end
+    local list = ns.CurrentList()
+    local function Wanted(id)
+        for _, item in ipairs(list and list.items or {}) do if item.id == id then return Number(item.want) or 0 end end
+        return 0
+    end
+    -- The same run of presses, unless the bags or the list changed since.
+    local same = run and run.name == recipe.name and run.list == list
+    for _, reagent in ipairs(recipe.reagents) do
+        if same and (run.have[reagent.id] ~= Owned(reagent.id) or run.left[reagent.id] ~= Wanted(reagent.id)) then same = false end
+    end
+    if same then
+        run.crafts = run.crafts + 1
+    else
+        local can
+        for _, reagent in ipairs(recipe.reagents) do
+            local n = math.floor(Owned(reagent.id) / math.max(1, reagent.n))
+            can = can and math.min(can, n) or n
+        end
+        run = { name = recipe.name, can = can or 0, crafts = 1, base = {}, left = {}, have = {} }
+        for _, reagent in ipairs(recipe.reagents) do
+            run.base[reagent.id] = math.max(Wanted(reagent.id), reagent.n * run.can)
+        end
+    end
     -- What vendors sell stays off the auction house list.
     local buy, vendor = {}, {}
     for _, reagent in ipairs(recipe.reagents) do
-        if ns.VendorSells(reagent.id) then vendor[#vendor + 1] = ("%s x%d"):format(ItemName(reagent.id), reagent.n)
-        else buy[#buy + 1] = reagent end
+        local have = Owned(reagent.id)
+        if ns.VendorSells(reagent.id) then
+            local short = reagent.n * (run.can + run.crafts) - have
+            if short > 0 then vendor[#vendor + 1] = ("%s x%d"):format(ItemName(reagent.id), short) end
+        else
+            local total = run.base[reagent.id] + reagent.n * run.crafts
+            local more = total - Wanted(reagent.id)
+            if total > have and more > 0 then buy[#buy + 1] = { id = reagent.id, more = more, short = total - have } end
+        end
     end
     if #vendor > 0 then ns.Print(("Buy from a vendor: %s."):format(table.concat(vendor, ", "))) end
-    if #buy == 0 then
-        ns.CraftSaid(recipe, "shop", "Nothing added: vendors sell it all")
-        return nil
+    if #buy > 0 then
+        list = list or ns.NewList("Crafting")
+        local names = {}
+        for _, reagent in ipairs(buy) do
+            local item = ns.AddToList(list, reagent.id, ItemName(reagent.id), reagent.more)
+            names[#names + 1] = ("%s x%d"):format(item.name, reagent.short)
+        end
+        ns.Print(("On %s, still to buy: %s. Open it at the auction house, or with /auctionmate lists."):format(list.name, table.concat(names, ", ")))
+        if ns.RefreshShopping then ns.RefreshShopping() end
     end
-    local list = ns.CurrentList() or ns.NewList("Crafting")
-    local names = {}
-    for _, reagent in ipairs(buy) do
-        local item = ns.AddToList(list, reagent.id, ItemName(reagent.id), reagent.n)
-        names[#names + 1] = ("%s x%d"):format(item.name, reagent.n)
+    run.list = list
+    for _, reagent in ipairs(recipe.reagents) do
+        run.have[reagent.id], run.left[reagent.id] = Owned(reagent.id), Wanted(reagent.id)
     end
-    ns.Print(("Added %s to %s. Open it at the auction house, or with /auctionmate lists."):format(table.concat(names, ", "), list.name))
-    if ns.RefreshShopping then ns.RefreshShopping() end
-    local times = done and done.button == "shop" and done.name == recipe.name and done.list == list.name and done.times + 1 or 1
-    ns.CraftSaid(recipe, "shop", "Added to " .. list.name .. (times > 1 and (" (x%d)"):format(times) or ""))
-    if done then done.list, done.times = list.name, times end
-    return list
+    local times = run.crafts > 1 and (" (x%d)"):format(run.crafts) or ""
+    if #buy > 0 then
+        ns.CraftSaid(recipe, "shop", "Added to " .. list.name .. times)
+        return list
+    end
+    local count = run.can + run.crafts
+    ns.CraftSaid(recipe, "shop", #vendor > 0 and ("Nothing added%s: a vendor sells the rest"):format(times) or ("You have enough for %d"):format(count))
+    return nil
 end
 
 ----------------------------------------------------------------------------

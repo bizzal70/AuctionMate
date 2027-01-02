@@ -405,9 +405,9 @@ end
 
 function view.build(_, parent)
     bags = H.List(parent, {
-        icon = true, nameTitle = "In your bags",
+        icon = true, nameTitle = "In your bags", wrapName = true,
         columns = {
-            { key = "count", title = "Have", width = 48 },
+            { key = "count", title = "Have", width = 40 },
             { key = "worth", title = "Usual, each", width = 112 },
         },
         fill = function(row, candidate)
@@ -427,10 +427,10 @@ function view.build(_, parent)
     })
     bags.frame:SetPoint("TOPLEFT", 0, 0)
     bags.frame:SetPoint("BOTTOMLEFT", 0, 0)
-    bags.frame:SetWidth(400)
+    bags.frame:SetWidth(424)
 
     panel = H.Panel(parent)
-    panel:SetPoint("TOPLEFT", 408, 0)
+    panel:SetPoint("TOPLEFT", 432, 0)
     panel:SetPoint("BOTTOMRIGHT", 0, 0)
     emptyText = H.Text(panel, "GameFontHighlight", "CENTER")
     emptyText:SetPoint("TOPLEFT", 30, -60)
@@ -446,11 +446,11 @@ function view.build(_, parent)
     icon:SetSize(36, 36)
     name = H.Text(body, "GameFontNormalLarge")
     name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -2)
-    name:SetWidth(420)
+    name:SetWidth(402)
     name:SetWordWrap(false)
     facts = H.Text(body, "GameFontHighlight")
     facts:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -4)
-    facts:SetWidth(420)
+    facts:SetWidth(402)
     facts:SetWordWrap(false)
 
     qtyLabel = H.Text(body, "GameFontHighlight")

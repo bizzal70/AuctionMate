@@ -342,7 +342,10 @@ do
     check(rows[2].vendor and rows[2].each == 10 and not rows[1].vendor, "the craft costs the vendor's price for it")
     local realAdd, added = ns.AddToList, {}
     ns.AddToList = function(_, id, name) added[#added + 1] = id; return { name = name } end
+    local heldCount = C_Item.GetItemCount
+    C_Item.GetItemCount = function() return 0 end
     ns.AddRecipeToList(recipe)
+    C_Item.GetItemCount = heldCount
     check(#added == 1 and added[1] == 2589 and PRINTED[#PRINTED - 1]:find("Buy from a vendor: Coarse Thread x1.", 1, true), "only the rest goes on the list, the vendor's is named: " .. tostring(PRINTED[#PRINTED - 1]))
     ns.AddToList = realAdd
     ns.db.vendorSells, C_MerchantFrame, GetMerchantNumItems, GetMerchantItemID = nil, realMerchant, nil, nil
@@ -699,10 +702,58 @@ C_Item.GetItemInfoInstant = nil
 BAG[2770] = nil
 
 -- From the crafting panel (the older profession window is still faked).
+local held = BAG[2589]
+local function Want(list, id) for _, item in ipairs(list.items) do if item.id == id then return item.want end end return 0 end
 local list = ns.AddRecipeToList(ns.SelectedRecipe())
-check(list and list.name == "Crafting" and #list.items == 2 and list.items[1].want == 2, "the crafting panel adds the reagents to a Crafting list")
+check(list and list.name == "Crafting" and #list.items == 1 and Want(list, 2320) == 1, "short: the crafting panel adds only what the bags are short of (3 Linen Cloth held, 2 needed)")
 ns.AddRecipeToList(ns.SelectedRecipe())
-check(#list.items == 2 and list.items[1].want == 4 and list.items[2].want == 2, "pressing again adds another craft's worth")
+check(#list.items == 2 and Want(list, 2589) == 4 and Want(list, 2320) == 2, "short: pressing again is for one more craft, and now the cloth runs short too")
+do
+    local recipe, real = ns.SelectedRecipe(), ns.db.lists
+    local saved, index = ns.db.lists, ns.db.listIndex
+    local realSells = ns.VendorSells
+    -- Clams: 6 held, 1 needed; the water comes from a vendor.
+    local clams = { name = "Clams", made = 1, reagents = { { id = 9001, n = 1 }, { id = 9002, n = 1 } } }
+    ns.VendorSells = function(id) return id == 9002 and 5 or nil end
+    local function Fresh(items) ns.db.lists = { { name = "List 1", items = items or {} } }; ns.db.listIndex = 1; return ns.db.lists[1] end
+    BAG[9001], BAG[9002] = 6, 0
+    local l = Fresh()
+    check(ns.AddRecipeToList(clams) == nil and #l.items == 0, "short: 6 held and 1 needed adds nothing")
+    for _ = 1, 5 do ns.AddRecipeToList(clams) end
+    check(#l.items == 0, "short: nor for 6 crafts")
+    ns.AddRecipeToList(clams)
+    check(Want(l, 9001) == 7 and ns.StillNeeded(l.items[1]) == 1, "short: the 7th press puts on the one that's missing")
+    -- In the bank instead (Tidy up put them there): still yours.
+    l = Fresh()
+    local realCount = C_Item.GetItemCount
+    C_Item.GetItemCount = function(id, bank) if id == 9001 then return bank and 6 or 0 end return 0 end
+    check(ns.AddRecipeToList(clams) == nil and #l.items == 0, "short: 6 in the bank adds nothing either")
+    local item = { id = 9001, name = "Clam", want = 1 }
+    check(math.min(item.want, ns.HaveCount(item)) == 1 and ns.HaveInBank(item) == 6, "short: and a list counts them")
+    C_Item.GetItemCount = realCount
+    -- Something else on the list wants the same thing: on top of it.
+    l = Fresh({ { id = 9001, name = "Clam", want = 6 } })
+    ns.AddRecipeToList(clams)
+    check(Want(l, 9001) == 7, "short: what the list wants for something else isn't counted twice")
+    -- Everything in hand for 2: Buy more is for a third.
+    BAG[9001], BAG[9002] = 2, 2
+    ns.VendorSells = function() return nil end
+    l = Fresh()
+    ns.AddRecipeToList(clams)
+    check(Want(l, 9001) == 3 and Want(l, 9002) == 3 and ns.StillNeeded(l.items[1]) == 1, "short: with enough for 2, Buy more is one more of each")
+    -- Bought: a press after that is for one more again, not for old presses.
+    BAG[9001], BAG[9002] = 3, 3
+    ns.AddRecipeToList(clams)
+    check(Want(l, 9001) == 4 and Want(l, 9002) == 4, "short: after buying them, one more again")
+    -- Taken off the list by hand: the next press starts over.
+    l.items = {}
+    BAG[9001], BAG[9002] = 0, 0
+    ns.AddRecipeToList(clams)
+    check(Want(l, 9001) == 1, "short: taken off by hand, it starts over at 1")
+    BAG[9001], BAG[9002], ns.VendorSells = nil, nil, realSells
+    ns.db.lists, ns.db.listIndex = saved, index
+end
+list.items[1], list.items[2] = list.items[2], list.items[1]   -- the cloth first, for what follows
 local need, cost = ns.StillNeeded(list.items[1])
 check(need == 1 and cost == 450, "bags count: 3 of 4 Linen Cloth means 1 still to buy, at its usual price")
 
@@ -1073,6 +1124,26 @@ do
     ns.db.lists = { { name = "Bags", items = { { id = 2589, name = "Linen Cloth", want = 900 } } } }
     do
         -- The scroll bar: 140 tall in the stub, so 40 rows overflow it.
+        do  -- The Sell tab's names: two lines when long; other lists cut them off.
+            local function Lines(wrap)
+                local list = H.List(AuctionMateHouse, { fill = function() end, wrapName = wrap, columns = {} })
+                local wrapped, most
+                local realText = H.Text
+                H.Text = function(...)
+                    local text = realText(...)
+                    rawset(text, "SetWordWrap", function(_, on) wrapped = on end)
+                    rawset(text, "SetMaxLines", function(_, n) most = n end)
+                    return text
+                end
+                list:SetItems({ { name = "Handstitched Leather Bracers" } })
+                H.Text = realText
+                return wrapped, most
+            end
+            local wrapped, most = Lines(true)
+            check(wrapped == true and most == 2, "a long name takes a second line, no more")
+            wrapped, most = Lines(nil)
+            check(wrapped == false and most == nil, "other lists keep names on one line")
+        end
         local list = H.List(AuctionMateHouse, { fill = function() end, nameTitle = "x", columns = {} })
         local items = {}
         for i = 1, 40 do items[i] = {} end

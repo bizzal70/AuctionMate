@@ -361,7 +361,9 @@ function H.List(parent, options)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetPoint("LEFT", 5, 0)
         row.name = H.Text(row, "GameFontHighlight")
-        row.name:SetWordWrap(false)
+        -- wrapName: a long name takes a second line instead of being cut off.
+        row.name:SetWordWrap(options.wrapName and true or false)
+        if options.wrapName then row.name:SetMaxLines(2) end
         row.name:SetPoint("LEFT", options.icon and 10 or 8, 0)
         row.name:SetPoint("RIGHT", row, "RIGHT", list.nameRight, 0)
         for _, column in ipairs(options.columns or {}) do

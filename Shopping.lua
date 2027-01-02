@@ -154,11 +154,22 @@ function ns.ResolveItem(item)
 end
 
 -- How many of an item are in your bags.
+-- How many this character has, in the bags and the bank (the game knows
+-- the bank's from the last visit). HaveInBank: how many of them are in the bank.
 function ns.HaveCount(item)
     ns.ResolveItem(item)
     if not (item.id and C_Item and C_Item.GetItemCount) then return 0 end
-    local ok, count = pcall(C_Item.GetItemCount, item.id)
-    return ok and Usable(count) and tonumber(count) or 0
+    local ok, bags = pcall(C_Item.GetItemCount, item.id)
+    bags = ok and Usable(bags) and tonumber(bags) or 0
+    local okAll, all = pcall(C_Item.GetItemCount, item.id, true)
+    all = math.max(bags, okAll and Usable(all) and tonumber(all) or 0)
+    return all
+end
+function ns.HaveInBank(item)
+    local all = ns.HaveCount(item)
+    if all == 0 then return 0 end
+    local ok, bags = pcall(C_Item.GetItemCount, item.id)
+    return math.max(0, all - (ok and Usable(bags) and tonumber(bags) or 0))
 end
 
 -- How many are still needed, and their cost at the usual price (nil when
@@ -487,6 +498,8 @@ function ns.ShowItemTip(row)
     if not ns.PadHints.Own(row, "ANCHOR_RIGHT") then return end
     GameTooltip:SetText(item.name, 1, 1, 1)
     GameTooltip:AddLine(("Have %d of %d wanted"):format(math.min(item.want, ns.HaveCount(item)), item.want), 0.85, 0.85, 0.85)
+    local banked = ns.HaveInBank(item)
+    if banked > 0 then GameTooltip:AddLine(("%d of them in your bank"):format(banked), 0.85, 0.85, 0.85) end
     if each then
         GameTooltip:AddLine(ns.PriceWord(source, days, true, seen) .. ": " .. ns.MoneyText(each) .. " each" .. (need > 0 and cost and (", " .. ns.MoneyText(cost) .. " for the rest") or ""), 0.85, 0.85, 0.85, true)
     elseif not item.id then
