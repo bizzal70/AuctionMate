@@ -1,5 +1,12 @@
 # AuctionMate
 
+## 1.24.1
+
+- **Fixed: something you put up for sale could get lost while prices were being read.** The Post button now says "Reading prices, one moment..." and comes back by itself.
+- **If a post doesn't go through, it says so clearly:** "Not posted: the auction house didn't answer. Press Post again." It checks that the item is still in your bags first.
+- **Fixed: long messages at the bottom of the window were cut off.** They now take two lines, and stay put while you move around.
+- **Fixed: with a controller, the box at the bottom could tell about another item than the one you're on.** The mouse pointer, resting unseen over the list, got in the way.
+
 ## 1.24.0
 
 - **"Buy these" adds only what you're short of.** With 6 Clam Meat in your bags or bank and 1 needed, it stays off your shopping list. Each press after the first is for one more craft, and a reagent goes on the list once you run short of it.

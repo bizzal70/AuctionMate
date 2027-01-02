@@ -380,14 +380,27 @@ function H.List(parent, options)
             if self.more then list.shown = list.shown + 60; list:Refresh(); H.PadRefresh()
             elseif self.item and not self.item.head and options.click then ns.Try("row", options.click, self.item, self) end
         end)
+        -- Playing with a controller, the mouse pointer rests somewhere, unseen:
+        -- a row that comes under it isn't the one you're on (seen 1 Jan 2027,
+        -- the box told about a cloak with a scale picked).
+        local function OnlyThePointer(self)
+            if not H.PadUI() then return false end
+            local at, mine = ns.PadHints.Current(frame)
+            return mine and at ~= self or false
+        end
         row:SetScript("OnEnter", function(self)
+            if OnlyThePointer(self) then return end
             list.tipRow = nil
             if self.item and not self.item.head and options.tip then
                 list.tipRow = self
                 ns.Try("tip", options.tip, self.item, self)
             end
         end)
-        row:SetScript("OnLeave", function() list.tipRow = nil; GameTooltip:Hide() end)
+        row:SetScript("OnLeave", function(self)
+            if OnlyThePointer(self) then return end
+            list.tipRow = nil
+            GameTooltip:Hide()
+        end)
         -- For the controller: which list and where in it.
         row.padList, row.padIndex = list, index
         list.rows[index] = row
@@ -606,9 +619,43 @@ function H.Tip(owner, fill)
 end
 
 -- The line at the bottom: what just happened, or what went wrong.
-function H.Say(text, bad)
+-- One too long for its room (the controller's hints take most of it) goes on
+-- two smaller lines: "Check My auctions befo..." lost the part that mattered.
+function H.FitFooter()
+    -- Once on two lines it stays there until the next message: the hints beside
+    -- it change with every move of the cursor, and it jumped between one line
+    -- and two with them (1 Jan 2027).
+    if not footer or footer.small then return end
+    -- Split on two lines its width says nothing about the whole: as measured.
+    local ok, wide = pcall(footer.GetUnboundedStringWidth or footer.GetStringWidth, footer)
+    local okRoom, room = pcall(footer.GetWidth, footer)
+    -- With a controller the hints take most of the bar on the next move: one
+    -- that comes with its own two lines starts on them.
+    local small = footer.twoLines and H.PadUI() or ok and okRoom and type(wide) == "number" and type(room) == "number" and room > 0 and wide > room or false
+    if not small then return end
+    footer.small = small
+    -- Two lines: the price stays in one piece, on the second.
+    footer:SetText(footer.twoLines or footer.words or "")
+    footer:SetFontObject("GameFontHighlightSmall")
+    footer:SetWordWrap(true)
+    if footer.SetMaxLines then footer:SetMaxLines(2) end
+    footer:SetTextColor(unpack(footer.color or { 1, 1, 1 }))
+end
+
+function H.Say(text, bad, twoLines)
     if not footer then return end
-    footer:SetText(text or "")
+    footer.words, footer.twoLines = text or "", twoLines
+    -- Measured as one line in the larger letters, then made to fit.
+    if footer.small then
+        footer.small = false
+        footer:SetFontObject("GameFontHighlight")
+        footer:SetWordWrap(false)
+        if footer.SetMaxLines then footer:SetMaxLines(1) end
+    end
+    footer:SetText(footer.words)
+    footer.color = { bad and 1 or 0.55, bad and 0.4 or 0.9, bad and 0.35 or 0.55 }
+    footer:SetTextColor(unpack(footer.color))
+    H.FitFooter()
     footer:SetTextColor(bad and 1 or 0.55, bad and 0.4 or 0.9, bad and 0.35 or 0.55)
 end
 
@@ -783,6 +830,7 @@ function H.ShowHint()
     if hintText.words ~= text then
         hintText.words = text
         hintText:SetText(text)
+        H.FitFooter()
     end
 end
 function H.OnLayout(fn) layouts[#layouts + 1] = fn end

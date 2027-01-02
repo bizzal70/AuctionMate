@@ -1350,6 +1350,95 @@ do
     Click(ByLabel("The game asks"))
     check(Last("ConfirmPostCommodity"), "the next press confirms")
 
+    -- A post while every price is being fetched, or one the game loses.
+    do
+        local savedState, savedCount, savedReady, savedTime = ns.PriceState, C_Item.GetItemCount, C_AuctionHouse.IsThrottledMessageSystemReady, GetTime
+        local fetching, had, now, ready = true, 25, GetTime(), true
+        ns.PriceState = function() local s = savedState(); s.fetching = fetching; return s end
+        C_Item.GetItemCount = function() return had end
+        C_AuctionHouse.IsThrottledMessageSystemReady = function() return ready end
+        GetTime = function() return now end
+        local sell = H.View("sell")
+        local function Sent() local n = 0; for _, c in ipairs(calls) do if c[1] == "PostCommodity" then n = n + 1 end end return n end
+        Note("PostCommodity", false)
+        ns.db.warn = false
+        Fire("AUCTION_HOUSE_AUCTION_CREATED", 8)
+        H.SellLocation(ItemLocation:CreateFromBagAndSlot(0, 2)); Fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+        local was = Sent()
+        H.RefreshSell()
+        local button = ByLabel("Reading prices, one moment")
+        check(button and not button.allowed, "while every price is fetched, Post waits and says why")
+        H.PressPost()
+        check(Sent() == was, "and nothing is sent")
+        fetching = false; sell.tick()
+        check(ByLabel("Post 25").allowed, "then it comes back by itself")
+        ready = false; H.PressPost()
+        check(Sent() == was and Said("The auction house is busy"), "nothing is sent while the game can't take it, as in its own window")
+        ready = true; H.PressPost()
+        check(Sent() == was + 1, "a moment later it goes out")
+        Fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+        now = now + 1; sell.tick()
+        check(not Said("Not posted"), "a lost message isn't called a failed post right away")
+        now = now + 2; sell.tick()
+        check(Said("Not posted: the auction house didn't answer. Press Post again."), "still all in the bags: not posted")
+        H.PressPost(); had = 0; now = now + 9; sell.tick()
+        check(Said("Look in My auctions before you post it again."), "gone from the bags: look before posting again")
+        -- The mouse pointer resting on a row, unseen, while the cursor is on another.
+        do
+            local pads, where = H.PadUI, ns.PadHints.Current
+            local told, list = {}, nil
+            list = H.List(CreateFrame("Frame"), { fill = function() end, tip = function(item) told[#told + 1] = item.name end })
+            list:SetItems({ { name = "Scale" }, { name = "Cloak" } })
+            local scale, cloak = list.rows[1], list.rows[2]
+            local pad, at, mine = true, scale, true
+            H.PadUI = function() return pad end
+            ns.PadHints.Current = function() return at, mine end
+            scale.__scripts.OnEnter(scale)
+            check(told[#told] == "Scale" and list.tipRow == scale, "pointer: the cursor's row is told about")
+            cloak.__scripts.OnEnter(cloak)
+            check(#told == 1 and list.tipRow == scale, "pointer: one the pointer rests on isn't")
+            cloak.__scripts.OnLeave(cloak)
+            check(list.tipRow == scale, "pointer: and its leaving takes nothing away")
+            scale.__scripts.OnLeave(scale)
+            check(list.tipRow == nil, "pointer: the cursor leaving does")
+            at = cloak; cloak.__scripts.OnEnter(cloak)
+            check(told[#told] == "Cloak", "pointer: the cursor's next row is told about")
+            pad = false; at = nil; mine = false; scale.__scripts.OnEnter(scale)
+            check(told[#told] == "Scale", "pointer: with a mouse, as before")
+            H.PadUI, ns.PadHints.Current = pads, where
+        end
+        -- A long message takes two smaller lines; a short one is back to one.
+        local line
+        H.Say("ZZ short")
+        for _, f in ipairs(Frames()) do if rawget(f, "__text") == "ZZ short" then line = f end end
+        local wide = 500
+        line.GetUnboundedStringWidth = function() return wide end
+        line.GetWidth = function() return 300 end
+        H.Say("ZZ a message longer than its room")
+        check(line.small == true, "a long message goes on two smaller lines")
+        H.Say("ZZ a message longer than its room", false, "ZZ line one\nat its price")
+        check(line.__text == "ZZ line one\nat its price", "with its own two lines when it has them: a price isn't broken in two")
+        H.FitFooter()
+        check(line.small == true, "and it stays that way while the hints change")
+        wide = 200; H.FitFooter()
+        check(line.small == true and line.__text == "ZZ line one\nat its price", "also when they leave more room: no jumping back")
+        do
+            local pads = H.PadUI
+            H.PadUI = function() return true end
+            H.Say("ZZ short", false, "ZZ\nshort")
+            check(line.__text == "ZZ\nshort", "with a controller it starts on its two lines")
+            H.Say("ZZ short")
+            check(line.small == false and line.__text == "ZZ short", "one without two lines of its own is on one")
+            H.PadUI = pads
+        end
+        wide = 200; H.Say("ZZ short", false, "ZZ\nshort")
+        check(line.__text == "ZZ short", "one with room is on one line")
+        H.Say("ZZ short")
+        check(line.small == false, "a short one on one again")
+        ns.PriceState, C_Item.GetItemCount, C_AuctionHouse.IsThrottledMessageSystemReady, GetTime = savedState, savedCount, savedReady, savedTime
+        ns.db.warn = true
+    end
+
     -- My auctions, and the lists.
     C_AuctionHouse.GetNumOwnedAuctions = function() return 1 end
     C_AuctionHouse.GetOwnedAuctionInfo = function() return { auctionID = 77, itemKey = LINEN, itemLink = "[Linen Cloth]", quantity = 5, buyoutAmount = 200 } end

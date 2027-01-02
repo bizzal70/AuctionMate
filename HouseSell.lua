@@ -215,6 +215,18 @@ function ns.PriceWorry(itemID, each, link)
     end
 end
 
+-- Why nothing can be posted this moment: a post sent while the game fetches
+-- every price was lost (1 Jan 2027).
+local function Busy()
+    return ns.PriceState().fetching and "Reading prices, one moment..." or nil
+end
+
+local function Owned(itemID)
+    local get = (C_Item and C_Item.GetItemCount) or GetItemCount
+    return get and tonumber(Call(get, itemID)) or nil
+end
+
+local busyShown      -- what the Post button last said about it
 function H.RefreshSell()
     if not panel then return end
     local on = entry ~= nil
@@ -246,6 +258,7 @@ function H.RefreshSell()
     priceButtons.suggest:Allow(suggestion ~= nil)
     priceButtons.usual:Allow(usual ~= nil or other ~= nil)
     priceButtons.usual:SetLabel(other and "Like others" or (days and days >= 2 or not usual) and "Usual" or "Last seen")
+    busyShown = not posted and Busy() or nil
     if price then
         local total, deposit = price * quantity, Deposit()
         sums:SetText(("You get %s when sold   (deposit %s)"):format(ns.MoneyText(total * 0.95), ns.MoneyText(deposit)))
@@ -255,9 +268,10 @@ function H.RefreshSell()
         if pending then label = "The game asks: sure? Post anyway"
         elseif H.Armed(postButton, entry.key) then label = "Sure? Post anyway"
         elseif posted then label = "Posting..."
+        elseif busyShown then label = busyShown
         else label = quantity > 1 and ("Post %d at %s each"):format(quantity, ns.MoneyText(price)) or ("Post at " .. ns.MoneyText(price)) end
         postButton:SetLabel(label)
-        postButton:Allow(not posted and not (GetMoney and (tonumber(Call(GetMoney)) or 0) < deposit))
+        postButton:Allow(not posted and not busyShown and not (GetMoney and (tonumber(Call(GetMoney)) or 0) < deposit))
         if GetMoney and (tonumber(Call(GetMoney)) or 0) < deposit then warning:SetText("You can't pay the deposit.") end
     else
         sums:SetText(other and "Give it a price, or press Like others." or "Give it a price.")
@@ -270,6 +284,12 @@ end
 -- Puts it up for sale; only ever from the Post button's press.
 function H.PressPost()
     if not (entry and price) or posted then return end
+    if Busy() then H.RefreshSell(); return end
+    -- The game's own window doesn't send one now either: it would be lost.
+    if Call(C_AuctionHouse.IsThrottledMessageSystemReady) == false then
+        H.Say("The auction house is busy. Press Post again in a moment.", true)
+        return
+    end
     if not Call(C_Item.DoesItemExist, entry.location) then H.RefreshBags(); return end
     if pending then
         local doing = pending
@@ -277,13 +297,13 @@ function H.PressPost()
         local ok
         if doing.commodity then ok = pcall(C_AuctionHouse.ConfirmPostCommodity, doing.location, doing.length, doing.quantity, doing.price)
         else ok = pcall(C_AuctionHouse.ConfirmPostItem, doing.location, doing.length, doing.quantity, nil, doing.price) end
-        if ok then posted = { name = entry.name, quantity = doing.quantity, price = doing.price, at = GetTime() } end
+        if ok then posted = { name = entry.name, quantity = doing.quantity, price = doing.price, at = GetTime(), itemID = entry.itemID, had = Owned(entry.itemID) } end
         H.RefreshSell()
         return
     end
     if ns.PriceWorry(entry.itemID, price, entry.link)
             and not H.Arm(postButton, entry.key, "Sure? Post anyway", H.RefreshSell) then return end
-    local length = Duration()
+    local length, had = Duration(), Owned(entry.itemID)
     local ok, needsConfirm
     if entry.commodity then ok, needsConfirm = pcall(C_AuctionHouse.PostCommodity, entry.location, length, quantity, price)
     else ok, needsConfirm = pcall(C_AuctionHouse.PostItem, entry.location, length, quantity, nil, price) end
@@ -292,7 +312,7 @@ function H.PressPost()
     elseif needsConfirm then
         pending = { commodity = entry.commodity, location = entry.location, length = length, quantity = quantity, price = price }
     else
-        posted = { name = entry.name, quantity = quantity, price = price, at = GetTime() }
+        posted = { name = entry.name, quantity = quantity, price = price, at = GetTime(), itemID = entry.itemID, had = had }
     end
     H.RefreshSell()
 end
@@ -344,8 +364,9 @@ end
 local function Done()
     local was = posted
     posted = nil
-    H.Say(("Up for sale: %s%s at %s%s."):format(was.name, was.quantity > 1 and (" x" .. was.quantity) or "", ns.MoneyText(was.price),
-        was.quantity > 1 and " each" or ""))
+    local what = "Up for sale: " .. was.name .. (was.quantity > 1 and (" x" .. was.quantity) or "")
+    local at = "at " .. ns.MoneyText(was.price) .. (was.quantity > 1 and " each" or "") .. "."
+    H.Say(what .. " " .. at, false, what .. "\n" .. at)
     -- Your own listing isn't a market price: noting it made the usual price
     -- follow your undercut down a little every day you sold.
     dirty = true
@@ -611,9 +632,16 @@ function view.tick()
             H.RefreshSell()
         end
     end
+    if entry and not posted and busyShown ~= Busy() then H.RefreshSell() end
     if posted and GetTime() - posted.at > 8 then
+        local was, now = posted, Owned(posted.itemID)
         posted = nil
-        H.Say("The auction house didn't answer. Check My auctions before posting it again.", true)
+        -- Still all in your bags: it isn't up, so nothing to check first.
+        if was.had and now and now >= was.had and not was.multi then
+            H.Say("Not posted: the auction house didn't answer. Press Post again.", true)
+        else
+            H.Say("The auction house didn't answer. Look in My auctions before you post it again.", true)
+        end
         dirty = true
         H.RefreshSell()
     end
@@ -625,13 +653,17 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_NEW_RESULTS_RECEIVED", "AUCTION_HOUSE_AUCTION_CREATED",
-        "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_MULTISELL_START", "AUCTION_MULTISELL_UPDATE", "AUCTION_MULTISELL_FAILURE" }) do
+        "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_MULTISELL_START", "AUCTION_MULTISELL_UPDATE", "AUCTION_MULTISELL_FAILURE",
+        "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, arg, arg2)
     if not (ns.db and bags and H.Frame() and H.Frame():IsShown()) then return end
     if event == "BAG_UPDATE_DELAYED" then
         dirty = true
+    elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then
+        -- The game lost something, maybe this: two more seconds, not eight.
+        if posted and not posted.multi then posted.at = math.min(posted.at, GetTime() - 6) end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         ns.Try("SellAnswer", Answer, arg)
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then

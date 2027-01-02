@@ -165,6 +165,10 @@ function ns.PriceState()
     state.done, state.total, state.items = scan.done, scan.total, scan.items
     state.finished = scan.finished or lastStart
     local started = lastStart or scan.finished
+    -- Waiting for the game's list of every listing: until it's here the
+    -- auction house is slow to take anything else.
+    state.fetching = state.reading and type(state.total) ~= "number"
+        and type(started) == "number" and time() - started < 35 or false
     state.nextIn = type(started) == "number" and math.max(0, started + SCAN_WAIT - time()) or 0
     return state
 end
